@@ -26,6 +26,7 @@ import { auth } from '../identity/login.js';
 import { projectFiles } from '../project-files/files.js';
 import { timeline } from '../releases/timeline.js';
 import { avatar, projectPeople } from '../identity/avatars.js';
+import { forkRelease } from '../releases/fork.js';
 
 const root = $('#app'),
   state = {
@@ -376,6 +377,8 @@ function render() {
   const meta = el('div', null, 'release-meta');
   meta.append(
     el(
+  if (perms.includes('upload'))
+    actions.append(button(`从 V${row.number} 创建新版`, () => forkRelease(doc, row, loadDocs)));
       'span',
       row.confirmed ? '● 已确认交付' : '● 草稿待确认',
       row.confirmed ? 'status released' : 'status draft'
@@ -405,6 +408,7 @@ function render() {
         state.tab === key ? 'active' : ''
       )
     );
+  if (row.sourceNumber) meta.append(el('span', `源自 V${row.sourceNumber}`, 'lineage'));
   const body = el('section', null, 'tab-body');
   content.append(body);
   if (state.tab === 'board') {

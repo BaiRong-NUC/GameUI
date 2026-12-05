@@ -1,5 +1,5 @@
 import { differences } from './catalog.js';
-import { reject } from '../infra/storage.js';
+import { reject, text } from '../infra/storage.js';
 
 export function installReleases(app, s, c) {
   const previousConfirmed = (row) =>
@@ -16,6 +16,21 @@ export function installReleases(app, s, c) {
       comparisonBase: prior ? { id: prior.id, number: prior.number } : null,
       summary: differences(prior ? JSON.parse(prior.items) : [], row.items)
     });
+  });
+  app.post('/api/releases/:id/fork', (req, res) => {
+    const draft = s.transaction(() => {
+      const source = c.release(req, req.params.id, 'upload');
+      const head = c.checkBase(source.doc, req.body?.head);
+      return c.draft(
+        source.doc,
+        head,
+        source.items,
+        req.user.id,
+        text(req.body.note, '版本说明', 1000),
+        source.number
+      );
+    });
+    res.status(201).json(draft);
   });
   app.post('/api/releases/:id/confirm', (req, res) => {
     s.transaction(() => {

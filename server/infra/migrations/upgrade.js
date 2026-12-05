@@ -1,5 +1,9 @@
 export function upgrade(db, transaction) {
   transaction(() => {
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('releases') WHERE name='sourceNumber'").get())
+      db.exec('ALTER TABLE releases ADD COLUMN sourceNumber INTEGER');
+  });
+  transaction(() => {
     if (
       db
         .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='draft_comparison_bases'")

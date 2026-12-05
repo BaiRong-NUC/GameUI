@@ -50,23 +50,45 @@ export function catalog(s, access) {
     if (Number(base) !== (prior?.id || 0)) reject(409, '设计文件已有新草稿，请刷新后重新提交');
     return prior;
   }
-  function draft(doc, prior, items, user, note) {
+  function editingBase(doc, base, expectedHead = base) {
+    const head = checkBase(doc, expectedHead);
+    if (Number(base) === Number(expectedHead)) return head;
+    const source = s.one('SELECT * FROM releases WHERE id=? AND doc=?', Number(base), doc);
+    if (!source) reject(409, '所选底本不存在，请重新选择交付版本');
+    return source;
+  }
+  function draft(doc, prior, items, user, note, sourceNumber = null) {
     items.sort((a, b) => a.id - b.id);
     const summary = differences(prior ? JSON.parse(prior.items) : [], items);
-    if (prior && !Object.values(summary).some((list) => list.length))
+    if (prior && sourceNumber === null && !Object.values(summary).some((list) => list.length))
       return { id: prior.id, doc, number: prior.number, duplicate: true, summary };
-    const number = s.nextNumber(`doc:${doc}`, prior?.number);
+    const number = s.nextNumber(
+      `doc:${doc}`,
+      sourceNumber === null ? prior?.number : latest(doc).number
+    );
     const id = s.insert(
-      'INSERT INTO releases(id,doc,number,author,created,note,items) VALUES(?,?,?,?,?,?,?)',
+      'INSERT INTO releases(id,doc,number,author,created,note,items,sourceNumber) VALUES(?,?,?,?,?,?,?,?)',
       s.nextNumber('releases', s.one('SELECT max(id) AS n FROM releases').n),
       doc,
       number,
       user,
       new Date().toISOString(),
       note,
-      JSON.stringify(items)
+      JSON.stringify(items),
+      sourceNumber
     );
     return { id, doc, number, summary };
   }
-  return { select, latest, describe, document, release, version, checkBase, draft, file };
+  return {
+    select,
+    latest,
+    describe,
+    document,
+    release,
+    version,
+    checkBase,
+    editingBase,
+    draft,
+    file
+  };
 }
