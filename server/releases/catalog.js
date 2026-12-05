@@ -33,7 +33,7 @@ export function catalog(s, access) {
   const select = `SELECT r.*,u.name AS authorName,c.name AS confirmerName FROM releases r JOIN users u ON u.id=r.author LEFT JOIN users c ON c.id=r.confirmer `;
   const latest = (doc) => s.one(select + 'WHERE r.doc=? ORDER BY r.number DESC LIMIT 1', doc);
   const document = documentAccess(s, access);
-  const { version, file } = assetVersions(s);
+  const { version, hash, file } = assetVersions(s);
   function release(req, id, action = 'preview') {
     const row = s.one(select + 'WHERE r.id=?', id);
     if (!row) reject(404, '交付版本不存在');
@@ -86,6 +86,7 @@ export function catalog(s, access) {
     document,
     release,
     version,
+    hash,
     checkBase,
     editingBase,
     draft,

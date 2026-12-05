@@ -22,9 +22,9 @@ export function assetVersions(s) {
       );
     return { id: asset, version, number };
   }
-  function file(item) {
+  function hash(item) {
     const v = s.one('SELECT hash FROM versions WHERE id=? AND asset=?', item.version, item.id);
-    return s.blob(v.hash);
+    return v.hash;
   }
-  return { version, file };
+  return { version, hash, file: (item) => s.blob(hash(item)) };
 }

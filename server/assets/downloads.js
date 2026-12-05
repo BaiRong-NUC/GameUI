@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { Zip, ZipPassThrough } from 'fflate';
+import { pipeline } from 'node:stream/promises';
 
 export function installAssetDownloads(app, s, c) {
   app.get('/api/releases/:id/assets/:aid/preview', async (req, res) => {
@@ -21,13 +22,34 @@ export function installAssetDownloads(app, s, c) {
       .toBuffer();
     res.type('webp').send(buffer);
   });
-  app.get('/api/releases/:id/assets/:aid/file', (req, res) => {
+  app.get('/api/releases/:id/assets/:aid/file', async (req, res) => {
     const row = c.release(req, req.params.id),
       item = itemFor(row, req.params.aid);
     c.document(req, row.doc, item.kind === 'slice' ? 'slice' : 'source');
-    const file = c.file(item);
+    const hash = c.hash(item),
+      file = s.blob(hash);
     let name = path.basename(item.path);
     if (item.kind === 'source') {
+      const info = s.sources.info(hash);
+      if (info) {
+        res.attachment(matchExtension(name, 'source' + info.extension));
+        res.set('Accept-Ranges', 'bytes');
+        const etag = `"${hash}"`;
+        res.set('ETag', etag);
+        if (req.fresh) return res.status(304).end();
+        const range =
+          req.headers['if-range'] && req.headers['if-range'] !== etag ? null : req.range(info.size);
+        if (range === -1) return res.status(416).set('Content-Range', `bytes */${info.size}`).end();
+        let start = 0,
+          end = info.size - 1;
+        if (range?.type === 'bytes' && range.length === 1) {
+          ({ start, end } = range[0]);
+          res.status(206).set('Content-Range', `bytes ${start}-${end}/${info.size}`);
+        }
+        res.set('Content-Length', String(end - start + 1));
+        if (req.method === 'HEAD') return res.end();
+        return pipeline(s.sources.stream(hash, start, end), res);
+      }
       const [ext] = storedExtensions(file);
       if (ext) name = matchExtension(name, 'source' + ext);
     }

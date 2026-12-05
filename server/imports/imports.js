@@ -2,7 +2,7 @@ import { safePath } from '../assets/asset-path.js';
 import { upload } from './upload.js';
 import { runWorker } from '../infra/run-worker.js';
 import { sourceName } from './source-name.js';
-import fs from 'node:fs';
+import { collect } from '../releases/release-removal.js';
 import { reject, text, digest } from '../infra/storage.js';
 import { checkImportScope, outsideBoardMove, outsideBoards } from './import-scope.js';
 function deliveryDigest(parsed, source) {
@@ -31,7 +31,10 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical)
     const identity = kind + ':' + key;
     if (ids.has(identity)) reject(400, '同一文档中出现重复的 PS 图层 ID');
     ids.add(identity);
-    const hash = s.save(bytes);
+    const hash =
+      kind === 'source'
+        ? s.sources.save(bytes, previous.find((i) => i.kind === 'source')?.version)
+        : s.save(bytes);
     const old = baseItems?.get(identity);
     const version =
       old && s.one('SELECT hash FROM versions WHERE id=?', old.version)?.hash === hash
@@ -134,7 +137,7 @@ export function installImports(app, s, c, access) {
       const previousSource =
         base && !source ? JSON.parse(base.items).find((i) => i.kind === 'source') : null;
       const metadataSource =
-        source?.buffer ?? (previousSource ? fs.readFileSync(c.file(previousSource)) : undefined);
+        source?.buffer ?? (previousSource ? s.sources.read(c.hash(previousSource)) : undefined);
       let parsed;
       if (raster) {
         if (base && !JSON.parse(base.items).some((i) => i.kind === 'board' && i.key === 'image'))
@@ -200,6 +203,7 @@ export function installImports(app, s, c, access) {
           s.run('INSERT INTO initial_imports VALUES(?,?,?,?)', pid, fingerprint, doc, result.id);
         return result;
       });
+      if (source) collect(s);
       res.json({ ...result, warnings: parsed.warnings });
     }
   );

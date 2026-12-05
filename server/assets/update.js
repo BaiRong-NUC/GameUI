@@ -5,6 +5,7 @@ import { reject, text } from '../infra/storage.js';
 import { safePath } from './asset-path.js';
 import path from 'node:path';
 import sharp from 'sharp';
+import { collect } from '../releases/release-removal.js';
 
 export function installAssetUpdates(app, s, c) {
   app.post(
@@ -45,7 +46,8 @@ export function installAssetUpdates(app, s, c) {
           await image.stats();
         }
       } else if (item.kind === 'source') {
-        const valid = storedExtensions(c.file(item));
+        const info = s.sources.info(c.hash(item));
+        const valid = info ? [info.extension] : storedExtensions(c.file(item));
         if (!valid.length) reject(400, '当前源稿格式无法识别，请选择可读取的替换文件');
         if (!valid.includes(path.posix.extname(updated.path).toLowerCase()))
           reject(400, `交付路径的扩展名须与当前源稿一致，请使用 ${valid.join(' 或 ')}`);
@@ -62,11 +64,13 @@ export function installAssetUpdates(app, s, c) {
       const result = s.transaction(() => {
         c.document(req, doc, 'upload');
         c.editingBase(doc, req.body.base, req.body.head);
-        if (req.file)
-          Object.assign(
-            updated,
-            c.version(doc, item.kind, item.key, s.save(req.file.buffer), req.user.id, note)
-          );
+        if (req.file) {
+          const hash =
+            item.kind === 'source'
+              ? s.sources.save(req.file.buffer, item.version)
+              : s.save(req.file.buffer);
+          Object.assign(updated, c.version(doc, item.kind, item.key, hash, req.user.id, note));
+        }
         if (item.kind === 'board' && item.version !== updated.version) delete updated.packs;
         if (sourcePreview)
           s.run(
@@ -84,6 +88,7 @@ export function installAssetUpdates(app, s, c) {
           req.body.head && Number(req.body.head) !== prior.id ? prior.number : null
         );
       });
+      if (item.kind === 'source' && req.file) collect(s);
       res.json(result);
     }
   );
