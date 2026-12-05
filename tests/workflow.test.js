@@ -149,6 +149,14 @@ test('项目邀请 → PS 导入 → 按素材去重 → 确认交付 → 历史
   const webp = await request('viewer', preview, undefined, 200, true);
   assert.equal(webp.toString('ascii', 8, 12), 'WEBP');
   if (source) {
+    const composite = await request(
+      'viewer',
+      `/releases/${rid}/assets/${source.id}/preview`,
+      undefined,
+      200,
+      true
+    );
+    assert.equal(composite.toString('ascii', 8, 12), 'WEBP');
     await request('developer', file(rid, source.id), undefined, 403);
     await request('viewer', file(rid, source.id), undefined, 403);
     assert.equal(
@@ -231,6 +239,19 @@ test('项目邀请 → PS 导入 → 按素材去重 → 确认交付 → 历史
     [2, 1]
   );
   assert.equal(history[0].author, '美术验收');
+  const standalone = new FormData();
+  standalone.set('format', 'image');
+  standalone.set('note', '独立源图');
+  standalone.set('source', new Blob([bytes]), '导航.png');
+  const captured = await request('designer', endpoint, standalone);
+  const rasterRow = await request('designer', '/releases/' + captured.id);
+  assert.deepEqual(
+    rasterRow.items.map((i) => i.kind),
+    ['board', 'source']
+  );
+  assert.equal(rasterRow.items[1].hasPreview, true);
+  await request('designer', '/releases/' + captured.id + '/confirm', {});
+  await request('developer', file(captured.id, rasterRow.items[1].id), undefined, 403);
   if (originalHash) assert.equal(digest(fs.readFileSync(files.original)), originalHash);
   console.log(
     JSON.stringify({
