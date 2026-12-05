@@ -8,6 +8,14 @@ export function upgrade(db, transaction) {
       db.exec('ALTER TABLE releases ADD COLUMN sourceNumber INTEGER');
   });
   transaction(() => {
+    if (db.prepare("SELECT 1 FROM pragma_table_info('releases') WHERE name='parentNumber'").get())
+      return;
+    // Zero identifies a new root. Legacy gaps without an explicit source have unknown ancestry.
+    db.exec(`ALTER TABLE releases ADD COLUMN parentNumber INTEGER;
+      UPDATE releases AS r SET parentNumber=coalesce(sourceNumber, CASE WHEN number=1 THEN 0 ELSE
+        (SELECT p.number FROM releases p WHERE p.doc=r.doc AND p.number=r.number-1) END)`);
+  });
+  transaction(() => {
     if (
       db
         .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='draft_comparison_bases'")

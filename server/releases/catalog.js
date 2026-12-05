@@ -67,7 +67,7 @@ export function catalog(s, access) {
       sourceNumber === null ? prior?.number : latest(doc).number
     );
     const id = s.insert(
-      'INSERT INTO releases(id,doc,number,author,created,note,items,sourceNumber) VALUES(?,?,?,?,?,?,?,?)',
+      'INSERT INTO releases(id,doc,number,author,created,note,items,sourceNumber,parentNumber) VALUES(?,?,?,?,?,?,?,?,?)',
       s.nextNumber('releases', s.one('SELECT max(id) AS n FROM releases').n),
       doc,
       number,
@@ -75,7 +75,8 @@ export function catalog(s, access) {
       new Date().toISOString(),
       note,
       JSON.stringify(items),
-      sourceNumber
+      sourceNumber,
+      sourceNumber ?? prior?.number ?? 0
     );
     return { id, doc, number, summary };
   }

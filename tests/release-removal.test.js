@@ -101,11 +101,13 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
   await addComment(third.id);
   // Simulate opening a populated pre-removal database, including its initial-import mappings.
   await server.stop();
+  db.exec('ALTER TABLE releases DROP COLUMN parentNumber');
   db.exec(
     'DROP TRIGGER remember_draft_base; DROP TABLE draft_comparison_bases; DROP TABLE retired_maxima; DROP TABLE pending_blob_removals'
   );
   await server.start();
   await otherServer.start();
+  assert.equal((await release(third.id)).parentNumber, second.number);
 
   await t.test('全局身份与项目角色独立，确认范围由服务端复核', async () => {
     const revision = () => db.prepare('PRAGMA data_version').get().data_version;
@@ -331,6 +333,9 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
     assert.equal(third.number, 3);
     assert.deepEqual((await release(third.id)).items, original.items);
     assert.equal((await release(third.id)).sourceNumber, 1);
+    assert.equal(original.parentNumber, 0);
+    assert.equal((await release(second.id)).parentNumber, 1);
+    assert.equal((await release(third.id)).parentNumber, 1);
     const edit = new FormData();
     edit.set('base', second.id);
     edit.set('head', third.id);
@@ -340,6 +345,7 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
     const result = await release(fourth.id),
       prior = await release(second.id);
     assert.equal(result.sourceNumber, 2);
+    assert.equal(result.parentNumber, 2);
     assert.deepEqual(
       result.items,
       prior.items.map((i) => (i.kind === 'board' ? { ...i, name: '蓝色画板' } : i))
