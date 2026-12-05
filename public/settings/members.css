@@ -101,7 +101,7 @@
   gap: 8px;
   padding: 9px 14px;
   border-top: 1px solid #e1eae4;
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
 }
 .account-project > span:nth-child(2) {
   color: var(--muted);

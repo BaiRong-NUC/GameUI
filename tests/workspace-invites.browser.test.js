@@ -144,7 +144,7 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
   await chooseProject(admin, '项目 A');
   await click(admin, '设置');
   await admin.getByLabel('远山的项目角色').selectOption('developer');
-  await click(admin, '保存角色');
+  await admin.getByText('远山的项目角色已保存', { exact: true }).waitFor();
   await admin.getByLabel('远山的项目角色').waitFor();
   await click(admin, '返回项目');
   await member.reload();

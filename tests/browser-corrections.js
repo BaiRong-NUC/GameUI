@@ -135,7 +135,7 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
 
   const role = admin.getByLabel('研发验收的项目角色');
   await role.selectOption('viewer');
-  await click(admin, '保存角色');
+  await admin.getByText('研发验收的项目角色已保存', { exact: true }).waitFor();
   await admin.screenshot({ path: path.join(dir, 'members.png') });
   await click(admin, '撤销邀请');
   await admin.getByText('暂无待用邀请').waitFor();

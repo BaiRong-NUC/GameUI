@@ -394,11 +394,9 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
     .locator('.account-project')
     .filter({ has: rootPage.getByText(labels[1], { exact: true }) });
   await permission.selectOption('developer');
-  await editedProject.getByRole('button', { name: '保存权限' }).click();
   await editedProject.getByText('参与 · 研发').waitFor();
   assert.equal((await (await ctx.request.get(`/api/projects/${ids[1]}`)).json()).role, 'developer');
   await permission.selectOption('viewer');
-  await editedProject.getByRole('button', { name: '保存权限' }).click();
   await editedProject.getByText('参与 · 访客').waitFor();
   for (const [size, width, height] of [
     ['desktop', 1440, 900],

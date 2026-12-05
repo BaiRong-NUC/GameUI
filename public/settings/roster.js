@@ -1,6 +1,30 @@
-import { api, button, el, select, time } from '../shared/ui.js';
+import { api, button, el, handle, notice, select, time } from '../shared/ui.js';
 import { roleName } from '../identity/roles.js';
 import { existingAccountPicker } from './existing-account-picker.js';
+
+export function projectRolePicker(pid, uid, currentRole, label, reload) {
+  const picker = select(
+    Object.entries(roleName).filter(([value]) => value !== 'owner' || currentRole === 'owner'),
+    currentRole
+  );
+  picker.querySelector('[value=owner]')?.setAttribute('disabled', '');
+  picker.setAttribute('aria-label', label);
+  picker.onchange = handle(async () => {
+    picker.disabled = true;
+    try {
+      await api(`/projects/${pid}/members/${uid}`, { role: picker.value }, 'PATCH');
+    } catch (error) {
+      picker.value = currentRole;
+      throw error;
+    } finally {
+      picker.disabled = false;
+    }
+    currentRole = picker.value;
+    notice(`${label}已保存`);
+    await reload();
+  });
+  return picker;
+}
 
 export function memberList(pid, data, reload) {
   const base = `/projects/${pid}`;
@@ -16,23 +40,8 @@ export function memberList(pid, data, reload) {
     line.append(identity);
     if (!member.admin) {
       const edit = el('div', null, 'member-edit');
-      const role = select(
-        Object.entries(roleName).filter(([value]) => value !== 'owner' || member.role === 'owner'),
-        member.role
-      );
-      const owner = role.querySelector('[value=owner]');
-      if (owner) owner.disabled = true;
-      role.setAttribute('aria-label', member.name + '的项目角色');
       edit.append(
-        role,
-        button(
-          '保存角色',
-          async () => {
-            await api(`${base}/members/${member.id}`, { role: role.value }, 'PATCH');
-            await reload();
-          },
-          'primary'
-        )
+        projectRolePicker(pid, member.id, member.role, member.name + '的项目角色', reload)
       );
       line.append(
         edit,

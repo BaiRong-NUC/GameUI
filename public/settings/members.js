@@ -14,7 +14,7 @@ import { avatar } from '../identity/avatars.js';
 import { roleName } from '../identity/roles.js';
 import { invite } from './invite.js';
 import { inviteToWorkspace } from './workspace-invites.js';
-import { memberList } from './roster.js';
+import { memberList, projectRolePicker } from './roster.js';
 
 export function memberSettings(user, projects, initialId, projectLabel, refreshProjects) {
   const panel = el('section', null, 'member-settings');
@@ -91,27 +91,15 @@ export function memberSettings(user, projects, initialId, projectLabel, refreshP
             el('span', (isLead ? '负责' : '参与') + ' · ' + roleName[m.role])
           );
           if (!account.admin) {
-            const role = select(
-              Object.entries(roleName).filter(([key]) => key !== 'owner' || m.role === key),
-              m.role
+            row.append(
+              projectRolePicker(
+                m.id,
+                account.id,
+                m.role,
+                `${account.name} 在 ${projectLabel(m)} 的权限`,
+                refresh
+              )
             );
-            role.querySelector('[value=owner]')?.setAttribute('disabled', '');
-            role.setAttribute('aria-label', `${account.name} 在 ${projectLabel(m)} 的权限`);
-            const save = button('保存权限', async () => {
-              save.disabled = true;
-              try {
-                await api(`/projects/${m.id}/members/${account.id}`, { role: role.value }, 'PATCH');
-                await refresh();
-                notice(`${account.name} 的项目权限已保存`);
-              } finally {
-                save.disabled = role.value === m.role;
-              }
-            });
-            save.disabled = true;
-            role.onchange = () => {
-              save.disabled = role.value === m.role;
-            };
-            row.append(role, save);
           }
           list.append(row);
         }
