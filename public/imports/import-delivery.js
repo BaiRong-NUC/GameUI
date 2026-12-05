@@ -2,7 +2,7 @@ import { api, el, notice, link, input, field, select, modal, close, form } from 
 import { reviewImportScope } from './import-scope.js';
 import { zipSync } from '../vendor/fflate.js';
 
-export function importDelivery(project, doc, onDone) {
+export function importDelivery(project, doc, onDone, base = doc?.releases[0]) {
   const body = modal(doc ? '为此文件导入新版' : '新增设计文件');
   const latest = doc?.releases[0];
   const mode = select([
@@ -34,14 +34,14 @@ export function importDelivery(project, doc, onDone) {
     el(
       'strong',
       doc
-        ? `${project.name} / ${doc.name} · ${latest ? '交付 V' + latest.number : '暂无交付版本'}`
+        ? `${project.name} / ${doc.name} · ${base ? '交付 V' + base.number : '暂无交付版本'}`
         : `目标项目 · ${project.name}`
     ),
     link('下载 Photoshop 导出脚本', '/photoshop/GameUI-Export.jsx', 'text-link'),
     el(
       'p',
       latest
-        ? `基于当前最新版 V${latest.number}。导入交付包前先核对画板和切图的移除清单。旧包需自行选择更新范围。`
+        ? `基于${latest.id === base.id ? '当前最新版' : '历史版本'} V${base.number}。导入交付包前先核对画板和切图的移除清单。旧包需自行选择更新范围。`
         : '在 Photoshop 中运行导出脚本，选择生成的 ZIP 或完整文件夹。',
       'muted'
     )
@@ -70,7 +70,8 @@ export function importDelivery(project, doc, onDone) {
     data.append('note', values.get('note'));
     if (doc) {
       data.append('doc', doc.id);
-      data.append('base', latest?.id ?? 0);
+      data.append('base', base?.id ?? 0);
+      data.append('head', latest?.id ?? 0);
     }
     const url = `/projects/${project.id}/import`;
     if (latest && format !== 'image') {

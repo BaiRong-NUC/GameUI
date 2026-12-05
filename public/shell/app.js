@@ -384,6 +384,7 @@ function render() {
       row.confirmed ? 'status released' : 'status draft'
     ),
     el(
+        button(`基于 V${row.number} 导入新版`, () => importDelivery(project, doc, loadDocs, row)),
       'span',
       `${row.id === doc.releases[0].id ? '当前最新版' : '历史版本'} V${row.number}　${row.authorName}　${time(row.created)}`
     ),
@@ -425,7 +426,7 @@ function render() {
         el('span', `${boards.length} 个画板`, 'muted'),
         button('画板版本', () => history(row, board, perms))
       );
-      if (perms.includes('upload') && row.id === doc.releases[0].id)
+      if (perms.includes('upload'))
         thumb.append(button('更新画板', () => updateAsset(doc, row, board, loadDocs)));
       if (perms.includes('slice'))
         thumb.append(

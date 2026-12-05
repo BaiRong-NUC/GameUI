@@ -16,7 +16,7 @@ export function installAssetUpdates(app, s, c) {
     upload.single('file'),
     async (req, res) => {
       const doc = Number(req.params.id),
-        prior = c.checkBase(doc, req.body.base),
+        prior = c.editingBase(doc, req.body.base, req.body.head),
         items = prior ? JSON.parse(prior.items) : [],
         index = items.findIndex((i) => i.id === Number(req.params.aid));
       if (index < 0) reject(404, '当前版本没有此素材');
@@ -61,7 +61,7 @@ export function installAssetUpdates(app, s, c) {
         reject(409, '同类素材中已存在此路径');
       const result = s.transaction(() => {
         c.document(req, doc, 'upload');
-        c.checkBase(doc, req.body.base);
+        c.editingBase(doc, req.body.base, req.body.head);
         if (req.file)
           Object.assign(
             updated,
@@ -75,7 +75,14 @@ export function installAssetUpdates(app, s, c) {
             s.save(sourcePreview)
           );
         items[index] = updated;
-        return c.draft(doc, prior, items, req.user.id, note);
+        return c.draft(
+          doc,
+          prior,
+          items,
+          req.user.id,
+          note,
+          req.body.head && Number(req.body.head) !== prior.id ? prior.number : null
+        );
       });
       res.json(result);
     }

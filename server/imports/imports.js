@@ -15,7 +15,7 @@ function deliveryDigest(parsed, source) {
     JSON.stringify([parsed.document, parsed.scope, boards, source ? digest(source.buffer) : null])
   );
 }
-function importedItems(s, c, doc, parsed, source, prior, user, note) {
+function importedItems(s, c, doc, parsed, source, prior, user, note, historical) {
   const items = [],
     ids = new Set(),
     paths = new Set(),
@@ -26,11 +26,18 @@ function importedItems(s, c, doc, parsed, source, prior, user, note) {
     const error = outsideBoardMove(previous, parsed.artboards, selectedBoards);
     if (error) reject(409, error);
   }
+  const baseItems = historical ? new Map(previous.map((i) => [i.kind + ':' + i.key, i])) : null;
   function put(kind, key, bytes, fields) {
     const identity = kind + ':' + key;
     if (ids.has(identity)) reject(400, '同一文档中出现重复的 PS 图层 ID');
     ids.add(identity);
-    items.push({ ...c.version(doc, kind, key, s.save(bytes), user, note), kind, key, ...fields });
+    const hash = s.save(bytes);
+    const old = baseItems?.get(identity);
+    const version =
+      old && s.one('SELECT hash FROM versions WHERE id=?', old.version)?.hash === hash
+        ? { id: old.id, version: old.version, number: old.number }
+        : c.version(doc, kind, key, hash, user, note);
+    items.push({ ...version, kind, key, ...fields });
   }
   for (const b of parsed.artboards) {
     put('board', b.id, b.preview, {
@@ -123,7 +130,7 @@ export function installImports(app, s, c, access) {
       if (source) sourceName(source);
       const existing = req.body.doc ? c.document(req, req.body.doc, 'upload').doc : null;
       if (existing && existing.pid !== Number(pid)) reject(404, '目标文件不在当前项目');
-      const base = existing ? c.checkBase(existing.id, req.body.base) : null;
+      const base = existing ? c.editingBase(existing.id, req.body.base, req.body.head) : null;
       const previousSource =
         base && !source ? JSON.parse(base.items).find((i) => i.kind === 'source') : null;
       const metadataSource =
@@ -142,7 +149,7 @@ export function installImports(app, s, c, access) {
           source: metadataSource
         });
       access(req, pid, 'upload');
-      if (existing) c.checkBase(existing.id, req.body.base);
+      if (existing) c.editingBase(existing.id, req.body.base, req.body.head);
       if (!raster) {
         const review = checkImportScope(req, parsed, base, archive.buffer, source);
         if (review) return res.json({ review });
@@ -167,9 +174,28 @@ export function installImports(app, s, c, access) {
             pid,
             parsed.document
           );
-        const prior = c.checkBase(doc, existing ? req.body.base : 0);
-        const items = importedItems(s, c, doc, parsed, source, prior, req.user.id, note);
-        const result = c.draft(doc, prior, items, req.user.id, note);
+        const prior = existing ? c.editingBase(doc, req.body.base, req.body.head) : null;
+        const historical =
+          prior && req.body.head !== undefined && Number(req.body.head) !== prior.id;
+        const items = importedItems(
+          s,
+          c,
+          doc,
+          parsed,
+          source,
+          prior,
+          req.user.id,
+          note,
+          historical
+        );
+        const result = c.draft(
+          doc,
+          prior,
+          items,
+          req.user.id,
+          note,
+          historical ? prior.number : null
+        );
         if (!existing)
           s.run('INSERT INTO initial_imports VALUES(?,?,?,?)', pid, fingerprint, doc, result.id);
         return result;
