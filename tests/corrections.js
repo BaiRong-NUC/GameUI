@@ -152,6 +152,14 @@ export async function checkCorrections({
   );
   assert.match(oldFile.headers.get('content-disposition'), /\.png/);
   assert.deepEqual(Buffer.from(await oldFile.arrayBuffer()), bytes);
+  const unchanged = new FormData();
+  unchanged.set('base', packed.id);
+  unchanged.set('head', next.id);
+  unchanged.set('note', '核对原版源稿');
+  unchanged.set('file', new Blob([bytes]), '原稿.png');
+  const same = await artist(`/documents/${pr.doc}/assets/${source.id}`, unchanged);
+  assert.equal(same.id, packed.id);
+  assert.equal(same.duplicate, true);
   const newBoard = new FormData();
   newBoard.set('base', next.id);
   newBoard.set('note', '更换画板');

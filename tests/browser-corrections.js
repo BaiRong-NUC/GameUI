@@ -90,7 +90,8 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
     await artist.getByRole('heading', { name: path.basename(files.source), exact: true }).waitFor();
     await artist.screenshot({ path: path.join(dir, 'standalone.png') });
     await click(artist, '素材库');
-    await click(artist, '更新此源稿');
+    await click(artist, '编辑源稿附件');
+    await artist.getByText('选择新的源稿文件', { exact: true }).waitFor();
     await artist.getByLabel('交付路径').fill('输出/错误.png');
     await artist.getByLabel('变更说明').fill('调整下载名');
     await click(artist, '保存为草稿');

@@ -69,7 +69,8 @@ export function installAssetUpdates(app, s, c) {
             item.kind === 'source'
               ? s.sources.save(req.file.buffer, item.version)
               : s.save(req.file.buffer);
-          Object.assign(updated, c.version(doc, item.kind, item.key, hash, req.user.id, note));
+          if (hash !== c.hash(item))
+            Object.assign(updated, c.version(doc, item.kind, item.key, hash, req.user.id, note));
         }
         if (item.kind === 'board' && item.version !== updated.version) delete updated.packs;
         if (sourcePreview)
@@ -78,6 +79,8 @@ export function installAssetUpdates(app, s, c) {
             updated.version,
             s.save(sourcePreview)
           );
+        if (JSON.stringify(item) === JSON.stringify(updated))
+          return { doc, id: prior.id, number: prior.number, duplicate: true };
         items[index] = updated;
         return c.draft(
           doc,

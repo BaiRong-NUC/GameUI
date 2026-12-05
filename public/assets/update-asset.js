@@ -1,8 +1,10 @@
 import { api, el, notice, input, field, modal, close, form } from '../shared/ui.js';
 import { kindName } from './asset-info.js';
+import { filePicker } from '../imports/file-picker.js';
 
 export function updateAsset(doc, row, item, onDone) {
-  const body = modal('更新此' + kindName[item.kind]),
+  const source = item.kind === 'source';
+  const body = modal(source ? '编辑源稿附件' : '更新此' + kindName[item.kind]),
     name = input('name', 'text', item.name),
     path = input('path', 'text', item.path),
     file = input('file', 'file'),
@@ -11,11 +13,11 @@ export function updateAsset(doc, row, item, onDone) {
     el('strong', `${doc.name} / 交付 V${row.number} / ${item.name} · 素材 V${item.number}`),
     el('p', item.path, 'mono')
   );
-  if (item.kind === 'source')
+  if (source)
     body.append(
       el(
         'p',
-        '仅改名或移目录时，请保留与源稿格式一致的后缀。选择替换文件后会同步更新后缀。',
+        `可改名、调整交付路径或替换源稿。保存后基于 V${row.number} 创建交付草稿，画板和切图沿用底本。要同步更新设计画面，请从文件顶部导入新版。`,
         'muted'
       )
     );
@@ -30,11 +32,11 @@ export function updateAsset(doc, row, item, onDone) {
     const r = await api(`/documents/${doc.id}/assets/${item.id}`, values);
     close();
     await onDone(r);
-    notice(r.duplicate ? '素材内容与路径相同' : '素材已更新');
+    notice(r.duplicate ? '素材与底本相同' : `已创建交付草稿 V${r.number}`);
   })(
     field('显示名称', name),
     field('交付路径', path),
-    field('替换文件（可选）', file),
+    filePicker(file, source ? 'replaceSource' : 'replacePng').label,
     field('变更说明', note)
   );
 }
