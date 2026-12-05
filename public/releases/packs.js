@@ -12,9 +12,9 @@ import {
   form
 } from '../shared/ui.js';
 
-export function boardPacks(parent, row, board, permissions, latest, reload) {
+export function boardPacks(parent, row, board, permissions, canAttach, reload) {
   const base = `/releases/${row.id}/boards/${board.id}/packs`;
-  if (permissions.includes('upload') && latest)
+  if (canAttach)
     parent.append(
       button('挂接普通切图包', () => {
         const body = modal('挂接普通切图包'),

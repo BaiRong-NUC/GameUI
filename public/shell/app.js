@@ -381,6 +381,9 @@ function render(compareFrom) {
     return loadDocs();
   });
   actions.append(version);
+  const pending = doc.releases.find((release) => !release.confirmed);
+  const canCreate = perms.includes('upload') && !pending;
+  const latest = doc.releases[0];
   if (
     !row.confirmed &&
     perms.includes('upload') &&
@@ -392,19 +395,23 @@ function render(compareFrom) {
         importDelivery(project, doc, loadDocs, row, { editDraft: true })
       )
     );
-  if (perms.includes('upload'))
-    if (row.id === doc.releases[0].id)
-      actions.append(button('为此文件导入新版', () => importDelivery(project, doc, loadDocs)));
-    else
-      actions.append(
-        button(`基于 V${row.number} 导入新版`, () => importDelivery(project, doc, loadDocs, row)),
-        button(`返回最新版 V${doc.releases[0].number}`, () =>
-          loadDocs({ doc: doc.id, id: doc.releases[0].id })
-        )
-      );
+  if (canCreate)
+    actions.append(
+      button(row.id === latest.id ? '为此文件导入新版' : `基于 V${row.number} 导入新版`, () =>
+        importDelivery(project, doc, loadDocs, row)
+      )
+    );
+  if (pending && row.id !== pending.id)
+    actions.append(
+      button(`查看 V${pending.number} 待确认草稿`, () => loadDocs({ doc: doc.id, id: pending.id }))
+    );
+  else if (row.id !== latest.id)
+    actions.append(
+      button(`返回最新版 V${latest.number}`, () => loadDocs({ doc: doc.id, id: latest.id }))
+    );
   if (!row.confirmed && canRemoveRelease(user, row))
     actions.append(removeReleaseButton(row, loadDocs, `删除 V${row.number} 草稿`));
-  if (!row.confirmed && perms.includes('confirm') && row.id === doc.releases[0].id)
+  if (perms.includes('confirm') && row.id === pending?.id)
     actions.append(button('确认交付', () => confirmDelivery(row, loadDocs), 'primary'));
   if (row.confirmed && perms.includes('slice') && row.items.some((item) => item.kind === 'slice'))
     actions.append(
@@ -460,17 +467,16 @@ function render(compareFrom) {
         el('span', `${boards.length} 个画板`, 'muted'),
         button('画板版本', () => history(row, board, perms))
       );
-      if (perms.includes('upload'))
-        thumb.append(button('更新画板', () => updateAsset(doc, row, board, loadDocs)));
+      if (canCreate) thumb.append(button('更新画板', () => updateAsset(doc, row, board, loadDocs)));
       if (perms.includes('slice'))
         thumb.append(
           link('导出 Unity 布局', `/api/releases/${row.id}/boards/${board.id}/unity.zip`)
         );
-      boardPacks(thumb, row, board, perms, row.id === doc.releases[0].id, loadDocs);
+      boardPacks(thumb, row, board, perms, canCreate && row.id === latest.id, loadDocs);
       body.append(thumb);
     }
   }
-  if (state.tab === 'assets') assetView(body, row, doc, perms, loadDocs);
+  if (state.tab === 'assets') assetView(body, row, doc, perms, loadDocs, canCreate);
   if (state.tab === 'compare')
     compare(
       body,

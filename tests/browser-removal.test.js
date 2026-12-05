@@ -124,7 +124,10 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   await click(root, '导入为草稿');
   await root.getByText('当前最新版 V4', { exact: false }).waitFor();
   const sourceId = Number(await selected.inputValue());
-  await upload('purple', { doc: first.doc, id: sourceId });
+  const confirm = (id) => post(`/releases/${id}/confirm`, {});
+  await confirm(sourceId);
+  const purple = await upload('purple', { doc: first.doc, id: sourceId });
+  await confirm(purple.id);
   await root.reload();
   await selected.selectOption(String(sourceId));
   await click(root, '素材库');
@@ -206,11 +209,16 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   assert.equal((await root.request.get(`/api/releases/${imported.id}`)).status(), 404);
   const v1 = await upload('pink');
   assert.ok(v1.doc > first.doc);
-  const v2 = await upload('blue', v1),
-    v3 = await upload('green', v2);
-  const v4 = await upload('silver', v2, v3),
-    v5 = await upload('purple', v4),
-    v6 = await upload('lime', v3, v5);
+  await confirm(v1.id);
+  const v2 = await upload('blue', v1);
+  await confirm(v2.id);
+  const v3 = await upload('green', v2);
+  await confirm(v3.id);
+  const v4 = await upload('silver', v2, v3);
+  await confirm(v4.id);
+  const v5 = await upload('purple', v4);
+  await confirm(v5.id);
+  const v6 = await upload('lime', v3, v5);
   await root.goto(`/?project=${pid}&doc=${v1.doc}&tab=compare`);
   const node = (name) => root.getByRole('button', { name });
   assert.equal(await node('V4，源自 V2').locator('strong').textContent(), 'silver');
@@ -222,8 +230,10 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   assert.equal((await node('V5，源自 V4').boundingBox()).y, box4.y);
   assert.equal(await root.getByLabel('右侧版本').inputValue(), String(v6.id));
   assert.equal(await root.getByLabel('左侧版本').inputValue(), String(v3.id));
+  assert.equal(await root.getByRole('button', { name: /导入新版/ }).count(), 0);
   await node('V4，源自 V2').click();
-  await root.getByRole('button', { name: '基于 V4 导入新版' }).waitFor();
+  await root.getByRole('button', { name: '查看 V6 待确认草稿' }).waitFor();
+  assert.equal(await root.getByRole('button', { name: /导入新版/ }).count(), 0);
   assert.equal(await selected.inputValue(), String(v4.id));
   assert.equal(new URL(root.url()).searchParams.get('version'), String(v4.id));
   await root.reload();
@@ -231,10 +241,12 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   assert.equal(await node('V4，源自 V2').getAttribute('aria-current'), 'true');
   assert.equal(await root.getByLabel('左侧版本').inputValue(), String(v2.id));
   assert.equal(await root.getByLabel('右侧版本').inputValue(), String(v4.id));
-  await click(root, '删除 V4 草稿');
-  await dialog.getByText(/交付 V4（草稿）/).waitFor();
-  await dialog.getByText(/V5 会保留/).waitFor();
-  await click(root, '取消');
+  await click(root, '查看 V6 待确认草稿');
+  await root.getByRole('button', { name: '编辑 V6 草稿' }).waitFor();
+  await confirm(v6.id);
+  await root.reload();
+  await node('V4，源自 V2').click();
+  await root.getByRole('button', { name: '基于 V4 导入新版' }).waitFor();
   await root.getByRole('link', { name: '查看 V4 画板' }).click();
   assert.equal(await selected.inputValue(), String(v4.id));
   const own = await upload('olive', v6, v6, artist.request);
