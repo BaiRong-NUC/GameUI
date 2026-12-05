@@ -10,7 +10,7 @@ try {
   let total = 0,
     count = 0;
   const seen = new Set();
-  const entries = unzipSync(new Uint8Array(workerData.archive), {
+  const entries = unzipSync(workerData.archive, {
     filter: (f) => {
       if (++count > 2000) throw Error('交付包条目过多');
       total += f.originalSize;

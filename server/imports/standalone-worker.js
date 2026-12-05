@@ -69,7 +69,7 @@ function composite(bytes, layers) {
 }
 try {
   const { name, source } = workerData,
-    bytes = Buffer.from(source),
+    bytes = Buffer.from(source.buffer, source.byteOffset, source.byteLength),
     layers = [];
   const isPsd = bytes.toString('ascii', 0, 4) === '8BPS';
   if (!isPsd && bytes.length > 25 * 1024 * 1024) throw Error('独立图片最大 25 MiB');
