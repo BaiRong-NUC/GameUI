@@ -51,7 +51,7 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
   await click(admin, '设置');
   async function join(role, name) {
     await click(admin, '邀请成员');
-    await admin.getByRole('dialog').getByLabel('项目角色').selectOption(role);
+    await admin.getByRole('dialog').locator(`input[name="role"][value="${role}"]`).check();
     await click(admin, '生成邀请链接');
     const url = await admin.getByLabel('邀请链接').inputValue();
     await click(admin, '关闭');

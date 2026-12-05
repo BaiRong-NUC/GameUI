@@ -211,7 +211,7 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
   await shot(member, '09-member-project-b');
   await click(admin, '设置');
   await click(admin, '邀请成员');
-  await admin.getByRole('dialog').getByLabel('项目角色').selectOption('developer');
+  await admin.getByRole('dialog').getByRole('radio', { name: '研发' }).check();
   await click(admin, '生成邀请链接');
   const legacy = await page();
   await legacy.goto(await link.inputValue());

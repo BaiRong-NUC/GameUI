@@ -78,7 +78,7 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
   await click(admin, '创建项目');
   await click(admin, '设置');
   await click(admin, '邀请成员');
-  await admin.getByRole('dialog').getByLabel('项目角色').selectOption('developer');
+  await admin.getByRole('dialog').getByRole('radio', { name: '研发' }).check();
   await click(admin, '生成邀请链接');
   const url = await admin.getByLabel('邀请链接').inputValue();
   await click(admin, '关闭');
