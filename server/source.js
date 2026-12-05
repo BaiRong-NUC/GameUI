@@ -15,7 +15,7 @@ export async function readSource(input) {
   if (bytes.toString('ascii', 0, 4) !== '8BPS') {
     const raster = sharp(bytes, { limitInputPixels: 40000000 });
     const { format } = await raster.metadata();
-    if (!['png', 'jpeg'].includes(format)) throw Error('源图须为 PNG 或 JPEG');
+    if (!['png', 'jpeg', 'webp'].includes(format)) throw Error('源图须为 PNG、JPEG 或 WebP');
     return {
       layers: new Map(),
       preview: await raster

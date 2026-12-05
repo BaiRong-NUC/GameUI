@@ -55,14 +55,14 @@ export function importDelivery(project, doc, onDone) {
   const mode = select([
     ['zip', 'ZIP 压缩包'],
     ['folder', '导出文件夹'],
-    ['image', '独立源图（PNG / JPEG）']
+    ['image', '独立设计稿或图片（PSD / PSB / PNG / JPEG / WebP）']
   ]);
   const archive = input('archive', 'file'),
     source = input('source', 'file'),
     note = input('note');
   archive.accept = '.zip';
   archive.required = true;
-  source.accept = '.psd,.psb,.png,.jpg,.jpeg';
+  source.accept = '.psd,.psb,.png,.jpg,.jpeg,.webp';
   const archiveField = field('PS 交付包', archive),
     sourceField = field('关联源稿（可选）', source);
   note.required = true;
@@ -71,10 +71,9 @@ export function importDelivery(project, doc, onDone) {
     archive.value = '';
     archive.toggleAttribute('webkitdirectory', mode.value === 'folder');
     archive.multiple = mode.value === 'folder';
-    archive.accept =
-      mode.value === 'zip' ? '.zip' : mode.value === 'image' ? '.png,.jpg,.jpeg' : '';
+    archive.accept = mode.value === 'zip' ? '.zip' : mode.value === 'image' ? source.accept : '';
     sourceField.hidden = mode.value === 'image';
-    archiveField.firstChild.textContent = mode.value === 'image' ? '源图' : 'PS 交付包';
+    archiveField.firstChild.textContent = mode.value === 'image' ? '独立设计文件' : 'PS 交付包';
   };
   body.append(
     link('下载 Photoshop 导出脚本', '/photoshop/GameUI-Export.jsx', 'text-link'),
@@ -118,7 +117,7 @@ export function updateAsset(doc, rid, item, onDone) {
     path = input('path', 'text', item.path),
     file = input('file', 'file'),
     note = input('note');
-  file.accept = item.kind === 'source' ? '.psd,.psb,.png,.jpg,.jpeg' : '.png';
+  file.accept = item.kind === 'source' ? '.psd,.psb,.png,.jpg,.jpeg,.webp' : '.png';
   note.required = true;
   name.required = true;
   path.required = true;

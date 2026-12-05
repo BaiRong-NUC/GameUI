@@ -1,6 +1,6 @@
 import multer from 'multer';
-import { Worker } from 'node:worker_threads';
-import path from 'node:path';
+import { runWorker } from './run-worker.js';
+import { sourceName, matchExtension } from './source-name.js';
 import fs from 'node:fs';
 import sharp from 'sharp';
 import { reject, text, digest } from './storage.js';
@@ -10,39 +10,6 @@ const upload = multer({
   limits: { fileSize: 256 * 1024 * 1024, files: 2, fields: 8, fieldSize: 8192 },
   defParamCharset: 'utf8'
 });
-function parse(archive, source) {
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(
-      new URL(archive ? './delivery-worker.js' : './source-worker.js', import.meta.url),
-      {
-        workerData: { archive, source },
-        resourceLimits: { maxOldGenerationSizeMb: 512 }
-      }
-    );
-    const timer = setTimeout(() => {
-      worker.terminate();
-      reject(Object.assign(Error('PS 交付解析超时'), { status: 400 }));
-    }, 90000);
-    worker.once('message', (result) => {
-      clearTimeout(timer);
-      result.error ? reject(Object.assign(Error(result.error), { status: 400 })) : resolve(result);
-    });
-    worker.once('error', (e) => {
-      clearTimeout(timer);
-      reject(e);
-    });
-    worker.once('exit', (code) => {
-      clearTimeout(timer);
-      if (code) reject(Object.assign(Error('PS 解析进程退出'), { status: 400 }));
-    });
-  });
-}
-function sourceName(file) {
-  const psd = file.buffer.toString('ascii', 0, 4) === '8BPS';
-  if (!(psd ? /\.ps[db]$/i : /\.(png|jpe?g)$/i).test(file.originalname))
-    reject(400, '源稿须为 PSD、PSB、PNG 或 JPEG');
-  return path.basename(file.originalname);
-}
 function safePath(input) {
   const name = text(input, '文件路径', 240);
   if (name.split('/').some((p) => !p || p === '.' || p === '..' || /[\\:*?"<>|\x00-\x1f]/.test(p)))
@@ -148,7 +115,7 @@ export function installImports(app, s, c, access) {
         source = req.files.source?.[0],
         note = text(req.body.note, '版本说明', 1000);
       const raster = req.body.format === 'image';
-      if (raster && !source) reject(400, '请选择 PNG 或 JPEG 源图');
+      if (raster && !source) reject(400, '请选择独立设计稿或图片');
       if (!raster && !archive) reject(400, '请选择 PS 导出 ZIP 或文件夹');
       if (source) sourceName(source);
       const existing = req.body.doc ? c.document(req, req.body.doc, 'upload').doc : null;
@@ -162,39 +129,15 @@ export function installImports(app, s, c, access) {
       if (raster) {
         if (base && !JSON.parse(base.items).some((i) => i.kind === 'board' && i.key === 'image'))
           reject(400, '此文档使用 PS 交付包，请选择 ZIP 或文件夹');
-        const image = sharp(source.buffer, { limitInputPixels: 40000000 });
-        const metadata = await image.metadata().catch(() => null);
-        if (!['png', 'jpeg'].includes(metadata?.format))
-          reject(400, '源图须为可读取的 PNG 或 JPEG');
-        const { data: preview, info } = await image
-          .rotate()
-          .png()
-          .toBuffer({ resolveWithObject: true });
-        const name = sourceName(source);
-        parsed = {
-          document: name,
-          scope: 'full',
-          warnings: [],
-          sourcePreview: await sharp(preview)
-            .resize({ width: 1680, height: 1680, fit: 'inside', withoutEnlargement: true })
-            .webp({ lossless: true })
-            .toBuffer(),
-          artboards: [
-            {
-              id: 'image',
-              name,
-              x: 0,
-              y: 0,
-              width: info.width,
-              height: info.height,
-              preview,
-              slices: [],
-              texts: [],
-              layers: []
-            }
-          ]
-        };
-      } else parsed = await parse(archive.buffer, metadataSource);
+        parsed = await runWorker('./standalone-worker.js', {
+          source: source.buffer,
+          name: sourceName(source)
+        });
+      } else
+        parsed = await runWorker('./delivery-worker.js', {
+          archive: archive.buffer,
+          source: metadataSource
+        });
       const fingerprint = existing ? null : deliveryDigest(parsed, source);
       const result = s.transaction(() => {
         access(req, pid, 'upload');
@@ -249,8 +192,11 @@ export function installImports(app, s, c, access) {
       let sourcePreview;
       if (req.file) {
         if (item.kind === 'source') {
-          sourceName(req.file);
-          sourcePreview = (await parse(null, req.file.buffer)).preview;
+          const filename = sourceName(req.file);
+          updated.name = matchExtension(updated.name, filename);
+          updated.path = matchExtension(updated.path, filename);
+          sourcePreview = (await runWorker('./source-worker.js', { source: req.file.buffer }))
+            .preview;
           updated.hasPreview = !!sourcePreview;
         } else {
           const image = sharp(req.file.buffer, { limitInputPixels: 40000000, failOn: 'error' });
