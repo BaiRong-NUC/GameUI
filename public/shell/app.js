@@ -378,7 +378,7 @@ function render() {
   });
   actions.append(version);
   if (perms.includes('upload'))
-    actions.append(button(`从 V${row.number} 创建新版`, () => forkRelease(doc, row, loadDocs)));
+    actions.append(button(`复制 V${row.number} 为草稿`, () => forkRelease(doc, row, loadDocs)));
   if (perms.includes('upload'))
     if (row.id === doc.releases[0].id)
       actions.append(button('为此文件导入新版', () => importDelivery(project, doc, loadDocs)));

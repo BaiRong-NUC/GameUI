@@ -1,7 +1,7 @@
 import { api, close, el, field, form, input, modal, notice } from '../shared/ui.js';
 
 export function forkRelease(doc, row, reload) {
-  const body = modal(`从 V${row.number} 创建新版本`);
+  const body = modal(`复制 V${row.number} 为草稿`);
   body.append(
     el('p', `新草稿将使用「${doc.name}」交付 V${row.number} 的画板、素材和切图包。`, 'muted')
   );

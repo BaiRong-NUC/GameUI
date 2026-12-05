@@ -126,7 +126,7 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   await root.reload();
   await root.getByText(/历史版本 V4/).waitFor();
   await root.locator('.asset-card').first().waitFor();
-  await click(root, '从 V4 创建新版');
+  await click(root, '复制 V4 为草稿');
   await root.getByLabel('版本说明').fill('从粉色稿继续');
   await click(root, '创建草稿');
   await root.getByText('源自 V4').waitFor();
