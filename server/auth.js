@@ -1,0 +1,168 @@
+import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { digest, reject, text } from './storage.js';
+
+const roles = ['designer', 'developer', 'viewer'];
+export const capabilities = {
+  owner: ['preview', 'slice', 'source', 'upload', 'confirm', 'invite', 'comment'],
+  designer: ['preview', 'slice', 'source', 'upload', 'confirm', 'comment'],
+  developer: ['preview', 'slice', 'comment'],
+  viewer: ['preview']
+};
+function passwordHash(password) {
+  if (typeof password !== 'string' || password.length < 10 || password.length > 128)
+    reject(400, '密码长度须为 10–128 个字符');
+  const salt = randomBytes(16).toString('hex');
+  return salt + '.' + scryptSync(password, salt, 64).toString('hex');
+}
+function validPassword(password, stored) {
+  if (typeof password !== 'string' || password.length > 128) return false;
+  const [salt, hash] = stored.split('.');
+  return timingSafeEqual(scryptSync(password, salt, 64), Buffer.from(hash, 'hex'));
+}
+export function installAuth(app, s) {
+  const cookie = {
+    httpOnly: true,
+    sameSite: 'strict',
+    secure: process.env.GAMEUI_HTTPS === '1',
+    path: '/'
+  };
+  const week = 7 * 86400000;
+  const session = (res, uid) => {
+    const token = randomBytes(32).toString('hex');
+    s.run('DELETE FROM sessions WHERE expires<?', Date.now());
+    s.run('INSERT INTO sessions VALUES(?,?,?)', digest(token), uid, Date.now() + week);
+    res.cookie('gameui_session', token, { ...cookie, maxAge: week });
+  };
+  app.use('/api', (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    if (
+      !['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
+      req.headers.origin &&
+      new URL(req.headers.origin).host !== req.get('host')
+    )
+      reject(403, '请求来源无效');
+    const value = /\bgameui_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
+    if (value) {
+      req.token = digest(value);
+      req.user = s.one(
+        'SELECT u.id,u.name,u.admin FROM sessions t JOIN users u ON t.uid=u.id WHERE t.token=? AND t.expires>?',
+        req.token,
+        Date.now()
+      );
+    }
+    next();
+  });
+  app.get('/api/session', (req, res) =>
+    res.json({ user: req.user || null, setup: !s.one('SELECT id FROM users LIMIT 1') })
+  );
+  app.post('/api/setup', (req, res) => {
+    const id = s.transaction(() => {
+      if (s.one('SELECT id FROM users LIMIT 1')) reject(409, '管理员已建立');
+      return s.insert(
+        'INSERT INTO users(name,hash,admin) VALUES(?,?,1)',
+        text(req.body.name, '账号'),
+        passwordHash(req.body.password)
+      );
+    });
+    session(res, id);
+    res.json({ id });
+  });
+  const attempts = new Map();
+  app.post('/api/login', (req, res) => {
+    const key = req.ip,
+      since = Date.now() - 60000;
+    for (const [k, v] of attempts) if (v.start < since) attempts.delete(k);
+    const bucket = attempts.get(key) || { start: Date.now(), count: 0 };
+    if (++bucket.count > 25) reject(429, '尝试过于频繁，请稍后再试');
+    attempts.set(key, bucket);
+    const user = s.one('SELECT * FROM users WHERE name=?', text(req.body.name, '账号'));
+    if (!user || !validPassword(req.body.password, user.hash)) reject(401, '账号或密码有误');
+    session(res, user.id);
+    res.json({ ok: true });
+  });
+  const invite = (token) => {
+    const row = s.one(
+      'SELECT i.*,p.name FROM invites i JOIN projects p ON p.id=i.pid WHERE token=? AND used=0 AND expires>?',
+      digest(token),
+      Date.now()
+    );
+    if (!row) reject(404, '邀请已使用或过期');
+    return row;
+  };
+  app.get('/api/invites/:token', (req, res) => {
+    const { name, role } = invite(req.params.token);
+    res.json({ name, role });
+  });
+  app.post('/api/invites/:token/accept', (req, res) => {
+    const id = s.transaction(() => {
+      const i = invite(req.params.token);
+      let uid = req.user?.id;
+      if (!uid) {
+        const name = text(req.body.name, '账号');
+        if (s.one('SELECT id FROM users WHERE name=?', name))
+          reject(409, '该账号已存在，请先登录再接受邀请');
+        uid = s.insert(
+          'INSERT INTO users(name,hash) VALUES(?,?)',
+          name,
+          passwordHash(req.body.password)
+        );
+      }
+      if (!s.one('SELECT role FROM members WHERE pid=? AND uid=?', i.pid, uid))
+        s.run('INSERT INTO members VALUES(?,?,?)', i.pid, uid, i.role);
+      s.run('UPDATE invites SET used=1 WHERE token=?', i.token);
+      return uid;
+    });
+    session(res, id);
+    res.json({ ok: true });
+  });
+  app.use('/api', (req, res, next) => {
+    if (!req.user) reject(401, '请先登录');
+    next();
+  });
+  app.post('/api/logout', (req, res) => {
+    s.run('DELETE FROM sessions WHERE token=?', req.token);
+    res.clearCookie('gameui_session', cookie);
+    res.json({ ok: true });
+  });
+  function access(req, pid, action = 'preview') {
+    if (!s.one('SELECT id FROM projects WHERE id=?', pid)) reject(404, '项目不存在');
+    const role = req.user.admin
+      ? 'owner'
+      : s.one('SELECT role FROM members WHERE pid=? AND uid=?', pid, req.user.id)?.role;
+    if (!capabilities[role]?.includes(action)) reject(403, '当前角色没有此操作权限');
+    return role;
+  }
+  app.get('/api/projects', (req, res) => {
+    const rows = req.user.admin
+      ? s.all("SELECT *, 'owner' role FROM projects ORDER BY id")
+      : s.all(
+          'SELECT p.*,m.role FROM projects p JOIN members m ON p.id=m.pid WHERE m.uid=? ORDER BY p.id',
+          req.user.id
+        );
+    res.json(rows.map((p) => ({ ...p, permissions: capabilities[p.role] })));
+  });
+  app.post('/api/projects', (req, res) => {
+    if (!req.user.admin) reject(403, '只有管理员可以新建项目');
+    const id = s.transaction(() => {
+      const id = s.insert('INSERT INTO projects(name) VALUES(?)', text(req.body.name, '项目名称'));
+      s.run('INSERT INTO members VALUES(?,?,?)', id, req.user.id, 'owner');
+      return id;
+    });
+    res.status(201).json({ id });
+  });
+  app.post('/api/projects/:pid/invites', (req, res) => {
+    access(req, req.params.pid, 'invite');
+    const role = req.body.role;
+    if (!roles.includes(role)) reject(400, '邀请角色无效');
+    const token = randomBytes(32).toString('hex');
+    s.run(
+      'INSERT INTO invites(token,pid,role,expires) VALUES(?,?,?,?)',
+      digest(token),
+      req.params.pid,
+      role,
+      Date.now() + week
+    );
+    res.status(201).json({ token });
+  });
+  return access;
+}
