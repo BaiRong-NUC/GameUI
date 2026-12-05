@@ -37,9 +37,10 @@ export function boardComments({
     highlight = null;
   }
 
-  function activate(c, preview, fromPin) {
+  function activate(c, preview, color, fromPin) {
     clearSelection();
     highlight = { id: c.id, box: selectComment(c) };
+    highlight.box.style.setProperty('--comment-color', color);
     setCurrent(c.id, 'true');
     if (fromPin) {
       preview.focus({ preventScroll: true });
@@ -106,7 +107,10 @@ export function boardComments({
     comments.forEach((c, index) => {
       if (!visible(c)) return;
       const number = index + 1;
-      const preview = button('', () => activate(c, preview, false), 'comment-preview');
+      // A golden-angle step spreads consecutive account IDs around the colour wheel.
+      const color = `oklch(48% 0.13 ${(300 + (c.uid - 1) * 137.508) % 360})`;
+      const preview = button('', () => activate(c, preview, color, false), 'comment-preview');
+      preview.style.setProperty('--comment-color', color);
       const name = signature(c.author, c.authorRemoved);
       preview.setAttribute('aria-label', `${number} ${name} · ${c.body}`);
       preview.append(
@@ -118,11 +122,12 @@ export function boardComments({
         number,
         (e) => {
           e.stopPropagation();
-          activate(c, preview, true);
+          activate(c, preview, color, true);
         },
         'pin'
       );
       pin.dataset.commentId = c.id;
+      pin.style.setProperty('--comment-color', color);
       pin.setAttribute(
         'aria-label',
         `定位第 ${number} 条评论，${signature(c.author, c.authorRemoved)}`

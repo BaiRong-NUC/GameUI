@@ -1,7 +1,7 @@
 ﻿.pin,
 .comment-number,
 .annotation-heading strong::before {
-  background: #a86c0d;
+  background: var(--comment-color, #a86c0d);
   color: white;
   border-radius: 50% 50% 50% 3px;
 }
@@ -26,7 +26,10 @@
 }
 .pin:hover,
 .pin[aria-current='true'] {
-  background: #875307;
+  background: var(--comment-color);
+  box-shadow:
+    0 0 0 2px var(--comment-color),
+    0 2px 5px #26352940;
   color: white;
   border-color: white;
 }
@@ -100,6 +103,7 @@
   grid-column: 1 / -1;
 }
 .comment-preview {
+  background: color-mix(in srgb, var(--comment-color) 5%, white);
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 2px 8px;
@@ -123,16 +127,18 @@
   font-weight: 400;
   white-space: pre-wrap;
 }
+.comment-preview:hover,
 .comment-preview[aria-current='true'] {
-  background: #e5f1de;
+  background: color-mix(in srgb, var(--comment-color) 14%, white);
+  border-color: color-mix(in srgb, var(--comment-color) 45%, white);
 }
 .comment-more {
   border-color: transparent;
   padding: 4px 7px;
 }
 .layer-box.annotation {
-  background: #e9b94a29;
-  border-color: #daa039;
+  background: color-mix(in srgb, var(--comment-color, #daa039) 14%, transparent);
+  border-color: var(--comment-color, #daa039);
 }
 .draft-mark::before {
   content: '+';

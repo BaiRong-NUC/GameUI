@@ -45,6 +45,9 @@ export async function checkCommentNavigation({ admin, artist, dev, dir, click })
   const row = dev.locator(`.comment-row[data-comment-id="${target}"]`);
   const preview = row.locator('.comment-preview');
   const surface = dev.locator('.surface');
+  const background = (element) =>
+    element.evaluate((node) => getComputedStyle(node).backgroundColor);
+  let authorColor;
   async function checkVisible(expected) {
     const ids = (nodes) => nodes.map((node) => Number(node.dataset.commentId));
     assert.deepEqual(
@@ -92,9 +95,13 @@ export async function checkCommentNavigation({ admin, artist, dev, dir, click })
     assert.equal(await preview.evaluate((n) => document.activeElement === n), true);
     assert.equal(await preview.getAttribute('aria-current'), 'true');
     assert.equal(await pin.getAttribute('aria-current'), 'true');
+    assert.equal(await background(pin), authorColor);
+    assert.equal(await background(row.locator('.comment-number')), authorColor);
     assert.equal(
-      await preview.evaluate((n) => getComputedStyle(n).backgroundColor),
-      'rgb(229, 241, 222)'
+      await dev
+        .locator('.layer-box.annotation')
+        .evaluate((n) => getComputedStyle(n).borderTopColor),
+      authorColor
     );
     assert.deepEqual(await pan(), position);
     assert.equal(await dev.locator('.inspector textarea').count(), 0);
@@ -106,6 +113,13 @@ export async function checkCommentNavigation({ admin, artist, dev, dir, click })
   await pin.waitFor();
   await dev.getByRole('tab', { name: '评论 37', exact: true }).click();
   assert.equal(await filter.inputValue(), '');
+  authorColor = await background(pin);
+  const colors = await rows
+    .locator('.comment-number')
+    .evaluateAll((nodes) => nodes.map((n) => getComputedStyle(n).backgroundColor));
+  for (const [index, comment] of all.entries()) {
+    assert.equal(colors[index] === authorColor, String(comment.uid) === uid);
+  }
   assert.deepEqual(await filter.locator('option').allTextContents(), [
     '全部成员',
     devName,
