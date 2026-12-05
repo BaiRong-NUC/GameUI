@@ -66,6 +66,68 @@ option[data-change],
   border-radius: 6px;
   border: 1px solid var(--line);
 }
+.version-graph {
+  min-width: 0;
+  margin-bottom: 18px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: white;
+  overflow: hidden;
+}
+.version-graph header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.version-graph h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.version-graph a {
+  color: var(--forest);
+  font-size: 13px;
+}
+.graph-viewport {
+  max-height: 18rem;
+  overflow: auto;
+  padding: 1rem;
+  background: #f7faf8;
+}
+.graph-canvas {
+  position: relative;
+}
+.graph-edge,
+.graph-stem {
+  position: absolute;
+  width: 1rem;
+  box-sizing: content-box;
+  border-bottom: 2px solid #799c87;
+}
+.graph-edge {
+  border-left: 2px solid #799c87;
+}
+.graph-node {
+  position: absolute;
+  width: 9rem;
+  height: 3rem;
+  display: grid;
+  align-content: center;
+  text-align: left;
+  gap: 1px;
+  padding: 0 12px;
+}
+.graph-node small {
+  font-size: 11px;
+  font-weight: 400;
+}
+.graph-node[aria-current] {
+  color: white;
+  background: var(--forest);
+  border-color: var(--forest);
+}
 .compare-controls select {
   max-width: min(260px, 100%);
 }

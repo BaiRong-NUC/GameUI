@@ -100,6 +100,7 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   assert.equal(await selected.inputValue(), String(last.id));
   await click(root, '版本对比');
   await root.getByLabel('左侧版本').waitFor();
+  await root.getByRole('button', { name: 'V3，底本不可见' }).waitFor();
   assert.equal(await root.getByLabel('左侧版本').inputValue(), String(first.id));
   await click(root, '交付记录');
   await review(3);
@@ -154,6 +155,28 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   await root.getByRole('heading', { name: '项目还没有可查看的交付' }).waitFor();
   assert.equal((await root.request.get(`/api/releases/${sourceId}`)).status(), 404);
   assert.equal((await root.request.get(`/api/releases/${copied.id}`)).status(), 404);
-  assert.ok((await upload('pink')).doc > first.doc);
+  const v1 = await upload('pink');
+  assert.ok(v1.doc > first.doc);
+  const v2 = await upload('blue', v1),
+    v3 = await upload('green', v2);
+  const fork = (base, head) => post(`/releases/${base.id}/fork`, { head: head.id, note: '分支' });
+  const v4 = await fork(v2, v3),
+    v5 = await upload('purple', v4),
+    v6 = await fork(v3, v5);
+  await root.goto(`/?project=${pid}&doc=${v1.doc}&tab=compare`);
+  const node = (name) => root.getByRole('button', { name, exact: true });
+  const box3 = await node('V3，源自 V2').boundingBox();
+  const box4 = await node('V4，源自 V2').boundingBox();
+  assert.equal(box3.x, box4.x);
+  assert.ok(box4.y > box3.y);
+  assert.equal((await node('V6，源自 V3').boundingBox()).y, box3.y);
+  assert.equal((await node('V5，源自 V4').boundingBox()).y, box4.y);
+  assert.equal(await root.getByLabel('右侧版本').inputValue(), String(v6.id));
+  assert.equal(await root.getByLabel('左侧版本').inputValue(), String(v3.id));
+  await node('V4，源自 V2').click();
+  assert.equal(await root.getByLabel('左侧版本').inputValue(), String(v2.id));
+  assert.equal(await root.getByLabel('右侧版本').inputValue(), String(v4.id));
+  await root.getByRole('link', { name: '查看 V4 画板' }).click();
+  assert.equal(await selected.inputValue(), String(v4.id));
   assert.deepEqual(errors, []);
 });

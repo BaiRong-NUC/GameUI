@@ -1,5 +1,6 @@
 import { api, el, select, time, image } from '../shared/ui.js';
 import { kindName, assetUrl } from '../assets/asset-info.js';
+import { versionGraph } from './version-graph.js';
 
 const labels = { added: '新增', changed: '修改', removed: '删除', retained: '沿用' };
 
@@ -25,14 +26,27 @@ export async function compare(parent, doc, row) {
     preview = el('div', null, 'compare-grid'),
     details = el('div', null, 'compare-note');
   const counts = el('div', null, 'compare-counts');
-  parent.append(controls, counts, preview, details);
+  const graph = versionGraph(doc.releases, (release) => {
+    graph.select(release);
+    if (doc.releases.length < 2) return;
+    b.value = release.id;
+    a.value = doc.releases.find((r) => r.number === release.parentNumber)?.id ?? '';
+    return load();
+  });
+  parent.append(graph.panel, controls, counts, preview, details);
+  graph.select(row);
   const versions = doc.releases.map((r) => [r.id, 'V' + r.number + ' · ' + r.note]);
   if (versions.length < 2) {
     preview.append(el('p', '导入第二个版本后，即可按素材并排查看变化。', 'empty'));
     return;
   }
   const index = doc.releases.findIndex((v) => v.id === row.id),
-    a = select(versions, doc.releases[index + 1]?.id ?? doc.releases[index - 1].id),
+    a = select(
+      [['', '选择对比版本'], ...versions],
+      doc.releases.find((r) => r.number === row.parentNumber)?.id ??
+        doc.releases[index + 1]?.id ??
+        ''
+    ),
     b = select(versions, row.id),
     asset = select([]);
   a.setAttribute('aria-label', '左侧版本');
@@ -44,6 +58,15 @@ export async function compare(parent, doc, row) {
     epoch = 0;
   async function load() {
     const stamp = ++epoch;
+    graph.select(doc.releases.find((r) => String(r.id) === b.value));
+    asset.hidden = !a.value;
+    if (!a.value) {
+      counts.replaceChildren();
+      preview.replaceChildren();
+      details.textContent = '此版本没有可查看的底本，可选择左侧版本进行对比。';
+      return;
+    }
+    details.textContent = '';
     const pair = await Promise.all([api('/releases/' + a.value), api('/releases/' + b.value)]);
     if (stamp !== epoch) return;
     [left, right] = pair;
