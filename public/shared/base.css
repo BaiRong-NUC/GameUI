@@ -6,7 +6,7 @@
   --ink: #202b25;
   --muted: #65736b;
   --line: #d7ded7;
-  --paper: #f6f8f4;
+  --paper: #f4f7f5;
   --forest: #256144;
   --rail: #172720;
   --lime: #c9ed9f;
@@ -39,7 +39,7 @@ button,
   padding: 8px 14px;
   line-height: 1.45;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: 9px;
   color: var(--ink);
   background: white;
   text-decoration: none;
@@ -54,7 +54,7 @@ button:hover,
 }
 button:disabled {
   opacity: 0.5;
-  cursor: wait;
+  cursor: default;
 }
 .primary,
 .button.primary {

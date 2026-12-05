@@ -153,6 +153,9 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   }
   await page.goto('/');
   await heading(page, '项目库');
+  await sort.click();
+  assert.ok(await sort.evaluate((node) => node.matches(':open')));
+  await page.keyboard.press('Escape');
   assert.deepEqual(await choices.allTextContents(), labels.slice(0, 3));
   assert.equal(await page.getByRole('button', { name: '新建项目' }).count(), 0);
   await search.fill('不存在');
