@@ -202,10 +202,10 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   await click(root, '关闭');
   assert.equal((await artist.request.delete(`/api/documents/${first.doc}`)).status(), 403);
   assert.equal(
-    await peer.getByRole('button', { name: `删除文件 登录页.png #${first.doc}` }).count(),
+    await peer.getByRole('button', { name: '删除文件 登录页.png · #1 · 另一名称的管理员' }).count(),
     0
   );
-  await click(root, `删除文件 登录页.png #${first.doc}`);
+  await click(root, '删除文件 登录页.png · #1 · 另一名称的管理员');
   await dialog.getByText(/3 个交付版本/).waitFor();
   await click(root, '确认删除文件');
   await root.getByRole('heading', { name: '项目还没有可查看的交付' }).waitFor();
@@ -284,8 +284,18 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
       .waitFor();
   }
   const ownDoc = await upload('navy', null, null, artist.request);
+  const docs = await (await root.request.get(`/api/projects/${pid}/documents`)).json();
+  assert.deepEqual(
+    docs.map((d) => [d.creatorName, d.creatorNumber]),
+    [
+      ['root', 2],
+      ['另一名称的管理员', 3],
+      ['另一名称的管理员', 2],
+      ['root', 1]
+    ]
+  );
   await peer.goto(`/?project=${pid}&doc=${ownDoc.doc}`);
-  await click(peer, `删除文件 登录页.png #${ownDoc.doc}`);
+  await click(peer, '删除文件 登录页.png · #2 · root');
   await peer
     .getByRole('dialog')
     .getByText(/1 个交付版本/)

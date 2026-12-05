@@ -206,7 +206,7 @@ export function projectFiles(project, openFile, addFile, reload) {
       '删除设计文件',
       '确认删除文件',
       [
-        el('strong', `${review.name} · #${doc.id}`),
+        el('strong', documentLabel(doc)),
         el(
           'p',
           `将永久删除此文件、${review.versions} 个交付版本和 ${review.comments} 条标注。`,
@@ -216,6 +216,11 @@ export function projectFiles(project, openFile, addFile, reload) {
       () => api(route, { token: review.token }, 'DELETE')
     );
     document.querySelector('#dialog button[type=submit]').className = 'danger-confirm';
+  }
+  function documentLabel(doc) {
+    return [doc.name, doc.creatorNumber && `#${doc.creatorNumber}`, doc.creatorName]
+      .filter(Boolean)
+      .join(' · ');
   }
   function draw() {
     list.replaceChildren();
@@ -251,8 +256,6 @@ export function projectFiles(project, openFile, addFile, reload) {
     active.hidden = !active.childElementCount;
     searchTool.classList.toggle('applied', filtering);
     filterTool.classList.toggle('applied', Boolean(creator) || sortBy !== 'name');
-    const nameCounts = new Map();
-    for (const file of files) nameCounts.set(file.name, (nameCounts.get(file.name) || 0) + 1);
     const groupsById = new Map(groups.map((g) => [g.id, g]));
     const children = new Map();
     for (const group of groups) {
@@ -310,15 +313,18 @@ export function projectFiles(project, openFile, addFile, reload) {
         for (const d of items) {
           const row = el('div', null, 'file-line' + (d.id === current ? ' current' : ''));
           const choice = button(
-            d.name,
+            '',
             async () => {
               const ok = await openFile(d.id);
               if (ok && drawer.open) drawer.close();
             },
             'doc-link'
           );
-          choice.title = d.creatorName ? `${d.name} · 文件创建人 ${d.creatorName}` : d.name;
-          if (nameCounts.get(d.name) > 1) choice.append(el('small', ` #${d.id}`, 'file-id'));
+          choice.title = documentLabel(d);
+          choice.setAttribute('aria-label', d.name);
+          choice.setAttribute('aria-description', choice.title);
+          choice.append(el('span', d.name, 'file-name'));
+          if (d.creatorNumber) choice.append(el('small', ` #${d.creatorNumber}`, 'file-id'));
           if (d.id === current) choice.setAttribute('aria-current', 'page');
           row.append(choice);
           if (d.canEdit) {
@@ -329,7 +335,7 @@ export function projectFiles(project, openFile, addFile, reload) {
           }
           if (d.canDelete) {
             const remove = button('删除', () => removeFile(d), 'file-more file-remove');
-            remove.title = `删除文件 ${d.name} #${d.id}`;
+            remove.title = `删除文件 ${documentLabel(d)}`;
             remove.setAttribute('aria-label', remove.title);
             row.append(remove);
           }

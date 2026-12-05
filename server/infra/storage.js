@@ -6,7 +6,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   migrateLibrary,
   migrateDesignCreators,
-  migrateNestedGroups
+  migrateNestedGroups,
+  migrateCreatorNumbers
 } from './migrations/library.js';
 import { sourceChunks } from './source-chunks.js';
 
@@ -53,6 +54,7 @@ export function openStore(directory) {
     migrateLibrary(db);
     migrateDesignCreators(db);
     migrateNestedGroups(db);
+    migrateCreatorNumbers(db);
   });
   const store = {
     one: (sql, ...args) => statement(sql).get(...args),

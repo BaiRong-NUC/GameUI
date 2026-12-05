@@ -290,10 +290,10 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
     (name) =>
       [...document.querySelectorAll('.file-group')]
         .find((g) => g.querySelector('b').textContent === '主线界面')
-        ?.querySelector('.doc-link')?.textContent === name,
+        ?.querySelector('.file-name')?.textContent === name,
     extra[0]
   );
-  assert.deepEqual(await mainGroup.locator('.doc-link').allTextContents(), [extra[0], docs[0]]);
+  assert.deepEqual(await mainGroup.locator('.file-name').allTextContents(), [extra[0], docs[0]]);
   await click(page, '排序与筛选');
   await page.getByLabel('分组创建人').selectOption('');
   await page.getByLabel('文件排序').selectOption('name');
@@ -302,10 +302,10 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
     (name) =>
       [...document.querySelectorAll('.file-group')]
         .find((g) => g.querySelector('b').textContent === '主线界面')
-        ?.querySelector('.doc-link')?.textContent === name,
+        ?.querySelector('.file-name')?.textContent === name,
     docs[0]
   );
-  assert.deepEqual(await mainGroup.locator('.doc-link').allTextContents(), [docs[0], extra[0]]);
+  assert.deepEqual(await mainGroup.locator('.file-name').allTextContents(), [docs[0], extra[0]]);
   await click(page, docs[0]);
   await heading(page, docs[0]);
   const groupToggle = page.getByRole('button', { name: '主线界面，2 个文件' });

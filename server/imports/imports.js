@@ -216,12 +216,18 @@ export function installImports(app, s, c, access) {
         const doc =
           existing?.id ??
           s.insert(
-            'INSERT INTO documents(id,pid,name,groupId,creatorId) VALUES(?,?,?,?,?)',
+            'INSERT INTO documents(id,pid,name,groupId,creatorId,creatorNumber) VALUES(?,?,?,?,?,?)',
             s.nextNumber('documents', s.one('SELECT max(id) AS n FROM documents').n),
             pid,
             parsed.document,
             targetGroup,
-            req.user.id
+            req.user.id,
+            s.one(
+              `INSERT INTO document_creator_counters(pid,uid,lastNumber) VALUES(?,?,1)
+               ON CONFLICT(pid,uid) DO UPDATE SET lastNumber=lastNumber+1 RETURNING lastNumber`,
+              pid,
+              req.user.id
+            ).lastNumber
           );
         const prior = currentBase();
         if (editing) checkDraftAnnotations(s, prior.id, parsed);

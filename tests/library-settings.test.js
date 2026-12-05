@@ -132,6 +132,7 @@ test('项目库、设置与旧库迁移', async (t) => {
     // service creates this schema directly when GAMEUI_BASELINE_DIR is supplied.
     if (!baseline)
       db.exec(`DROP TABLE project_leads; DROP INDEX documents_group;
+      DROP TABLE document_creator_counters; ALTER TABLE documents DROP COLUMN creatorNumber;
       ALTER TABLE documents DROP COLUMN creatorId; ALTER TABLE documents DROP COLUMN groupId; DROP TABLE document_groups`);
     assert.equal(
       db.prepare("SELECT count(*) n FROM sqlite_schema WHERE name='project_leads'").get().n,
@@ -169,6 +170,11 @@ test('项目库、设置与旧库迁移', async (t) => {
     await post(user, '/login', { name: user, password });
   }
   await t.test('目录、零项目、旧邀请、项目身份与负责人', async () => {
+    assert.deepEqual(
+      (await get('root', A + '/documents')).map((doc) => doc.creatorNumber).sort(),
+      [1, 2, 3, 4]
+    );
+    assert.equal((await get('root', B + '/documents'))[0].creatorNumber, 1);
     await get('anon', directory, 401);
     for (const user of ['designer', 'viewer', 'empty']) await get(user, directory, 403);
     const { members } = await get('root', directory);

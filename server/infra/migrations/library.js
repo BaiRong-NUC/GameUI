@@ -50,3 +50,16 @@ export function migrateNestedGroups(db) {
     UPDATE documents SET groupId=l.groupId FROM previous_group_links l WHERE documents.id=l.id;
     DROP TABLE previous_group_links`);
 }
+
+export function migrateCreatorNumbers(db) {
+  if (db.prepare("SELECT 1 FROM pragma_table_info('documents') WHERE name='creatorNumber'").get())
+    return;
+  db.exec(`ALTER TABLE documents ADD COLUMN creatorNumber INTEGER;
+    WITH numbered AS (SELECT id,row_number() OVER (PARTITION BY pid,creatorId ORDER BY id) AS n
+      FROM documents WHERE creatorId IS NOT NULL)
+    UPDATE documents SET creatorNumber=numbered.n FROM numbered WHERE documents.id=numbered.id;
+    CREATE TABLE document_creator_counters(pid INTEGER NOT NULL REFERENCES projects,
+      uid INTEGER NOT NULL REFERENCES users, lastNumber INTEGER NOT NULL, PRIMARY KEY(pid,uid));
+    INSERT INTO document_creator_counters SELECT pid,creatorId,max(creatorNumber)
+      FROM documents WHERE creatorId IS NOT NULL GROUP BY pid,creatorId;`);
+}
