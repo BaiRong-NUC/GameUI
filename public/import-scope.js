@@ -25,18 +25,23 @@ export function reviewImportScope(review, documentName, save) {
     }
   }
   form(body, '确认保存草稿', async () => {
-    if (choice) await save(choice, review.choices[choice].token);
+    if (choice && !review.choices[choice].error) await save(choice, review.choices[choice].token);
   })(choices, summary);
   const submit = body.querySelector('button[type=submit]');
   body.append(button('取消', close));
   function render() {
-    submit.disabled = !choice;
+    const option = review.choices[choice];
+    submit.disabled = !option || !!option.error;
     summary.replaceChildren();
     if (!choice) {
       summary.append(el('p', '选择后会显示预计从新草稿移除的画板和切图。'));
       return;
     }
-    const { removed } = review.choices[choice];
+    if (option.error) {
+      summary.append(el('p', option.error, 'error'));
+      return;
+    }
+    const { removed } = option;
     summary.append(
       el(
         'p',
