@@ -1,6 +1,6 @@
 import { api, button, close, el, field, form, input, modal, select } from '../shared/ui.js';
 
-export function projectFiles(project, openFile, addFile, reload, canDelete) {
+export function projectFiles(project, openFile, addFile, reload) {
   const base = `/projects/${project.id}`;
   const canEdit = project.permissions.includes('upload');
   const pane = el('section', null, 'file-pane');
@@ -98,20 +98,23 @@ export function projectFiles(project, openFile, addFile, reload, canDelete) {
     const body = modal('管理分组');
     body.append(
       el('p', group.name),
-      button('重命名分组', () => editGroup(group)),
-      button(
-        '删除分组',
-        () => {
-          change(
-            '删除分组',
-            '确认删除分组',
-            [el('p', `删除「${group.name}」后，其中的文件将移至未分组。`)],
-            () => api(`${base}/groups/${group.id}`, null, 'DELETE')
-          );
-        },
-        'danger-action'
-      )
+      button('重命名分组', () => editGroup(group))
     );
+    if (group.canDelete)
+      body.append(
+        button(
+          '删除分组',
+          () => {
+            change(
+              '删除分组',
+              '确认删除分组',
+              [el('p', `删除「${group.name}」后，其中的文件将移至未分组。`)],
+              () => api(`${base}/groups/${group.id}`, null, 'DELETE')
+            );
+          },
+          'danger-action'
+        )
+      );
   }
   function move(doc) {
     const target = select(
@@ -218,7 +221,7 @@ export function projectFiles(project, openFile, addFile, reload, canDelete) {
             edit.title = edit.getAttribute('aria-label');
             row.append(edit);
           }
-          if (canDelete) {
+          if (d.canDelete) {
             const remove = button('删除', () => removeFile(d), 'file-more file-remove');
             remove.title = `删除文件 ${d.name} #${d.id}`;
             remove.setAttribute('aria-label', remove.title);

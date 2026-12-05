@@ -201,6 +201,10 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   await dialog.getByText('root', { exact: true }).waitFor();
   await click(root, '关闭');
   assert.equal((await artist.request.delete(`/api/documents/${first.doc}`)).status(), 403);
+  assert.equal(
+    await peer.getByRole('button', { name: `删除文件 登录页.png #${first.doc}` }).count(),
+    0
+  );
   await click(root, `删除文件 登录页.png #${first.doc}`);
   await dialog.getByText(/3 个交付版本/).waitFor();
   await click(root, '确认删除文件');
@@ -279,5 +283,15 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
       .getByRole('button', { name: color + '.png', exact: true })
       .waitFor();
   }
+  const ownDoc = await upload('navy', null, null, artist.request);
+  await peer.goto(`/?project=${pid}&doc=${ownDoc.doc}`);
+  await click(peer, `删除文件 登录页.png #${ownDoc.doc}`);
+  await peer
+    .getByRole('dialog')
+    .getByText(/1 个交付版本/)
+    .waitFor();
+  await click(peer, '确认删除文件');
+  await peer.getByRole('dialog').waitFor({ state: 'hidden' });
+  assert.equal((await root.request.get(`/api/releases/${ownDoc.id}`)).status(), 404);
   assert.deepEqual(errors, []);
 });
