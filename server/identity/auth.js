@@ -73,7 +73,7 @@ export function installAuth(app, s) {
     res.json({ id });
   });
   const attempts = new Map();
-  app.post('/api/login', (req, res) => {
+  function authenticate(req) {
     const key = req.ip,
       since = Date.now() - 60000;
     for (const [k, v] of attempts) if (v.start < since) attempts.delete(k);
@@ -85,7 +85,10 @@ export function installAuth(app, s) {
       text(req.body.name, '账号')
     );
     if (!user || !validPassword(req.body.password, user.hash)) reject(401, '账号或密码有误');
-    session(res, user.id);
+    return user.id;
+  }
+  app.post('/api/login', (req, res) => {
+    session(res, authenticate(req));
     res.json({ ok: true });
   });
   function registerAccount(data, existingMessage) {
@@ -112,6 +115,7 @@ export function installAuth(app, s) {
     const joined = s.transaction(() => {
       const i = invite(req.params.token);
       let uid = req.user?.id;
+      if (req.body?.mode === 'login') uid = authenticate(req);
       if (!uid) uid = registerAccount(req.body, '该账号已存在，请先登录再接受邀请');
       if (s.one('SELECT role FROM members WHERE pid=? AND uid=?', i.pid, uid))
         reject(409, '账号已在本项目，请由管理员在成员管理中修改角色');

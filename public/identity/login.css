@@ -42,6 +42,46 @@
 .auth-panel input {
   padding: 12px !important;
 }
+.invite-modes {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 24px;
+  padding: 4px;
+  background: #e8efea;
+  border-radius: 12px;
+}
+.invite-modes::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 4px auto 4px 4px;
+  width: calc(50% - 4px);
+  border-radius: 9px;
+  background: white;
+  box-shadow: 0 1px 4px #183d2526;
+  transition: transform 180ms ease-out;
+}
+.invite-modes.existing::before {
+  transform: translateX(100%);
+}
+.invite-modes button {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+.invite-modes button[aria-pressed='true'] {
+  color: var(--forest);
+}
+.invite-modes + form {
+  margin-top: 18px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .invite-modes::before {
+    transition: none;
+  }
+}
 @media (max-width: 600px) {
   .auth-wrap {
     grid-template-columns: 1fr;

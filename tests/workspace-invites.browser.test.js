@@ -254,5 +254,30 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
   await member.getByLabel('密码', { exact: true }).fill(replacement);
   await click(member, '登录');
   await member.getByRole('button', { name: '退出', exact: true }).waitFor();
+  const existingInvite = await admin.request.post(
+    `${server.url}/api/projects/${projectB}/invites`,
+    {
+      data: { role: 'viewer' }
+    }
+  );
+  const returning = await page();
+  await returning.goto(`${server.url}/#invite=${(await existingInvite.json()).token}`);
+  const accountInput = returning.getByLabel('账号', { exact: true });
+  const passInput = returning.getByLabel('密码', { exact: true });
+  await accountInput.fill('项目邀请用户');
+  await click(returning, '使用已有账号');
+  assert.equal(await returning.locator('dialog[open]').count(), 0);
+  assert.equal(await accountInput.inputValue(), '项目邀请用户');
+  await passInput.fill('wrong');
+  await click(returning, '登录并加入');
+  await returning.getByText('账号或密码有误').waitFor();
+  await click(returning, '创建账号');
+  assert.equal(await passInput.getAttribute('autocomplete'), 'new-password');
+  assert.equal(await passInput.inputValue(), '');
+  await click(returning, '使用已有账号');
+  await passInput.fill(password);
+  await click(returning, '登录并加入');
+  await returning.getByText('项目邀请用户 · 访客', { exact: true }).waitFor();
+  assert.equal(new URL(returning.url()).searchParams.get('project'), projectB);
   assert.deepEqual(errors, []);
 });

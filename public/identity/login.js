@@ -1,4 +1,4 @@
-import { api, el, button, input, field, modal, close, form, brand } from '../shared/ui.js';
+import { api, el, button, input, field, form, brand } from '../shared/ui.js';
 import { roleName } from './roles.js';
 import { registerWorkspaceAccount } from './registration.js';
 
@@ -51,25 +51,34 @@ export function auth({ root, session, invitation, registrationToken, user, boot,
     password.minLength = 10;
     password.placeholder = '至少 10 个字符';
   }
-  form(panel, invitation ? '设置密码并加入' : session.setup ? '建立工作台' : '登录', (v) =>
-    enter(Object.fromEntries(v))
-  )(field('账号', name), field('密码', password));
-  if (invitation)
-    panel.append(
-      button(
-        '使用已有账号加入',
-        () => {
-          const body = modal('登录已有账号'),
-            n = input('name'),
-            p = input('password', 'password');
-          n.required = p.required = true;
-          form(body, '登录并加入', async (v) => {
-            await api('/login', Object.fromEntries(v));
-            close();
-            await enter({});
-          })(field('账号', n), field('密码', p));
-        },
-        'text-link'
-      )
-    );
+  let login = false;
+  form(panel, invitation ? '设置密码并加入' : session.setup ? '建立工作台' : '登录', (v) => {
+    const data = Object.fromEntries(v);
+    if (login) data.mode = 'login';
+    return enter(data);
+  })(field('账号', name), field('密码', password));
+  if (!invitation) return;
+
+  const modes = el('div', null, 'invite-modes');
+  modes.setAttribute('role', 'group');
+  modes.setAttribute('aria-label', '加入方式');
+  const submit = name.form.querySelector('[type=submit]');
+  for (const [index, label] of ['创建账号', '使用已有账号'].entries()) {
+    const existing = index === 1;
+    const choice = button(label, () => {
+      if (login === existing || submit.disabled) return;
+      login = existing;
+      for (const item of modes.children) item.setAttribute('aria-pressed', item === choice);
+      modes.classList.toggle('existing', login);
+      password.value = '';
+      password.autocomplete = login ? 'current-password' : 'new-password';
+      password.minLength = login ? 1 : 10;
+      password.placeholder = login ? '输入已有账号的密码' : '至少 10 个字符';
+      submit.textContent = login ? '登录并加入' : '设置密码并加入';
+      name.form.querySelector('.error').textContent = '';
+    });
+    choice.setAttribute('aria-pressed', !existing);
+    modes.append(choice);
+  }
+  name.form.before(modes);
 }
