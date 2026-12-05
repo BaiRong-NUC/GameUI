@@ -419,13 +419,11 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
     });
     assert.equal(part.status, 206);
     assert.deepEqual(Buffer.from(await part.arrayBuffer()), after.subarray(31000, 164001));
-    const sizeBeforeFork = stored();
-    const fork = await ok(`/releases/${first.id}/fork`, 'POST', {
-      head: second.id,
-      note: '复用历史源稿'
-    });
-    assert.equal(stored(), sizeBeforeFork);
-    assert.equal((await remove(fork.id, (await review(fork.id)).token)).status, 200);
+    const sizeBeforeReuse = stored();
+    const restored = await upload(p, before, first.doc, second.id, name);
+    assert.notEqual(restored.id, second.id);
+    assert.equal(stored(), sizeBeforeReuse);
+    assert.equal((await remove(restored.id, (await review(restored.id)).token)).status, 200);
     assert.equal((await remove(first.id, (await review(first.id)).token)).status, 200);
     assert.equal(
       digest(Buffer.from(await (await send(route(second.id))).arrayBuffer())),

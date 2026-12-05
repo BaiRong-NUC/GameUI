@@ -26,7 +26,6 @@ import { auth } from '../identity/login.js';
 import { projectFiles } from '../project-files/files.js';
 import { timeline } from '../releases/timeline.js';
 import { avatar, projectPeople } from '../identity/avatars.js';
-import { forkRelease } from '../releases/fork.js';
 import { canRemoveRelease, removeReleaseButton } from '../releases/release-removal.js';
 
 const root = $('#app'),
@@ -393,8 +392,6 @@ function render(compareFrom) {
         importDelivery(project, doc, loadDocs, row, { editDraft: true })
       )
     );
-  if (perms.includes('upload'))
-    actions.append(button(`复制 V${row.number} 为草稿`, () => forkRelease(doc, row, loadDocs)));
   if (perms.includes('upload'))
     if (row.id === doc.releases[0].id)
       actions.append(button('为此文件导入新版', () => importDelivery(project, doc, loadDocs)));

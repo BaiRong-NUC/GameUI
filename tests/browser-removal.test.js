@@ -47,10 +47,15 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
     mimeType: 'image/png',
     buffer: await paint(color)
   });
-  async function upload(color, prior) {
+  async function upload(color, prior, head = prior, client = root.request) {
     const opts = { format: 'image', source: await file(color), note: color };
-    if (prior) Object.assign(opts, { doc: String(prior.doc), base: String(prior.id) });
-    const res = await root.request.post(`/api/projects/${pid}/import`, { multipart: opts });
+    if (prior)
+      Object.assign(opts, {
+        doc: String(prior.doc),
+        base: String(prior.id),
+        head: String(head.id)
+      });
+    const res = await client.post(`/api/projects/${pid}/import`, { multipart: opts });
     assert.ok(res.ok(), await res.text());
     return res.json();
   }
@@ -119,32 +124,35 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   await click(root, '导入为草稿');
   await root.getByText('当前最新版 V4', { exact: false }).waitFor();
   const sourceId = Number(await selected.inputValue());
-  const head = await upload('purple', { doc: first.doc, id: sourceId });
+  await upload('purple', { doc: first.doc, id: sourceId });
   await root.reload();
   await selected.selectOption(String(sourceId));
   await click(root, '素材库');
   await root.reload();
   await root.getByText(/历史版本 V4/).waitFor();
   await root.locator('.asset-card').first().waitFor();
-  await click(root, '复制 V4 为草稿');
+  assert.equal(await root.getByRole('button', { name: /复制.*为草稿/ }).count(), 0);
+  await click(root, '基于 V4 导入新版');
+  await dialog.getByLabel('交付格式').selectOption('image');
+  await dialog.getByLabel('独立设计文件', { exact: true }).setInputFiles(await file('coral'));
   await root.getByLabel('版本说明').fill('从粉色稿继续');
-  await click(root, '创建草稿');
+  await click(root, '导入为草稿');
   await root.getByText('源自 V4').waitFor();
-  const copied = await (
+  const imported = await (
     await root.request.get(`/api/releases/${await selected.inputValue()}`)
   ).json();
   const source = await (await root.request.get(`/api/releases/${sourceId}`)).json();
-  assert.deepEqual(copied.items, source.items);
-  assert.equal(copied.number, 6);
-  assert.equal(copied.confirmed, null);
+  assert.notDeepEqual(imported.items, source.items);
+  assert.equal(imported.number, 6);
+  assert.equal(imported.confirmed, null);
   await click(root, '编辑 V6 草稿');
   assert.equal(await dialog.getByLabel('版本说明').inputValue(), '从粉色稿继续');
   await dialog.getByLabel('独立设计文件', { exact: true }).setInputFiles(await file('orange'));
   await dialog.getByLabel('版本说明').fill('调整登录页配色');
   await click(root, '保存 V6 草稿');
   await root.locator('.release-meta').getByText('调整登录页配色').waitFor();
-  assert.equal(await selected.inputValue(), String(copied.id));
-  const edited = await (await root.request.get(`/api/releases/${copied.id}`)).json();
+  assert.equal(await selected.inputValue(), String(imported.id));
+  const edited = await (await root.request.get(`/api/releases/${imported.id}`)).json();
   assert.equal(edited.parentNumber, source.number);
   assert.equal(edited.number, 6);
   const sourceAsset = source.items.find((i) => i.kind === 'source');
@@ -181,10 +189,10 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   assert.equal(
     (
       await root.request.post(`/api/releases/${sourceId}/fork`, {
-        data: { head: head.id, note: '旧请求' }
+        data: { head: edited.id, note: '旧请求' }
       })
     ).status(),
-    409
+    404
   );
   await click(root, '查看项目成员，共 2 人');
   await dialog.getByText('root', { exact: true }).waitFor();
@@ -195,18 +203,17 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   await click(root, '确认删除文件');
   await root.getByRole('heading', { name: '项目还没有可查看的交付' }).waitFor();
   assert.equal((await root.request.get(`/api/releases/${sourceId}`)).status(), 404);
-  assert.equal((await root.request.get(`/api/releases/${copied.id}`)).status(), 404);
+  assert.equal((await root.request.get(`/api/releases/${imported.id}`)).status(), 404);
   const v1 = await upload('pink');
   assert.ok(v1.doc > first.doc);
   const v2 = await upload('blue', v1),
     v3 = await upload('green', v2);
-  const fork = (base, head) => post(`/releases/${base.id}/fork`, { head: head.id, note: '分支' });
-  const v4 = await fork(v2, v3),
+  const v4 = await upload('silver', v2, v3),
     v5 = await upload('purple', v4),
-    v6 = await fork(v3, v5);
+    v6 = await upload('lime', v3, v5);
   await root.goto(`/?project=${pid}&doc=${v1.doc}&tab=compare`);
   const node = (name) => root.getByRole('button', { name });
-  assert.equal(await node('V4，源自 V2').locator('strong').textContent(), '分支');
+  assert.equal(await node('V4，源自 V2').locator('strong').textContent(), 'silver');
   const box3 = await node('V3，源自 V2').boundingBox();
   const box4 = await node('V4，源自 V2').boundingBox();
   assert.equal(box3.x, box4.x);
@@ -216,7 +223,7 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   assert.equal(await root.getByLabel('右侧版本').inputValue(), String(v6.id));
   assert.equal(await root.getByLabel('左侧版本').inputValue(), String(v3.id));
   await node('V4，源自 V2').click();
-  await root.getByRole('button', { name: '复制 V4 为草稿' }).waitFor();
+  await root.getByRole('button', { name: '基于 V4 导入新版' }).waitFor();
   assert.equal(await selected.inputValue(), String(v4.id));
   assert.equal(new URL(root.url()).searchParams.get('version'), String(v4.id));
   await root.reload();
@@ -230,11 +237,7 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   await click(root, '取消');
   await root.getByRole('link', { name: '查看 V4 画板' }).click();
   assert.equal(await selected.inputValue(), String(v4.id));
-  const own = await post(
-    `/releases/${v6.id}/fork`,
-    { head: v6.id, note: '作者撤回' },
-    artist.request
-  );
+  const own = await upload('olive', v6, v6, artist.request);
   const ownPath = `/api/releases/${own.id}`;
   await peer.goto(`/?project=${pid}&doc=${v1.doc}&tab=compare`);
   await click(peer, '删除 V7 草稿');

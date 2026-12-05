@@ -148,7 +148,7 @@ export function installImports(app, s, c, access) {
               prior.number
             )
           )
-            reject(409, '已有版本基于此草稿创建，请复制为新草稿后编辑');
+            reject(409, '此草稿已有后续版本，请基于此版导入修改稿');
         }
         return prior;
       }
