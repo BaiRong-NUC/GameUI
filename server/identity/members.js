@@ -1,5 +1,7 @@
 ﻿import { reject, text } from '../infra/storage.js';
 
+import { removeProjectMemberships } from '../projects/library.js';
+
 export function installMembers(app, store, access, roles) {
   const base = '/api/projects/:pid';
   const manage = (req, res, next) => {
@@ -67,7 +69,7 @@ export function installMembers(app, store, access, roles) {
     res.json({ ok: true });
   });
   app.delete(base + '/members/:uid', manage, editable, (req, res) => {
-    store.run('DELETE FROM members WHERE pid=? AND uid=?', req.params.pid, req.params.uid);
+    store.transaction(() => removeProjectMemberships(store, req.params.uid, req.params.pid));
     res.json({ ok: true });
   });
   app.delete(base + '/invites/:id', manage, (req, res) => {

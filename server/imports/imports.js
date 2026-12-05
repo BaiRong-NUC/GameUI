@@ -134,14 +134,14 @@ export function installImports(app, s, c, access) {
       const existing = req.body.doc ? c.document(req, req.body.doc, 'upload').doc : null;
       if (existing && existing.pid !== Number(pid)) reject(404, '目标文件不在当前项目');
       function currentBase() {
-        if (existing) c.document(req, existing.id, 'upload');
+        const docAccess = existing && c.document(req, existing.id, 'upload');
         const prior = existing
           ? c.editingBase(existing.id, req.body.base, req.body.head, req.body.revision)
           : null;
         if (existing && !editing) c.requireNoDraft(existing.id);
         if (editing) {
           if (!prior || prior.confirmed) reject(409, '请选择未发布的草稿');
-          if (prior.author !== req.user.id && !req.user.admin)
+          if (prior.author !== req.user.id && docAccess.role !== 'owner')
             reject(403, '只有草稿作者或管理员可以编辑');
           if (
             s.one(

@@ -1,9 +1,17 @@
 export function migrateLibrary(db) {
-  if (db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='project_leads'").get())
+  const leadColumn = db
+    .prepare("SELECT pk FROM pragma_table_info('project_leads') WHERE name='uid'")
+    .get();
+  const leadTable = `CREATE TABLE project_leads(pid INTEGER NOT NULL, uid INTEGER NOT NULL,
+      PRIMARY KEY(pid,uid), FOREIGN KEY(pid,uid) REFERENCES members(pid,uid) ON DELETE CASCADE)`;
+  if (leadColumn) {
+    if (!leadColumn.pk)
+      db.exec(`ALTER TABLE project_leads RENAME TO old_project_leads;
+      ${leadTable}; INSERT INTO project_leads SELECT pid,uid FROM old_project_leads;
+      DROP TABLE old_project_leads`);
     return;
-  db.exec(`CREATE TABLE project_leads(
-      pid INTEGER PRIMARY KEY, uid INTEGER NOT NULL,
-      FOREIGN KEY(pid,uid) REFERENCES members(pid,uid) ON DELETE CASCADE);
+  }
+  db.exec(`${leadTable};
     INSERT INTO project_leads(pid,uid)
       SELECT m.pid,min(m.uid) FROM members m JOIN projects p ON p.id=m.pid
       LEFT JOIN users u ON u.id=m.uid WHERE m.role='owner'

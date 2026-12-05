@@ -1,5 +1,7 @@
 import { reject } from '../infra/storage.js';
 
+import { removeProjectMemberships } from '../projects/library.js';
+
 export function installMemberDirectory(app, s) {
   app.get('/api/settings/members', (req, res) => {
     if (!req.user.admin) reject(403, '只有工作台管理员可以查看工作台成员');
@@ -24,7 +26,7 @@ export function installMemberDirectory(app, s) {
       if (account.admin) reject(403, '无法移除工作台管理员');
       s.run("UPDATE users SET removed=1,hash='' WHERE id=?", uid);
       s.run('DELETE FROM sessions WHERE uid=?', uid);
-      s.run('DELETE FROM members WHERE uid=?', uid);
+      removeProjectMemberships(s, uid);
     });
     res.json({ ok: true });
   });

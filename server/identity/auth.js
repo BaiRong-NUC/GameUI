@@ -168,7 +168,12 @@ export function installAuth(app, s) {
     if (!s.one('SELECT id FROM projects WHERE id=?', pid)) reject(404, '项目不存在');
     const role = req.user.admin
       ? 'owner'
-      : s.one('SELECT role FROM members WHERE pid=? AND uid=?', pid, req.user.id)?.role;
+      : s.one(
+          `SELECT CASE WHEN l.uid IS NULL THEN m.role ELSE 'owner' END role
+          FROM members m LEFT JOIN project_leads l USING(pid,uid) WHERE m.pid=? AND m.uid=?`,
+          pid,
+          req.user.id
+        )?.role;
     if (!capabilities[role]?.includes(action)) reject(403, '当前角色没有此操作权限');
     return role;
   }

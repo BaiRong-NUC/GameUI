@@ -171,10 +171,21 @@ test('项目库、设置与旧库迁移', async (t) => {
     await patch('root', A + '/lead', {}, 400);
     const lead = { id: viewer, name: 'viewer' };
     assert.deepEqual(await patch('root', A + '/lead', { uid: viewer }), { lead });
-    assert.deepEqual(await get('viewer', A), { ...before, lead });
+    assert.deepEqual(await get('viewer', A), {
+      ...before,
+      lead,
+      leads: [lead],
+      permissions: projects[0].permissions
+    });
     await patch('root', A + '/members/' + viewer, { role: 'developer' });
     assert.deepEqual((await get('viewer', A)).lead, lead);
     await patch('root', A + '/members/' + viewer, { role: 'viewer' });
+    await patch('root', A + '/lead', { uids: [designer, viewer] });
+    await get('designer', A + '/members');
+    await get('viewer', A + '/members');
+    await patch('root', A + '/lead', { uids: [viewer], previous: [root] }, 409);
+    await patch('root', A + '/lead', { uids: [root] });
+    await get('designer', A + '/members', 403);
     await get('empty', A, 403);
     await get('designer', B, 403);
     assert.deepEqual(await get('pending', `/invites/${pending.token}`), {
@@ -254,8 +265,9 @@ test('项目库、设置与旧库迁移', async (t) => {
       assert.deepEqual(await patch('root', move(A, z.doc), { groupId }), { ok: true });
       assert.equal((await get('viewer', A + '/documents?q=zulu'))[0].groupId, groupId);
     }
+    await patch('root', A + '/lead', { uids: [viewer] });
     await del('root', A + '/members/' + viewer);
-    assert.equal((await get('root', A)).lead, null);
+    assert.equal((await get('root', A)).lead.id, root);
     assert.deepEqual((await get('root', directory)).members.find((m) => m.id === viewer).projects, [
       { id: b, name: 'B', role: 'owner' }
     ]);
@@ -263,9 +275,11 @@ test('项目库、设置与旧库迁移', async (t) => {
       await get('viewer', route, 403);
     await patch('viewer', move(A, z.doc), { groupId: null }, 403);
     await post('root', A + '/members', { uid: viewer, role: 'viewer' }, 201);
-    assert.equal((await get('viewer', A)).lead, null);
+    assert.equal((await get('viewer', A)).lead.id, root);
     await patch('root', B + '/lead', { uid: viewer });
-    assert.deepEqual(await patch('root', B + '/lead', { uid: null }), { lead: null });
+    assert.deepEqual(await patch('root', B + '/lead', { uid: null }), {
+      lead: { id: root, name: 'root' }
+    });
     await patch('root', A + '/lead', { uid: root });
     await patch('root', A + '/lead', { uid: null });
   });
@@ -296,7 +310,20 @@ test('项目库、设置与旧库迁移', async (t) => {
       { board: board.id, x: 0, y: 0, body: '这里可以评论' },
       201
     );
-    await confirm(first);
+    await patch('root', A + '/lead', { uids: [root, otherArtist] });
+    const editDraft = {
+      doc: first.doc,
+      base: first.id,
+      revision: snapshot.revision,
+      editDraft: '1',
+      note: '负责人审阅后修改'
+    };
+    const draftForm = new FormData();
+    for (const [field, value] of Object.entries(editDraft)) draftForm.set(field, value);
+    await post('otherArtist', A + '/import', draftForm);
+    assert.equal((await get('designer', `/releases/${first.id}`)).note, editDraft.note);
+    await patch('root', A + '/lead', { uids: [root] });
+    await post('root', `/releases/${first.id}/confirm`, { revision: snapshot.revision + 1 });
     const source = snapshot.items.find((i) => i.kind === 'source');
     assert.deepEqual(
       await get('otherArtist', `/releases/${first.id}/assets/${source.id}/file`),
@@ -316,6 +343,7 @@ test('项目库、设置与旧库迁移', async (t) => {
     form.delete('groupId');
     form.set('doc', first.doc);
     form.set('base', first.id);
+    form.set('revision', snapshot.revision + 1);
     form.set('source', new Blob([updated]), '分组归属.png');
     await post('otherArtist', A + '/import', form, 403);
     await post('designer', A + '/import', form);
@@ -343,7 +371,8 @@ test('项目库、设置与旧库迁移', async (t) => {
   await server.start();
   t.diagnostic(`重启服务 ${server.url}`);
   await t.test('重启保留选择和共享分组，删组保全历史与下载', async () => {
-    for (const route of [A, B, C]) assert.equal((await get('root', route)).lead, null);
+    for (const route of [A, B]) assert.equal((await get('root', route)).lead.id, root);
+    assert.equal((await get('root', C)).lead, null);
     const restartGroups = await get('designer', groups);
     assert.ok(restartGroups.some((row) => row.id === g.id && row.name === '主大厅'));
     assert.equal((await get('viewer', A + '/documents?q=zulu'))[0].groupId, g.id);
