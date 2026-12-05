@@ -24,7 +24,7 @@ export function notice(message) {
   out.textContent = message;
   out.classList.add('on');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => out.classList.remove('on'), 5500);
+  toastTimer = setTimeout(() => out.classList.remove('on'), 3000);
 }
 export const handle = (fn) => async (e) => {
   try {
