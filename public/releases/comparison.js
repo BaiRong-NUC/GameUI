@@ -1,4 +1,4 @@
-﻿import { api, el, button, select, image } from '../shared/ui.js';
+﻿import { api, el, button, select, image, notice } from '../shared/ui.js';
 import { assetUrl, kindName } from '../assets/asset-info.js';
 
 const labels = { all: '全部变化', added: '新增', changed: '修改', removed: '删除' };
@@ -250,18 +250,21 @@ export function compare(parent, doc, row) {
   picker.setAttribute('aria-label', '对照版本');
   label.append(picker);
   heading.append(el('h2', `V${row.number} 交付变更`), label);
-  const filters = el('div', null, 'diff-filters'),
-    list = el('div', null, 'diff-groups');
-  parent.append(heading, filters, list);
-  let revision = 0;
+  const results = el('div');
+  results.append(el('p', '正在读取版本…', 'muted'));
+  parent.append(heading, results);
+  let revision = 0,
+    displayedBase;
   async function load() {
     const current = ++revision;
-    filters.replaceChildren();
-    list.replaceChildren(el('p', '正在读取版本…', 'muted'));
+    const requestedBase = picker.value;
+    if (requestedBase === displayedBase) return;
     try {
-      const base = picker.value ? await api('/releases/' + picker.value) : null;
+      const base = requestedBase ? await api('/releases/' + requestedBase) : null;
       if (revision !== current) return;
       const changes = releaseChanges(base, row);
+      const filters = el('div', null, 'diff-filters'),
+        list = el('div', null, 'diff-groups');
       function choose(filter) {
         for (const b of filters.children)
           b.setAttribute('aria-pressed', String(b.dataset.change === filter));
@@ -275,8 +278,22 @@ export function compare(parent, doc, row) {
         filters.append(b);
       }
       choose('all');
+      await Promise.allSettled(
+        [...list.querySelectorAll('img')].map((img) => {
+          img.loading = 'eager';
+          return img.decode();
+        })
+      );
+      if (revision !== current) return;
+      results.replaceChildren(filters, list);
+      displayedBase = requestedBase;
     } catch (error) {
-      if (revision === current) list.replaceChildren(el('p', error.message, 'error'));
+      if (revision !== current) return;
+      if (displayedBase === undefined) results.replaceChildren(el('p', error.message, 'error'));
+      else {
+        picker.value = displayedBase;
+        if (picker.isConnected) notice(error.message);
+      }
     }
   }
   picker.onchange = load;

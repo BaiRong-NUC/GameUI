@@ -337,6 +337,38 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   assert.equal(await root.getByRole('button', { name: /导入新版/ }).count(), 0);
   assert.equal(await selected.inputValue(), String(v4.id));
   assert.equal(new URL(root.url()).searchParams.get('version'), String(v4.id));
+  const baseline = root.getByLabel('对照版本');
+  const previousPicture = await root.locator('.diff-picture img').first().elementHandle();
+  const slowPreview = `**/api/releases/${v1.id}/assets/*/preview`;
+  const resumePreview = Promise.withResolvers();
+  await root.route(slowPreview, async (route) => {
+    await resumePreview.promise;
+    await route.continue();
+  });
+  try {
+    await Promise.all([root.waitForRequest(slowPreview), baseline.selectOption(String(v1.id))]);
+    assert.ok(await previousPicture.evaluate((img) => img.isConnected && img.naturalWidth > 0));
+    await root.getByRole('heading', { name: 'V2 · 变更前' }).waitFor();
+    await baseline.selectOption(String(v3.id));
+    await root.getByRole('heading', { name: 'V3 · 变更前' }).waitFor();
+    const finished = root.waitForResponse(slowPreview);
+    resumePreview.resolve();
+    await (await finished).finished();
+    await root.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+    );
+    assert.equal(await baseline.inputValue(), String(v3.id));
+    assert.ok(await root.getByRole('heading', { name: 'V3 · 变更前' }).isVisible());
+    assert.ok(
+      await root
+        .locator('.diff-picture img')
+        .first()
+        .evaluate((img) => img.naturalWidth > 0)
+    );
+  } finally {
+    resumePreview.resolve();
+    await root.unroute(slowPreview);
+  }
   await root.reload();
   await node('V4，源自 V2').waitFor();
   assert.equal(await node('V4，源自 V2').getAttribute('aria-current'), 'true');

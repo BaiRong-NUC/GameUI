@@ -138,12 +138,6 @@ export function timeline(body, doc, row, user, project, selectRelease, loadDocs)
   return async function prepareSelection(next) {
     const content = document.createDocumentFragment();
     await compare(content, doc, next);
-    await Promise.allSettled(
-      [...content.querySelectorAll('img')].map((img) => {
-        img.loading = 'eager';
-        return img.decode();
-      })
-    );
     return () => {
       const oldCard = cards.get(row.id),
         newCard = cards.get(next.id);
