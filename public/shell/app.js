@@ -14,7 +14,7 @@ import {
 } from '../shared/ui.js';
 import { roleName } from '../identity/roles.js';
 import { boardView } from '../boards/board.js';
-import { assetView, history } from '../assets/assets.js';
+import { assetView } from '../assets/assets.js';
 import { compare } from '../releases/comparison.js';
 import { projectLibrary } from '../project-library/library.js';
 import { memberSettings } from '../settings/members.js';
@@ -22,7 +22,6 @@ import { confirmDelivery } from '../releases/confirm.js';
 import { boardPacks } from '../releases/packs.js';
 import { newProject } from '../project-library/new-project.js';
 import { importDelivery } from '../imports/import-delivery.js';
-import { updateAsset } from '../assets/update-asset.js';
 import { auth } from '../identity/login.js';
 import { projectFiles } from '../project-files/files.js';
 import { timeline } from '../releases/timeline.js';
@@ -488,11 +487,7 @@ function render(compareFrom) {
     });
     if (board) {
       const thumb = el('div', null, 'board-strip');
-      thumb.append(
-        el('span', `${boards.length} 个画板`, 'muted'),
-        button('画板版本', () => history(row, board, perms))
-      );
-      if (canCreate) thumb.append(button('更新画板', () => updateAsset(doc, row, board, loadDocs)));
+      thumb.append(el('span', `${boards.length} 个画板`, 'muted'));
       if (perms.includes('slice'))
         thumb.append(
           link('导出 Unity 布局', `/api/releases/${row.id}/boards/${board.id}/unity.zip`)
