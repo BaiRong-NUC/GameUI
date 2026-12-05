@@ -48,11 +48,21 @@ export function installUnity(app, s, c) {
           .toBuffer();
     const image = await sharp(reference).metadata();
     const slices = row.items.filter((i) => i.kind === 'slice' && i.board === board.key);
-    const elements = slices.map((i) => element(i, i.id, 'independent'));
     const lastSliceId = slices.reduce((last, slice) => Math.max(last, slice.id), 0);
-    const crops = board.layers.map((l, index) =>
-      element(l, lastSliceId + index + 1, original ? 'composite-crop' : 'preview-crop')
-    );
+    const unmatchedSlices = new Map(slices.map((slice) => [slice.key, slice]));
+    const layers = (board.layers ?? []).map((layer, index) => {
+      // A slice key is the PS layer ID. The slice's database ID identifies its PNG.
+      const slice = unmatchedSlices.get(String(layer.layerId));
+      if (Number.isSafeInteger(layer.layerId) && layer.layerId > 0 && slice) {
+        unmatchedSlices.delete(slice.key);
+        // Keep the layer's slot and metadata, but use the PNG's (possibly padded) rectangle.
+        return element({ ...layer, ...slice }, slice.id, 'independent');
+      }
+      return element(layer, lastSliceId + index + 1, original ? 'composite-crop' : 'preview-crop');
+    });
+    const standalone = slices
+      .filter((s) => unmatchedSlices.has(s.key))
+      .map((s) => element(s, s.id, 'independent'));
     const assets = [];
     for (const pack of board.packs ?? []) {
       const files = JSON.parse(s.one('SELECT files FROM board_packs WHERE id=?', pack.id).files);
@@ -66,7 +76,7 @@ export function installUnity(app, s, c) {
       canvas: { width: board.width, height: board.height },
       design,
       coordinateSystem: 'top-left pixels; Unity top-left anchor and pivot',
-      elements: [...elements, ...crops],
+      elements: [...standalone, ...layers],
       assets: assets.map(({ hash, ...info }) => info)
     };
     res.attachment(`unity-V${row.number}-board-${board.id}.zip`);
@@ -98,19 +108,17 @@ export function installUnity(app, s, c) {
     );
     if (original) await stream(design, boardFile);
     else write(design, reference);
-    for (const [index, item] of slices.entries()) {
+    for (const item of manifest.elements) {
       if (res.destroyed) return;
-      await stream(elements[index].sprite, c.file(item));
-    }
-    for (const item of crops) {
-      if (res.destroyed) return;
-      write(
-        item.sprite,
-        await sharp(reference)
-          .extract(crop(item, board, image))
-          .png()
-          .toBuffer()
-      );
+      if (item.spriteKind === 'independent') await stream(item.sprite, c.file(item));
+      else
+        write(
+          item.sprite,
+          await sharp(reference)
+            .extract(crop(item, board, image))
+            .png()
+            .toBuffer()
+        );
     }
     for (const item of assets) {
       if (res.destroyed) return;
