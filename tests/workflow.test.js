@@ -5,6 +5,7 @@ import path from 'node:path';
 import { service } from './service.js';
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import { digest } from '../server/storage.js';
+import { checkCorrections } from './corrections.js';
 import { fixture } from './fixture.js';
 
 test('项目邀请 → PS 导入 → 按素材去重 → 确认交付 → 历史取件与重启', async (t) => {
@@ -25,10 +26,10 @@ test('项目邀请 → PS 导入 → 按素材去重 → 确认交付 → 历史
     other: 'Local-other-test12'
   };
   const cookies = {};
-  async function request(user, route, body, status = 200, raw = false) {
+  async function request(user, route, body, status = 200, raw = false, method) {
     const headers = {};
     if (cookies[user]) headers.Cookie = cookies[user];
-    const options = { method: body === undefined ? 'GET' : 'POST', headers };
+    const options = { method: method ?? (body === undefined ? 'GET' : 'POST'), headers };
     if (body !== undefined) {
       if (body instanceof FormData) options.body = body;
       else {
@@ -40,6 +41,7 @@ test('项目邀请 → PS 导入 → 按素材去重 → 确认交付 → 历史
     if (r.status !== status)
       assert.fail(`${route} expected ${status}, got ${r.status}: ${await r.text()}`);
     if (r.headers.get('set-cookie')) cookies[user] = r.headers.get('set-cookie').split(';')[0];
+    if (raw === 'response') return r;
     return raw ? Buffer.from(await r.arrayBuffer()) : r.json();
   }
   await request('anon', '/projects', undefined, 401);
@@ -252,6 +254,17 @@ test('项目邀请 → PS 导入 → 按素材去重 → 确认交付 → 历史
   assert.equal(rasterRow.items[1].hasPreview, true);
   await request('designer', '/releases/' + captured.id + '/confirm', {});
   await request('developer', file(captured.id, rasterRow.items[1].id), undefined, 403);
+  await checkCorrections({
+    request,
+    files,
+    bytes,
+    pid,
+    unrelated,
+    endpoint,
+    rasterRow,
+    board,
+    firstRow
+  });
   if (originalHash) assert.equal(digest(fs.readFileSync(files.original)), originalHash);
   console.log(
     JSON.stringify({
