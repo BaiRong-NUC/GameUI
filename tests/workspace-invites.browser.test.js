@@ -8,6 +8,7 @@ import { chromium } from 'playwright-core';
 import { service } from './service.js';
 import { boardMoveFixture } from './scope-fixture.js';
 import { checkIntegratedDelivery } from './integrated-delivery.js';
+import { checkCommentNavigation } from './browser-comment-navigation.js';
 
 test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中间版与共享图片取件', async (t) => {
   const preview = process.env.GAMEUI_INTEGRATION_PREVIEW;
@@ -162,5 +163,19 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
   await legacy.getByText('项目邀请用户 · 研发', { exact: true }).waitFor();
   await shot(legacy, '10-project-invite');
   await checkIntegratedDelivery({ admin, member, dir, click, chooseProject, shot });
+  await click(member, '画板检查');
+  await checkCommentNavigation({ admin, artist: legacy, dev: member, dir: evidence || dir, click });
+  const authors = member.getByLabel('按用户筛选');
+  await authors.selectOption({ label: '远山' });
+  await chooseProject(member, '项目 B');
+  await member.getByText('此画板暂无标注。').waitFor();
+  assert.deepEqual(await authors.locator('option').allTextContents(), ['全部用户']);
+  assert.equal(await member.locator('.pin, .comment-row, .overlay .annotation').count(), 0);
+  await shot(member, '17-project-b-empty-comments');
+  await chooseProject(member, '项目 A');
+  await member.getByRole('button', { name: /定位第 35 条评论/ }).waitFor();
+  assert.equal(await authors.inputValue(), '');
+  assert.equal(await member.locator('.comment-row').count(), 35);
+  await shot(member, '18-project-a-comments');
   assert.deepEqual(errors, []);
 });

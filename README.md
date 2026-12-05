@@ -132,4 +132,6 @@ node --test tests/workspace-invites.browser.test.js
 
 子目录中的 `data` 是本次数据库，`preview-login.txt` 保存临时账号和密码。管理员 `root` 可管理项目与删除交付，`远山` 在项目 A 是研发，在项目 B 是访客。截图在 `evidence`，`V3-shared.png` 和 `V4-shared.png` 是删除 V2 后从素材库下载的两份文件，`download-sha256.json` 记录它们与 V2 原始切图的散列。要体验该状态，将 `GAMEUI_DATA` 指向这个 `data` 目录，设置 `GAMEUI_HOST=127.0.0.1` 和 `GAMEUI_PORT=0` 后运行 `npm start`，浏览器打开启动日志中的地址。
 
+项目 A 的 V4 首张画板保留了两位作者的 35 条标注。可在「画板检查」中按用户筛选，再点击画板上的编号，查看列表如何滚到对应评论并移交焦点。桌面和 390 像素宽窗口的点击前后截图位于同一证据目录。
+
 [查看验收记录和已知差距](docs/验收.md)
