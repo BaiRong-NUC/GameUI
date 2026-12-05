@@ -71,65 +71,85 @@ export function projectDetails(enterProject) {
   const panel = el('aside', null, 'library-details');
   panel.setAttribute('aria-label', '项目详情');
   const cache = new Map();
-  let timer;
+  let rendered;
+  const title = el('h3', null, 'details-project');
+  const heading = el('div', null, 'details-heading');
+  heading.append(
+    title,
+    button('进入项目', () => enterProject(rendered.id), 'details-enter')
+  );
+  const roles = el('section', null, 'detail-roles');
+  const stats = el('section', null, 'detail-stats');
+  const grid = el('dl');
+  const fields = [
+    ['psds', 'PSD 文件'],
+    ['bytes', '存储占用'],
+    ['branches', '版本分支'],
+    ['releases', '交付版本']
+  ];
+  const values = fields.map(([, name]) => {
+    const cell = el('div');
+    const value = el('dd');
+    cell.append(el('dt', name), value);
+    grid.append(cell);
+    return value;
+  });
+  grid.children[2].title = '按可见版本树的末端统计，每个文件的主线也算一条';
+  stats.append(el('h3', '项目统计'), grid);
+  panel.append(el('h2', '项目详情'), heading, roles, stats);
+
   function show(project, label) {
-    clearTimeout(timer);
-    panel.replaceChildren();
     panel.hidden = !project;
-    if (!project) return;
-    const title = el('h3', label, 'details-project');
-    const heading = el('div', null, 'details-heading');
-    heading.append(
-      title,
-      button('进入项目', () => enterProject(project.id), 'details-enter')
-    );
-    const roles = el('section', null, 'detail-roles');
-    roles.append(el('h3', '成员分工'), roleRow('管理员', projectManagers(project)));
-    for (const [key, role] of [
-      ['designer', '美术'],
-      ['developer', '研发'],
-      ['viewer', '游客']
-    ]) {
-      const members = project.members.filter((p) => p.role === key);
-      roles.append(roleRow(role, members));
+    if (!project) {
+      rendered = null;
+      return;
     }
-    const stats = el('section', null, 'detail-stats');
-    const grid = el('dl');
-    const fields = [
-      ['psds', 'PSD 文件'],
-      ['bytes', '存储占用'],
-      ['branches', '版本分支'],
-      ['releases', '交付版本']
-    ];
-    const values = fields.map(([, name]) => {
-      const cell = el('div');
-      const value = el('dd', '…');
-      cell.append(el('dt', name), value);
-      grid.append(cell);
-      return value;
-    });
-    grid.children[2].title = '按可见版本树的末端统计，每个文件的主线也算一条';
-    stats.append(el('h3', '项目统计'), grid);
-    panel.append(el('h2', '项目详情'), heading, roles, stats);
-    timer = setTimeout(async () => {
-      if (!panel.isConnected) return;
-      try {
-        let request = cache.get(project.id);
-        if (!request) {
-          request = api(`/projects/${project.id}/stats`);
-          cache.set(project.id, request);
-          request.catch(() => {
-            if (cache.get(project.id) === request) cache.delete(project.id);
-          });
-        }
-        const data = await request;
-        fields.forEach(([key], i) => {
-          values[i].textContent = key === 'bytes' ? formatBytes(data[key]) : data[key];
-        });
-      } catch {
-        for (const value of values) value.textContent = '暂不可用';
+    if (rendered !== project || title.textContent !== label) {
+      title.textContent = label;
+      roles.replaceChildren(el('h3', '成员分工'), roleRow('管理员', projectManagers(project)));
+      for (const [key, role] of [
+        ['designer', '美术'],
+        ['developer', '研发'],
+        ['viewer', '游客']
+      ]) {
+        roles.append(
+          roleRow(
+            role,
+            project.members.filter((p) => p.role === key)
+          )
+        );
       }
-    }, 120);
+      rendered = project;
+    }
+    if (!panel.isConnected) return;
+    const id = project.id;
+    let entry = cache.get(id);
+    if (!entry) {
+      entry = { data: null };
+      cache.set(id, entry);
+      api(`/projects/${id}/stats`).then(
+        (data) => {
+          entry.data = data;
+          if (rendered?.id === id && cache.get(id) === entry) displayStats(data);
+        },
+        () => {
+          if (cache.get(id) !== entry) return;
+          cache.delete(id);
+          if (rendered?.id === id) displayStats(null, '暂不可用');
+        }
+      );
+    }
+    displayStats(entry.data);
+  }
+  function displayStats(data, fallback = '…') {
+    stats.setAttribute('aria-busy', String(!data && fallback === '…'));
+    fields.forEach(([key], i) => {
+      values[i].textContent = data
+        ? key === 'bytes'
+          ? formatBytes(data[key])
+          : data[key]
+        : fallback;
+    });
   }
   return { panel, show, invalidate: () => cache.clear() };
 }

@@ -699,10 +699,22 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await shot(rootPage, 'desktop-role-roster');
   await rootPage.keyboard.press('Escape');
   await roster.waitFor({ state: 'hidden' });
+  const stats = rootPage.locator('.detail-stats');
+  await stats.locator('dd').first().filter({ hasText: /^\d/ }).waitFor();
+  const firstStats = await stats.locator('dd').allTextContents();
+  const grid = await stats.locator('dl').elementHandle();
   await otherCard.click();
   assert.equal(
     await rootPage.locator('.details-project').textContent(),
     await otherCard.textContent()
+  );
+  assert.ok(await grid.evaluate((node) => node.isConnected));
+  assert.deepEqual(
+    await pick.evaluate((node) => {
+      node.click();
+      return Array.from(document.querySelectorAll('.detail-stats dd'), (cell) => cell.textContent);
+    }),
+    firstStats
   );
   await pick.dblclick();
   await rootPage.waitForURL((url) => url.searchParams.get('project') === String(ids[3]));
