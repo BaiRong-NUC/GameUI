@@ -25,6 +25,7 @@ import { updateAsset } from '../assets/update-asset.js';
 import { auth } from '../identity/login.js';
 import { projectFiles } from '../project-files/files.js';
 import { timeline } from '../releases/timeline.js';
+import { avatar, projectPeople } from '../identity/avatars.js';
 
 const root = $('#app'),
   state = {
@@ -252,6 +253,7 @@ function settingsButton() {
 }
 function render() {
   cleanup();
+    avatar(user),
   cleanup = () => {};
   root.replaceChildren();
   const project = projects.find((p) => p.id === state.project),
@@ -291,7 +293,10 @@ function render() {
   const header = el('header', null, 'topbar project-bar'),
     crumb = el('span', '设计工作台　 /　 ' + projectLabel, 'crumb');
   const headerMeta = el('div', null, 'project-header-meta');
-  headerMeta.append(el('span', '项目' + ownerLabel(project), 'header-owner'));
+  headerMeta.append(
+    el('span', '项目' + ownerLabel(project), 'header-owner'),
+    projectPeople(project)
+  );
   if (canManage) headerMeta.append(settingsButton());
   header.append(crumb, headerMeta);
   main.append(header);

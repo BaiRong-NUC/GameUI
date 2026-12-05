@@ -69,8 +69,41 @@
 }
 .library-owner {
   color: var(--muted);
-  margin-top: 14px;
   overflow-wrap: anywhere;
+}
+.library-team {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  margin-top: auto;
+  padding-top: 9px;
+  font-size: 12px;
+}
+.library-team .people-trigger {
+  position: relative;
+}
+.library-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 18px;
+  gap: 10px;
+  min-height: 164px;
+  box-shadow: 0 3px 14px #234d3610;
+}
+.library-card::before {
+  content: '';
+  width: 34px;
+  height: 29px;
+  background: #deede1;
+  border-radius: 5px;
+  clip-path: polygon(0 3%, 40% 3%, 51% 18%, 100% 18%, 100% 100%, 0 100%);
+}
+.library-card .project-choice {
+  align-self: flex-start;
 }
 .project-pin {
   position: absolute;

@@ -1,14 +1,17 @@
 import { reject } from '../infra/storage.js';
 
 export function installProjectLibrary(app, s, access, capabilities) {
-  const fields = 'p.id,p.name,l.uid AS leadId,u.name AS leadName';
+  const fields = `p.id,p.name,l.uid AS leadId,u.name AS leadName,
+    (SELECT json_group_array(json_object('id',u2.id,'name',u2.name,'role',m2.role) ORDER BY u2.name,u2.id)
+     FROM members m2 JOIN users u2 ON u2.id=m2.uid WHERE m2.pid=p.id) AS people`;
   const from = `FROM projects p
     LEFT JOIN project_leads l ON l.pid=p.id LEFT JOIN users u ON u.id=l.uid`;
-  const describe = ({ id, name, leadId, leadName }, role) => ({
+  const describe = ({ id, name, leadId, leadName, people }, role) => ({
     id,
     name,
     role,
     permissions: capabilities[role],
+    members: JSON.parse(people),
     lead: leadId == null ? null : { id: leadId, name: leadName }
   });
   app.get('/api/projects', (req, res) => {

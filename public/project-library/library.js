@@ -1,4 +1,5 @@
 import { button, el, input, select } from '../shared/ui.js';
+import { projectPeople } from '../identity/avatars.js';
 
 const byName = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
 
@@ -139,7 +140,9 @@ export function projectLibrary(user, refresh, choose, create) {
       pin.title = `${isPinned ? '取消置顶' : '置顶'} ${name}`;
       pin.setAttribute('aria-label', pin.title);
       pin.setAttribute('aria-pressed', String(isPinned));
-      card.append(choice, owner, pin);
+      const team = el('div', null, 'library-team');
+      team.append(owner, projectPeople(p));
+      card.append(choice, team, pin);
       list.append(card);
     }
   }

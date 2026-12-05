@@ -1,0 +1,73 @@
+.person-avatar {
+  --face: #e2efe2;
+  --letter: #285740;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  background: var(--face);
+  color: var(--letter);
+  font:
+    700 13px/1 Inter,
+    'Microsoft YaHei UI',
+    sans-serif;
+}
+.person-avatar[data-tone='1'] {
+  --face: #e8e5fa;
+  --letter: #594989;
+}
+.person-avatar[data-tone='2'] {
+  --face: #f8e2d3;
+  --letter: #854a32;
+}
+.person-avatar[data-tone='3'] {
+  --face: #ddecf8;
+  --letter: #345b7b;
+}
+.person-avatar[data-tone='4'] {
+  --face: #f6e2ea;
+  --letter: #854260;
+}
+.person-avatar[data-tone='5'] {
+  --face: #efeacb;
+  --letter: #6d5b21;
+}
+.people-trigger {
+  gap: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 3px;
+}
+.people-trigger .person-avatar {
+  width: 28px;
+  height: 28px;
+  border: 2px solid white;
+}
+.people-trigger .person-avatar + .person-avatar {
+  margin-left: -8px;
+}
+.people-count {
+  margin-inline: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.person-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.person-line strong {
+  overflow-wrap: anywhere;
+}
+.person-line small {
+  color: var(--muted);
+  margin-left: auto;
+  white-space: nowrap;
+}
+.project-header-meta {
+  flex-wrap: wrap;
+}
