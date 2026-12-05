@@ -18,17 +18,19 @@ import {
 } from './ui.js';
 import { confirmDelivery } from './confirm.js';
 import { removeReleaseButton } from './release-removal.js';
-import { newProject, invite, importDelivery, updateAsset } from './actions.js';
-import { members } from './members.js';
-import { inviteToWorkspace, registerWorkspaceAccount } from './workspace-invites.js';
-import { projectNavigation } from './project-navigation.js';
+import { newProject, importDelivery, updateAsset } from './actions.js';
+import { memberSettings } from './settings/members.js';
+import { registerWorkspaceAccount } from './workspace-invites.js';
+import { projectLibrary, ownerLabel } from './project-library/library.js';
+import { projectFiles } from './project-files/files.js';
 import { boardPacks } from './packs.js';
 import { boardView } from './board.js';
 import { assetView, compare, summary, history } from './assets.js';
 
 const root = $('#app'),
   state = {
-    project: Number(new URLSearchParams(location.search).get('project')) || null,
+    project: null,
+    page: 'library',
     doc: null,
     release: null,
     board: null,
@@ -36,6 +38,10 @@ const root = $('#app'),
   };
 let user,
   navigation,
+  files,
+  groups = [],
+  settings,
+  routeVersion = 0,
   loadingDocs = false,
   loadError = '',
   catalogRequest,
@@ -46,12 +52,15 @@ let user,
   generation = 0;
 const token = () => new URLSearchParams(location.hash.slice(1)).get('invite');
 async function boot() {
+  const route = ++routeVersion;
   cleanup();
-  navigation?.destroy();
+  files?.destroy();
+  files = settings = null;
   navigation = null;
   generation++;
   catalogRequest = null;
   const session = await api('/session');
+  if (route !== routeVersion) return;
   user = session.user;
   const registrationToken = new URLSearchParams(location.hash.slice(1)).get('workspace-invite');
   if (registrationToken) return auth(session, null, registrationToken);
@@ -65,11 +74,22 @@ async function boot() {
       window.history.replaceState(null, '', location.pathname + location.search);
       return boot();
     }
-    return auth(session, invitation);
+    if (route === routeVersion) return auth(session, invitation);
+    return;
   }
   if (!user) return auth(session);
-  navigation = projectNavigation(user.id, refreshAccess, resetProject);
+  navigation = projectLibrary(
+    user,
+    refreshAccess,
+    (id) => navigate(id),
+    () =>
+      newProject(async (id) => {
+        await loadProjects();
+        await navigate(id);
+      })
+  );
   await loadProjects();
+  if (route === routeVersion) await applyLocation();
 }
 function auth(session, invitation, registrationToken) {
   root.replaceChildren();
@@ -103,14 +123,7 @@ function auth(session, invitation, registrationToken) {
   const enter = async (data) => {
     if (invitation) {
       const joined = await api('/invites/' + token() + '/accept', data);
-      Object.assign(state, {
-        project: joined.project,
-        doc: null,
-        release: null,
-        board: null,
-        tab: 'board'
-      });
-      window.history.replaceState(null, '', location.pathname + location.search);
+      window.history.replaceState(null, '', location.pathname + '?project=' + joined.project);
     } else await api(session.setup ? '/setup' : '/login', data);
     await boot();
   };
@@ -149,7 +162,7 @@ function auth(session, invitation, registrationToken) {
       )
     );
 }
-async function loadProjects(pid, refreshOnly = false) {
+async function loadProjects() {
   const owner = navigation;
   const request = (catalogRequest ??= api('/projects'));
   let list;
@@ -158,17 +171,13 @@ async function loadProjects(pid, refreshOnly = false) {
   } finally {
     if (catalogRequest === request) catalogRequest = null;
   }
-  if (!owner || owner !== navigation) return;
+  if (!owner || owner !== navigation) return false;
   const changed = JSON.stringify(projects) !== JSON.stringify(list);
-  const previous = projects.find((p) => p.id === state.project);
-  projects = list;
-  const next = projects.find((p) => p.id === (pid ?? state.project)) ?? projects[0];
-  if (!refreshOnly || next?.id !== state.project || previous?.role !== next?.role) {
-    if ($('#dialog').open) close();
-    return resetProject(next?.id);
-  }
-  if (changed) navigation.update(projects, state.project);
+  if (changed) projects = list;
+  navigation.update(projects);
+  return changed;
 }
+const managedProjects = () => projects.filter((p) => p.permissions.includes('invite'));
 async function refreshAccess() {
   const owner = navigation;
   if (!owner) return;
@@ -178,18 +187,84 @@ async function refreshAccess() {
     location.reload();
     return;
   }
-  await loadProjects(undefined, true);
+  const hadSettings = !!(user.admin || managedProjects().length);
+  const previous = projects.find((p) => p.id === state.project);
+  if (!(await loadProjects())) return;
+  const current = projects.find((p) => p.id === state.project);
+  if ((state.project && (!current || previous?.role !== current.role)) || state.page === 'settings')
+    return applyLocation();
+  if (state.page === 'project' || hadSettings !== !!(user.admin || managedProjects().length))
+    render();
 }
-function rememberProject() {
+function navigate(pid, page = pid ? 'project' : 'library') {
   const url = new URL(location.href);
-  if (state.project) url.searchParams.set('project', state.project);
+  if (pid) url.searchParams.set('project', pid);
   else url.searchParams.delete('project');
-  window.history.replaceState(null, '', url);
+  if (page === 'settings') url.searchParams.set('settings', 'members');
+  else url.searchParams.delete('settings');
+  if (url.href !== location.href) {
+    let library = window.history.state?.library;
+    if (state.page === 'library') {
+      library = navigation.snapshot(page === 'project' ? pid : undefined);
+      window.history.replaceState({ library }, '');
+    }
+    window.history.pushState({ library }, '', url);
+  }
+  return applyLocation();
+}
+function applyLocation() {
+  const query = new URLSearchParams(location.search),
+    raw = query.get('project');
+  const project = projects.find((p) => String(p.id) === raw);
+  let page = query.get('settings') === 'members' ? 'settings' : project ? 'project' : 'library';
+  if (
+    (raw !== null && !project) ||
+    (page === 'settings' && !user.admin && !managedProjects().length)
+  ) {
+    window.history.replaceState(null, '', location.pathname);
+    notice('当前账号无法访问此页面');
+    page = 'library';
+  }
+  const pid = page === 'library' ? null : project?.id;
+  if ($('#dialog').open) close();
+  files?.destroy();
+  files = settings = null;
+  routeVersion++;
+  generation++;
+  Object.assign(state, { project: pid, page, doc: null, release: null, board: null, tab: 'board' });
+  docs = [];
+  groups = [];
+  row = null;
+  loadError = '';
+  loadingDocs = page === 'project';
+  if (page === 'settings') settings = memberSettings(user, managedProjects(), pid, projects);
+  if (page === 'project') {
+    navigation.visit(pid);
+    files = projectFiles(
+      project,
+      async (id) => {
+        state.doc = id;
+        state.release = state.board = null;
+        state.tab = 'board';
+        await loadDocs();
+        return !loadError && state.doc === id;
+      },
+      () => importDelivery(project, null, loadDocs),
+      loadDocs
+    );
+  }
+  render();
+  if (page === 'library') navigation.restore(window.history.state?.library);
+  else window.scrollTo(0, 0);
+  if (page === 'project') return loadDocs();
 }
 async function loadDocs(result, retryMissingRelease = true) {
   const ticket = ++generation;
   try {
-    const list = state.project ? await api(`/projects/${state.project}/documents`) : [];
+    const [list, groupList] = await Promise.all([
+      api(`/projects/${state.project}/documents`),
+      api(`/projects/${state.project}/groups`)
+    ]);
     if (ticket !== generation) return;
     const doc = list.find((d) => d.id === (result?.doc ?? state.doc)) ?? list[0];
     const release =
@@ -206,6 +281,7 @@ async function loadDocs(result, retryMissingRelease = true) {
     }
     if (ticket !== generation) return;
     docs = list;
+    groups = groupList;
     state.doc = doc?.id;
     state.release = release?.id;
     row = current;
@@ -223,108 +299,100 @@ async function loadDocs(result, retryMissingRelease = true) {
   loadingDocs = false;
   render();
 }
-function resetProject(pid) {
-  Object.assign(state, { project: pid, doc: null, release: null, board: null, tab: 'board' });
-  docs = [];
-  row = null;
-  loadError = '';
-  loadingDocs = !!pid;
-  navigation.visit(pid);
-  navigation.update(projects, pid);
-  rememberProject();
-  render();
-  return loadDocs();
+function profile(project) {
+  const footer = el('footer', null, 'account-bar');
+  footer.append(
+    el(
+      'span',
+      `${user.name} · ${roleName[project?.role] ?? (user.admin ? '管理员' : projects.length ? '工作台成员' : '暂无项目')}`
+    ),
+    button(
+      '退出',
+      async () => {
+        await api('/logout', {});
+        location.replace(location.pathname);
+      },
+      'exit'
+    )
+  );
+  return footer;
+}
+function settingsButton() {
+  return button('设置', () => navigate(state.project, 'settings'));
 }
 function render() {
-  const returnFocus = document.activeElement === navigation.trigger;
   cleanup();
   cleanup = () => {};
   root.replaceChildren();
   const project = projects.find((p) => p.id === state.project),
     doc = docs.find((d) => d.id === state.doc),
     perms = project?.permissions ?? [];
+  const canManage = user.admin || managedProjects().length;
+  if (state.page !== 'project') {
+    const top = el('header', null, 'workspace-bar');
+    top.append(brand());
+    const actions = el('div', null, 'shell-actions');
+    if (state.page === 'settings') {
+      actions.append(button('项目库', () => navigate(null)));
+      if (project) actions.append(button('返回项目', () => navigate(project.id)));
+    } else if (canManage) actions.append(settingsButton());
+    actions.append(profile());
+    top.append(actions);
+    root.append(top, state.page === 'settings' ? settings : navigation.panel);
+    return;
+  }
   const app = el('div', null, 'shell'),
     side = el('aside', null, 'sidebar'),
     main = el('div', null, 'workspace');
-  app.append(side, main);
   root.append(app);
-  side.append(brand(), el('p', '工作空间', 'rail-label'));
-  if (project) side.append(navigation.trigger);
-  if (returnFocus) navigation.trigger.focus();
-  if (user.admin) side.append(button('＋ 新建项目', () => newProject(loadProjects), 'rail-action'));
-  if (user.admin) side.append(button('邀请注册工作台', inviteToWorkspace, 'rail-action'));
-  side.append(el('p', '设计文件', 'rail-label'));
-  const nav = el('nav');
-  side.append(nav);
-  for (const d of docs)
-    nav.append(
-      button(
-        d.name,
-        () => {
-          Object.assign(state, { doc: d.id, release: null, board: null, tab: 'board' });
-          return loadDocs();
-        },
-        'doc-link' + (d.id === state.doc ? ' selected' : '')
-      )
-    );
-  if (perms.includes('upload'))
-    side.append(
-      button('＋ 新增设计文件', () => importDelivery(project, null, loadDocs), 'rail-action')
-    );
-  const profile = el('footer');
-  profile.append(
-    el('b', user.name.slice(0, 1), 'avatar'),
-    el('span', `${user.name} · ${roleName[project?.role] ?? (user.admin ? '管理员' : '暂无项目')}`),
-    button(
-      '退出',
-      async () => {
-        await api('/logout', {});
-        location.reload();
-      },
-      'exit'
-    )
+  app.append(side, main);
+  const name = el('h2', project.name, 'project-rail-title');
+  name.setAttribute('aria-label', '当前项目');
+  const host = el('div', null, 'file-host');
+  side.append(
+    brand(),
+    button('返回项目库', () => navigate(null)),
+    name,
+    host,
+    profile(project)
   );
-  side.append(profile);
-  const header = el('header', null, 'topbar');
-  header.append(el('span', '设计工作台　 /　 ' + (project?.name || '项目'), 'crumb'));
-  if (perms.includes('invite'))
-    header.append(
-      button('成员管理', () => members(project.id)),
-      button('邀请成员', () => invite(project.id))
-    );
+  files.mount(host, loadingDocs ? null : docs, groups, doc);
+  const header = el('header', null, 'topbar project-bar'),
+    crumb = el('span', '设计工作台　 /　 ' + project.name, 'crumb');
+  const headerMeta = el('div', null, 'project-header-meta');
+  headerMeta.append(el('span', '项目' + ownerLabel(project), 'header-owner'));
+  if (canManage) headerMeta.append(settingsButton());
+  header.append(crumb, headerMeta);
   main.append(header);
+  const mobile = el('div', null, 'mobile-project-tools');
+  mobile.append(
+    button('返回项目库', () => navigate(null)),
+    files.trigger
+  );
+  main.append(mobile);
   const content = el('div', null, 'content');
   main.append(content);
   if (loadingDocs || loadError) {
     const status = el('p', loadError || '正在加载设计文件…', 'muted');
     status.setAttribute('role', 'status');
     content.append(status);
-    if (loadError) content.append(button('重试', () => loadProjects(state.project)));
+    if (loadError) content.append(button('重试', loadDocs));
     return;
   }
-  if (!project || !doc) {
+  if (!doc) {
     const empty = el('section', null, 'welcome');
     empty.append(
-      el('span', project ? '设计文件' : '工作空间', 'eyebrow'),
-      el(
-        'h1',
-        project ? '项目还没有可查看的交付' : user.admin ? '创建第一个项目' : '暂无可访问的项目'
-      ),
+      el('span', '设计文件', 'eyebrow'),
+      el('h1', '项目还没有可查看的交付'),
       el(
         'p',
-        project
-          ? perms.includes('upload')
-            ? '导入 Photoshop 导出的画板、图层和切图，开始第一版交付。'
-            : '确认后的设计交付会显示在这里。'
-          : user.admin
-            ? '项目用于管理设计文件、版本和成员权限。'
-            : '请联系项目管理员添加你的账号，也可以通过项目邀请链接加入。',
+        perms.includes('upload')
+          ? '导入 Photoshop 导出的画板、图层和切图，开始第一版交付。'
+          : '确认后的设计交付会显示在这里。',
         'muted'
       )
     );
-    if (!project && user.admin)
-      empty.append(button('新建项目', () => newProject(loadProjects), 'primary'));
-    if (project && perms.includes('upload'))
+    if (perms.includes('upload'))
       empty.append(
         button('新增设计文件', () => importDelivery(project, null, loadDocs), 'primary')
       );
@@ -452,9 +520,22 @@ function render() {
   }
 }
 function openWorkspace() {
-  boot().catch((e) => root.replaceChildren(el('p', e.message, 'empty')));
+  root.replaceChildren(el('p', '正在打开工作台…', 'empty'));
+  boot().catch((e) =>
+    root.replaceChildren(el('p', e.message, 'empty'), button('重试', openWorkspace))
+  );
 }
+window.history.scrollRestoration = 'manual';
 window.addEventListener('hashchange', openWorkspace);
+window.addEventListener(
+  'popstate',
+  handle(async () => {
+    if (!navigation || location.hash) return;
+    const version = ++routeVersion;
+    await loadProjects();
+    if (version === routeVersion) await applyLocation();
+  })
+);
 const checkAccess = handle(() => {
   if (document.visibilityState === 'visible') return refreshAccess();
 });

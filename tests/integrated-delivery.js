@@ -16,7 +16,8 @@ export async function checkIntegratedDelivery({ admin, member, dir, click, choos
 
 async function checkProjectAccess({ admin, member, click, chooseProject, shot }) {
   await click(admin, '关闭');
-  await click(member, '当前项目');
+  await click(member, '返回项目库');
+  await click(member, '清空搜索');
   const choices = member.locator('.project-choice');
   await choices.first().waitFor();
   assert.deepEqual(await choices.allTextContents(), ['项目 A', '项目 B']);
@@ -30,13 +31,13 @@ async function checkProjectAccess({ admin, member, click, chooseProject, shot })
 
   // Revoke the pinned project while the member's picker is still open.
   await chooseProject(admin, '项目 B');
-  await click(admin, '成员管理');
+  await click(admin, '设置');
   admin.once('dialog', (dialog) => dialog.accept());
   await click(admin, '移出项目');
   await admin.getByLabel('远山的项目角色').waitFor({ state: 'detached' });
   await click(member, '项目 B');
   await member.getByText('没有匹配的项目').waitFor();
-  await click(member, '清空');
+  await click(member, '清空搜索');
   assert.deepEqual(await choices.allTextContents(), ['项目 A']);
   await shot(member, '12-access-revoked');
   await click(member, '项目 A');
@@ -48,7 +49,7 @@ async function checkProjectAccess({ admin, member, click, chooseProject, shot })
   await admin.getByLabel('分配角色').selectOption('viewer');
   await click(admin, '添加到项目');
   await admin.getByLabel('远山的项目角色').waitFor();
-  await click(admin, '关闭');
+  await click(admin, '返回项目');
   await chooseProject(admin, '项目 A');
 }
 

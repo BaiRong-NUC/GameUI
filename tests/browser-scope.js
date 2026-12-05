@@ -45,8 +45,8 @@ export async function checkScopeDialog({ page, click, dir, files }) {
     await click(page, '确认并发布');
     await page.getByText('● 已确认交付').waitFor();
   }
-  await click(page, '＋ 新建项目');
-  await page.getByLabel('项目名称').fill('旧交付范围回归');
+  await click(page, '新建项目');
+  await page.getByLabel('项目名称', { exact: true }).fill('旧交付范围回归');
   await click(page, '创建项目');
   await openImport(true, 'zip');
   await publish();
@@ -95,8 +95,9 @@ export async function checkScopeDialog({ page, click, dir, files }) {
   await screenshot('scope-v1-history');
 
   const { pack, original, moved } = await boardMoveFixture();
-  await click(page, '＋ 新建项目');
-  await page.getByLabel('项目名称').fill('跨画板局部更新');
+  await click(page, '返回项目库');
+  await click(page, '新建项目');
+  await page.getByLabel('项目名称', { exact: true }).fill('跨画板局部更新');
   await click(page, '创建项目');
   await openImport(true, 'zip', pack(['A', 'B'], 'B', original));
   await publish();

@@ -1,0 +1,127 @@
+.member-settings {
+  width: min(1120px, 100%);
+  margin: auto;
+  padding: clamp(24px, 4vw, 54px) clamp(16px, 4vw, 48px);
+}
+.settings-heading,
+.settings-tools,
+.account-name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.settings-heading {
+  margin-bottom: 24px;
+}
+.settings-heading h1 {
+  font-size: 28px;
+  line-height: 36px;
+}
+.settings-section {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: clamp(16px, 2.2vw, 28px);
+  margin-bottom: 18px;
+}
+.settings-section h2 {
+  margin-bottom: 14px;
+}
+.account-name {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+.account-name small {
+  color: var(--forest);
+}
+.settings-tools {
+  justify-content: flex-start;
+  align-items: flex-end;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+.settings-tools .field {
+  margin: 0;
+  min-width: min(200px, 100%);
+}
+.project-roster .member-edit,
+.project-roster .member-identity {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.directory-labels,
+.account-card {
+  display: grid;
+  grid-template-columns: minmax(100px, 0.8fr) minmax(0, 2fr);
+  gap: 12px;
+  align-items: center;
+}
+.directory-labels {
+  grid-template-columns: minmax(100px, 0.8fr) minmax(0, 1.3fr) minmax(0, 0.7fr);
+  font-size: 13px;
+  background: var(--paper);
+  color: var(--muted);
+  padding: 9px 12px;
+}
+.account-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  padding: 0 12px;
+  min-height: 48px;
+}
+.account-name {
+  margin: 0;
+}
+.account-name b {
+  font-size: 15px;
+}
+.account-project {
+  display: grid;
+  gap: 12px;
+  padding-block: 4px;
+  border-top: 1px solid #edf0ea;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.7fr);
+  min-height: 48px;
+  align-items: center;
+}
+.account-project:first-child {
+  border-top: 0;
+}
+.account-project span:last-child {
+  color: var(--forest);
+}
+.settings-tools button:focus-visible {
+  outline: 2px solid #427e52;
+}
+@media (max-width: 600px) {
+  .settings-heading {
+    align-items: flex-end;
+  }
+  .member-settings .history-line {
+    flex-wrap: wrap;
+  }
+  .directory-labels {
+    display: none;
+  }
+  .account-card {
+    display: block;
+    padding: 12px 0;
+  }
+  .account-project {
+    min-height: 32px;
+  }
+  .account-project span:last-child {
+    text-align: right;
+  }
+  .member-settings button,
+  .member-settings select,
+  .member-settings summary {
+    min-height: 44px;
+  }
+  .member-settings summary {
+    padding-block: 10px;
+  }
+}
