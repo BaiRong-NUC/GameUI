@@ -24,7 +24,13 @@ import { boardView } from './board.js';
 import { assetView, compare, summary, history } from './assets.js';
 
 const root = $('#app'),
-  state = { project: null, doc: null, release: null, board: null, tab: 'board' };
+  state = {
+    project: Number(new URLSearchParams(location.search).get('project')) || null,
+    doc: null,
+    release: null,
+    board: null,
+    tab: 'board'
+  };
 let user,
   projects = [],
   docs = [],
@@ -131,7 +137,14 @@ function auth(session, invitation) {
 async function loadProjects(pid) {
   projects = await api('/projects');
   state.project = projects.find((p) => p.id === (pid ?? state.project))?.id ?? projects[0]?.id;
+  rememberProject();
   await loadDocs();
+}
+function rememberProject() {
+  const url = new URL(location.href);
+  if (state.project) url.searchParams.set('project', state.project);
+  else url.searchParams.delete('project');
+  window.history.replaceState(null, '', url);
 }
 async function loadDocs(result) {
   const ticket = ++generation;
@@ -150,6 +163,7 @@ async function loadDocs(result) {
 }
 function resetProject(pid) {
   Object.assign(state, { project: pid, doc: null, release: null, board: null, tab: 'board' });
+  rememberProject();
   return loadDocs();
 }
 function render() {
