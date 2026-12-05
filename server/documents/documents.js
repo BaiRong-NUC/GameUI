@@ -4,7 +4,8 @@ export function canManageDesign(role, userId, creatorId) {
   return role === 'owner' || (role === 'designer' && userId === creatorId);
 }
 
-export const documentSelect = `SELECT d.*,g.creatorId AS groupCreatorId FROM documents d
+export const documentSelect = `SELECT d.*,g.creatorId AS groupCreatorId,u.name AS creatorName FROM documents d
+  LEFT JOIN users u ON u.id=d.creatorId
   LEFT JOIN document_groups g ON g.id=d.groupId`;
 
 export function canEditDocument(role, userId, doc) {

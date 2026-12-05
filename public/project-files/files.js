@@ -288,7 +288,7 @@ export function projectFiles(project, openFile, addFile, reload) {
             },
             'doc-link'
           );
-          choice.title = d.name;
+          choice.title = d.creatorName ? `${d.name} · 文件创建人 ${d.creatorName}` : d.name;
           if (nameCounts.get(d.name) > 1) choice.append(el('small', ` #${d.id}`, 'file-id'));
           if (d.id === current) choice.setAttribute('aria-current', 'page');
           row.append(choice);

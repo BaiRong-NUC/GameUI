@@ -40,7 +40,7 @@ export function memberSettings(user, projects, initialId, projectLabel, refreshP
       el('strong', account.name),
       el(
         'p',
-        '此账号将立即退出登录，并从所有项目的成员和负责人名单中移除。已有交付和评论保留原署名。'
+        '此账号将立即退出登录，并从所有项目的成员和负责人名单中移除。设计文件、交付和评论保留原署名。该成员创建的文件仅可由工作台或项目管理员删除。'
       ),
       cancel
     );

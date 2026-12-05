@@ -368,6 +368,7 @@ function render(compareFrom) {
     title = el('div'),
     actions = el('div', null, 'heading-actions');
   title.append(el('span', '设计交付', 'eyebrow'), el('h1', doc.name));
+  if (doc.creatorName) title.append(el('small', `文件创建人 · ${doc.creatorName}`, 'muted'));
   heading.append(title, actions);
   content.append(heading);
   if (!row) {

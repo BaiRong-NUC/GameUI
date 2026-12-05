@@ -39,7 +39,8 @@ export function memberList(pid, data, reload) {
         button(
           '移出项目',
           async () => {
-            if (!window.confirm(`移除 ${member.name} 对本项目的访问？`)) return;
+            if (!window.confirm(`将 ${member.name} 移出本项目？已创建设计文件和历史署名会保留。`))
+              return;
             await api(`${base}/members/${member.id}`, null, 'DELETE');
             await reload();
           },

@@ -59,6 +59,11 @@ test('工作台邀请注册与跨项目成员管理', async (t) => {
   const { user: owner } = await request(200, 'manager', '/session');
   await server.stop();
   sqlite((db) => {
+    db.exec(`ALTER TABLE project_leads RENAME TO leads_multi;
+      CREATE TABLE project_leads(pid INTEGER PRIMARY KEY, uid INTEGER NOT NULL,
+        FOREIGN KEY(pid,uid) REFERENCES members(pid,uid) ON DELETE CASCADE);
+      INSERT INTO project_leads SELECT pid,uid FROM leads_multi;
+      DROP TABLE leads_multi`);
     db.exec('DROP TABLE workspace_invites'); // Original schema, including an outstanding project invite.
     db.prepare("UPDATE members SET role='owner' WHERE pid=? AND uid=?").run(a, owner.id);
   });
@@ -188,7 +193,43 @@ test('工作台邀请注册与跨项目成员管理', async (t) => {
   await t.test('工作台移除统一撤销项目、负责人和会话，保留历史署名', async () => {
     const route = `/settings/members/${uid}`;
     await request(201, 'manager', projectA + '/members', { uid, role: 'designer' });
+    const { user: artist } = await request(200, 'old', '/session');
+    await request(
+      200,
+      'manager',
+      projectA + `/members/${artist.id}`,
+      { role: 'designer' },
+      'PATCH'
+    );
+    const group = await request(201, 'old', projectA + '/groups', { name: '同事的分组' });
+    const upload = new FormData();
+    upload.set('format', 'image');
+    upload.set('source', new Blob([original]), '成员原稿.png');
+    upload.set('note', '作者首次提交');
+    const own = await request(200, 'new', projectA + '/import', upload);
+    await request(200, 'new', `/releases/${own.id}/confirm`, {});
+    const docPath = `/documents/${own.doc}`;
+    await request(200, 'manager', projectA + docPath + '/group', { groupId: group.id }, 'PATCH');
+    async function checkAttribution() {
+      const documents = await request(200, 'old', projectA + '/documents');
+      const doc = documents.find((d) => d.id === own.doc);
+      assert.equal(doc.creatorId, uid);
+      assert.equal(doc.creatorName, account.name);
+      assert.equal(doc.releases[0].authorName, account.name);
+      assert.equal(doc.canDelete, false);
+      await request(403, 'old', docPath + '/removal');
+      await request(403, 'old', docPath, {}, 'DELETE');
+    }
+    await request(200, 'root', projectA + '/lead', { uids: [uid, owner.id] }, 'PATCH');
+    await request(200, 'root', projectA + `/members/${uid}`, undefined, 'DELETE');
+    assert.deepEqual(
+      (await request(200, 'root', projectA)).leads.map((p) => p.id),
+      [owner.id]
+    );
+    await checkAttribution();
+    await request(201, 'manager', projectA + '/members', { uid, role: 'designer' });
     await request(200, 'root', projectA + '/lead', { uid }, 'PATCH');
+    await request(200, 'root', projectB + '/lead', { uids: [uid, root] }, 'PATCH');
     const { id } = await request(201, 'new', releasePath + '/comments', {
       board: board.id,
       body: '移除前的标注',
@@ -211,6 +252,16 @@ test('工作台邀请注册与跨项目成员管理', async (t) => {
       assert.deepEqual(await request(200, 'root', project + search), []);
       await request(404, 'root', project + '/members', { uid, role: 'viewer' });
     }
+    await checkAttribution();
+    for (const project of [projectA, projectB])
+      assert.deepEqual(
+        (await request(200, 'root', project)).leads.map((p) => p.id),
+        [root]
+      );
+    await request(200, 'root', docPath + '/removal');
+    await request(200, 'root', projectA + '/lead', { uids: [artist.id] }, 'PATCH');
+    const review = await request(200, 'old', docPath + '/removal');
+    await request(200, 'old', docPath, { token: review.token }, 'DELETE');
     const { members } = await request(200, 'root', '/settings/members');
     assert.ok(!members.some((m) => m.id === uid));
     const comments = await request(200, 'root', releasePath + '/comments');
