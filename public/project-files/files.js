@@ -7,16 +7,38 @@ export function projectFiles(project, openFile, addFile, reload) {
   const heading = el('div', null, 'file-pane-heading');
   const title = el('h2', '设计文件');
   heading.append(title);
-  const search = input('files', 'search');
-  search.placeholder = '搜索当前项目文件或分组';
-  search.setAttribute('aria-label', search.placeholder);
-  const sort = select([
-    ['name', '按名称'],
-    ['updated', '按更新时间']
-  ]);
-  sort.setAttribute('aria-label', '文件排序');
+  let query = '',
+    sortBy = 'name',
+    creator = '';
   const tools = el('div', null, 'file-tools');
-  tools.append(sort);
+  tools.setAttribute('role', 'group');
+  tools.setAttribute('aria-label', '文件工具');
+  function tool(label, symbol, open) {
+    const control = button('', open, 'file-tool');
+    control.title = label;
+    control.setAttribute('aria-label', label);
+    control.setAttribute('aria-haspopup', 'dialog');
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(svg.namespaceURI, 'path');
+    path.setAttribute('d', symbol);
+    svg.append(path);
+    control.append(svg);
+    tools.append(control);
+    return control;
+  }
+  const searchTool = tool(
+    '搜索文件或分组',
+    'M15.7 15.7 21 21 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z',
+    openSearch
+  );
+  const filterTool = tool(
+    '排序与筛选',
+    'M3 6h11m4 0h3M3 12h3m4 0h11M3 18h9m4 0h5M14 4v4M7 10v4m6 2v4',
+    openFilters
+  );
+  const active = el('div', null, 'file-filters');
   const list = el('nav', null, 'file-list');
   list.setAttribute('aria-label', '设计文件列表');
   const trigger = button('', openDrawer, 'file-drawer-trigger');
@@ -24,13 +46,17 @@ export function projectFiles(project, openFile, addFile, reload) {
   const drawer = el('dialog', null, 'file-drawer');
   drawer.setAttribute('aria-label', '设计文件');
   const dismiss = button('关闭', () => drawer.close(), 'drawer-close');
-  heading.append(dismiss);
+  heading.append(tools, dismiss);
   const footer = el('div', null, 'file-footer');
   if (canEdit) {
-    tools.append(button('新建分组', () => editGroup(null)));
+    tool(
+      '新建分组',
+      'M3 8V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8Zm9 2v7m-3.5-3.5h7',
+      () => editGroup(null)
+    );
     footer.append(button('＋ 新增设计文件', addFile, 'rail-action'));
   }
-  pane.append(heading, search, tools, list, footer);
+  pane.append(heading, active, list, footer);
   const collapsed = new Set();
   let groups = [],
     files = [],
@@ -43,7 +69,7 @@ export function projectFiles(project, openFile, addFile, reload) {
     drawer.append(pane);
     document.body.append(drawer);
     drawer.showModal();
-    search.focus();
+    searchTool.focus();
   }
   drawer.addEventListener('close', () => {
     if (drawer.open) return;
@@ -60,7 +86,7 @@ export function projectFiles(project, openFile, addFile, reload) {
     const revision = ++ticket;
     list.setAttribute('aria-busy', 'true');
     try {
-      const params = new URLSearchParams({ sort: sort.value, q: search.value.trim() });
+      const params = new URLSearchParams({ sort: sortBy, q: query });
       const result = await api(`${base}/documents?${params}`);
       if (destroyed || revision !== ticket) return;
       files = result;
@@ -72,8 +98,40 @@ export function projectFiles(project, openFile, addFile, reload) {
       if (revision === ticket) list.removeAttribute('aria-busy');
     }
   }
-  search.oninput = fetchFiles;
-  sort.onchange = fetchFiles;
+  function openSearch() {
+    const body = modal('搜索文件或分组');
+    const search = input('query', 'search', query);
+    search.placeholder = '输入文件名或分组名';
+    form(body, '搜索', async () => {
+      query = search.value.trim();
+      close();
+      await fetchFiles();
+    })(field('搜索当前项目文件或分组', search));
+    search.focus();
+    search.select();
+  }
+  const creatorKey = (g) => String(g.creatorId ?? 'unknown');
+  function openFilters() {
+    const body = modal('排序与筛选');
+    const sort = select(
+      [
+        ['name', '按名称'],
+        ['updated', '按更新时间']
+      ],
+      sortBy
+    );
+    const creators = new Map(groups.map((g) => [creatorKey(g), g.creatorName ?? '创建人未知']));
+    const person = select(
+      [['', '全部创建人'], ...[...creators].sort((a, b) => a[1].localeCompare(b[1], 'zh-CN'))],
+      creator
+    );
+    form(body, '应用', async () => {
+      sortBy = sort.value;
+      creator = person.value;
+      close();
+      await fetchFiles();
+    })(field('文件排序', sort), field('分组创建人', person));
+  }
   function change(title, submit, controls, save) {
     const body = modal(title);
     form(body, submit, async (values) => {
@@ -118,7 +176,7 @@ export function projectFiles(project, openFile, addFile, reload) {
   }
   function move(doc) {
     const target = select(
-      [['', '未分组'], ...groups.map((g) => [g.id, g.name])],
+      [['', '未分组'], ...groups.filter((g) => g.canDelete).map((g) => [g.id, g.name])],
       doc.groupId ?? ''
     );
     target.name = 'group';
@@ -151,23 +209,39 @@ export function projectFiles(project, openFile, addFile, reload) {
   }
   function draw() {
     list.replaceChildren();
-    const query = search.value.trim().toLowerCase();
     const filtering = Boolean(query);
-    const sections = [...groups, { id: null, name: '未分组' }];
-    const matchesGroup = (group) => group.name.toLowerCase().includes(query);
+    const sections = creator
+      ? groups.filter((g) => creatorKey(g) === creator)
+      : [...groups, { id: null, name: '未分组' }];
+    const matchesGroup = (group) => group.name.toLowerCase().includes(query.toLowerCase());
+    active.replaceChildren();
+    if (query)
+      active.append(
+        button(
+          `搜索 · ${query} ×`,
+          () => {
+            query = '';
+            return fetchFiles();
+          },
+          'filter-chip'
+        )
+      );
+    if (creator)
+      active.append(
+        button(
+          `创建人 · ${sections[0]?.creatorName ?? '未知'} ×`,
+          () => {
+            creator = '';
+            draw();
+          },
+          'filter-chip'
+        )
+      );
+    active.hidden = !active.childElementCount;
+    searchTool.classList.toggle('applied', filtering);
+    filterTool.classList.toggle('applied', Boolean(creator) || sortBy !== 'name');
     const nameCounts = new Map();
     for (const file of files) nameCounts.set(file.name, (nameCounts.get(file.name) || 0) + 1);
-    if (filtering && !files.length && !sections.some(matchesGroup)) {
-      list.append(
-        el('p', '没有匹配的文件或分组'),
-        button('清空搜索', () => {
-          search.value = '';
-          search.focus();
-          return fetchFiles();
-        })
-      );
-      return;
-    }
     for (const group of sections) {
       const items = files.filter((d) => d.groupId === group.id);
       if (filtering && !items.length && !matchesGroup(group)) continue;
@@ -188,14 +262,17 @@ export function projectFiles(project, openFile, addFile, reload) {
       toggle.dataset.group = group.id;
       toggle.setAttribute('aria-expanded', String(expanded));
       toggle.setAttribute('aria-label', group.name + '，' + items.length + ' 个文件');
-      toggle.append(
-        el('span', expanded ? '▾' : '▸'),
-        el('b', group.name),
-        el('small', String(items.length))
-      );
+      toggle.append(el('span', expanded ? '▾' : '▸'), el('b', group.name));
+      if (group.id !== null) {
+        const author = el('span', group.creatorName ?? '创建人未知', 'group-creator');
+        author.title = `创建人 · ${group.creatorName ?? '未知'}`;
+        toggle.setAttribute('aria-description', author.title);
+        toggle.append(author);
+      }
+      toggle.append(el('small', String(items.length)));
       bar.append(toggle);
       block.append(bar);
-      if (canEdit && group.id !== null) {
+      if (group.canDelete) {
         const manage = button('···', () => groupMenu(group), 'file-more');
         manage.setAttribute('aria-label', '管理分组 ' + group.name);
         bar.append(manage);
@@ -215,7 +292,7 @@ export function projectFiles(project, openFile, addFile, reload) {
           if (nameCounts.get(d.name) > 1) choice.append(el('small', ` #${d.id}`, 'file-id'));
           if (d.id === current) choice.setAttribute('aria-current', 'page');
           row.append(choice);
-          if (canEdit) {
+          if (d.canEdit) {
             const edit = button('↗', () => move(d), 'file-more');
             edit.setAttribute('aria-label', '移动文件 ' + d.name);
             edit.title = edit.getAttribute('aria-label');
@@ -233,6 +310,15 @@ export function projectFiles(project, openFile, addFile, reload) {
       }
       list.append(block);
     }
+    if (!list.childElementCount)
+      list.append(
+        el('p', '没有匹配的文件或分组'),
+        button('清空搜索', () => {
+          query = '';
+          creator = '';
+          return fetchFiles();
+        })
+      );
   }
   return {
     trigger,
@@ -243,6 +329,7 @@ export function projectFiles(project, openFile, addFile, reload) {
       trigger.textContent = '设计文件 · ' + (doc?.name ?? '暂无文件');
       trigger.title = trigger.textContent;
       groups = groupList;
+      if (docs && creator && !groups.some((g) => creatorKey(g) === creator)) creator = '';
       if (!docs) {
         list.replaceChildren(el('p', '正在加载设计文件…'));
         return;

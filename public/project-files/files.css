@@ -42,8 +42,7 @@
   gap: 5px;
   min-width: 0;
 }
-.file-pane-heading,
-.file-tools {
+.file-pane-heading {
   justify-content: space-between;
 }
 .file-pane h2 {
@@ -63,16 +62,6 @@
 .file-pane :focus-visible {
   outline: 2px solid #c8efa3;
   outline-offset: -2px;
-}
-.file-pane input,
-.file-pane select {
-  min-width: 0;
-}
-.file-pane input {
-  width: 100%;
-}
-.file-tools select {
-  flex: 1;
 }
 .file-pane .file-list {
   display: flex;
@@ -165,20 +154,6 @@
 .file-pane h2 {
   font-size: 14px;
   color: #e4efe8;
-}
-.file-pane input[type='search'],
-.file-tools select {
-  border: 1px solid #496257;
-  color: #edf5ef;
-  background: #29453b;
-  border-radius: 9px;
-}
-.file-pane input::placeholder {
-  color: #b8c9bf;
-}
-.file-tools select,
-.file-tools button {
-  font-size: 12px;
 }
 .file-group-head {
   border: 0;
@@ -280,5 +255,70 @@
   }
   .file-footer .rail-action {
     width: 100%;
+  }
+}
+
+.file-tools {
+  margin-left: auto;
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid #ffffff16;
+  border-radius: 10px;
+  background: #ffffff06;
+}
+.file-pane .file-tool {
+  display: grid;
+  place-items: center;
+  justify-content: center;
+  padding: 0;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  border-radius: 8px;
+  background: transparent;
+  color: #d4e4da;
+}
+.file-tool svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.file-pane .file-tool:hover,
+.file-pane .file-tool:focus-visible,
+.file-pane .file-tool.applied {
+  background: #395d4e;
+  color: #deefcc;
+}
+.file-filters:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.file-pane .filter-chip {
+  min-height: 24px;
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-size: 11px;
+  background: #ffffff15;
+  overflow-wrap: anywhere;
+}
+.group-creator {
+  font-size: 11px;
+  color: #b8cec2;
+  max-width: 42%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: normal;
+}
+
+@media (max-width: 600px) {
+  .file-pane .file-tool {
+    width: 38px;
+    height: 44px;
   }
 }

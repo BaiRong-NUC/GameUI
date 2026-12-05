@@ -52,8 +52,14 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   for (const [i, name] of names.entries()) {
     const { id } = await post(admin, '/projects', { data: { name } });
     ids.push(id);
+    if (i < 3) {
+      const { token } = await post(admin, `/projects/${id}/invites`, {
+        data: { role: i === 0 ? 'designer' : 'viewer' }
+      });
+      await post(ctx, `/invites/${token}/accept`, { data: { name: '林舟', password } });
+    }
     entries[manifestPath] = strToU8(JSON.stringify({ ...manifest, document: docs[i] }));
-    const release = await post(admin, `/projects/${id}/import`, {
+    const release = await post(i === 0 ? ctx : admin, `/projects/${id}/import`, {
       multipart: {
         note: '界面首版交付',
         archive: {
@@ -65,12 +71,6 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
     });
     releases.push(release.id);
     await post(admin, `/releases/${release.id}/confirm`, { data: {} });
-    if (i < 3) {
-      const { token } = await post(admin, `/projects/${id}/invites`, {
-        data: { role: i === 0 ? 'designer' : 'viewer' }
-      });
-      await post(ctx, `/invites/${token}/accept`, { data: { name: '林舟', password } });
-    }
   }
   const labels = [`${names[0]} · #${ids[0]}`, `${names[1]} · #${ids[1]}`, names[2], names[3]];
   const member = (await (await ctx.request.get('/api/session')).json()).user;
@@ -86,7 +86,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   const extra = ['龙门工坊入口.psd', '地图导航.psd'];
   for (const name of extra) {
     entries[manifestPath] = strToU8(JSON.stringify({ ...manifest, document: name }));
-    const uploaded = await post(admin, `/projects/${ids[0]}/import`, {
+    const uploaded = await post(ctx, `/projects/${ids[0]}/import`, {
       multipart: {
         note: '交互设计',
         archive: {
@@ -233,7 +233,16 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await move(docs[0], '主线界面');
   await move(extra[0], '主线界面');
   await move(extra[1], '地图与导航');
+  await post(admin, `/projects/${ids[0]}/groups`, { data: { name: '管理员目录' } });
+  await page.reload();
+  await pane.getByText('管理员目录', { exact: true }).waitFor();
+  assert.equal(await pane.getByRole('button', { name: '管理分组 管理员目录' }).count(), 0);
+  assert.equal(await pane.locator('.group-creator').filter({ hasText: '林舟' }).count(), 2);
+  await click(page, '排序与筛选');
+  await page.getByLabel('分组创建人').selectOption({ label: '林舟' });
   await page.getByLabel('文件排序').selectOption('updated');
+  await click(page, '应用');
+  await pane.getByText('管理员目录', { exact: true }).waitFor({ state: 'hidden' });
   let mainGroup = pane
     .locator('.file-group')
     .filter({ has: page.getByRole('button', { name: '管理分组 主线界面' }) });
@@ -245,7 +254,10 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
     extra[0]
   );
   assert.deepEqual(await mainGroup.locator('.doc-link').allTextContents(), [extra[0], docs[0]]);
+  await click(page, '排序与筛选');
+  await page.getByLabel('分组创建人').selectOption('');
   await page.getByLabel('文件排序').selectOption('name');
+  await click(page, '应用');
   await page.waitForFunction(
     (name) =>
       [...document.querySelectorAll('.file-group')]
@@ -258,15 +270,19 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await heading(page, docs[0]);
   const groupToggle = page.getByRole('button', { name: '主线界面，2 个文件' });
   await groupToggle.click();
-  const fileSearch = page.getByLabel('搜索当前项目文件');
-  await fileSearch.fill('主线');
+  async function fileSearch(text) {
+    await click(page, '搜索文件或分组');
+    await page.getByLabel('搜索当前项目文件或分组').fill(text);
+    await click(page, '搜索');
+  }
+  await fileSearch('主线');
   await pane.getByRole('button', { name: extra[0], exact: true }).waitFor();
   await pane.getByRole('button', { name: '管理分组 地图与导航' }).waitFor({ state: 'hidden' });
-  await fileSearch.fill('未分组');
+  await fileSearch('未分组');
   await pane.getByRole('button', { name: '未分组，0 个文件' }).waitFor();
-  await fileSearch.fill('营地');
+  await fileSearch('营地');
   await pane.getByRole('button', { name: docs[0], exact: true }).waitFor();
-  await fileSearch.fill('未命中');
+  await fileSearch('未命中');
   await pane.getByText('没有匹配的文件').waitFor();
   await heading(page, docs[0]);
   await click(page, '清空搜索');
