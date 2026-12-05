@@ -1,11 +1,22 @@
-import { api, button, el, field, handle, notice, select } from '../shared/ui.js';
+import {
+  api,
+  button,
+  close,
+  el,
+  field,
+  form,
+  handle,
+  modal,
+  notice,
+  select
+} from '../shared/ui.js';
 import { avatar } from '../identity/avatars.js';
 import { roleName } from '../identity/roles.js';
 import { invite } from './invite.js';
 import { inviteToWorkspace } from './workspace-invites.js';
 import { memberList } from './roster.js';
 
-export function memberSettings(user, projects, initialId, projectLabel) {
+export function memberSettings(user, projects, initialId, projectLabel, refreshProjects) {
   const panel = el('section', null, 'member-settings');
   const heading = el('header', null, 'settings-heading');
   const title = el('div');
@@ -16,6 +27,26 @@ export function memberSettings(user, projects, initialId, projectLabel) {
   const directory = el('section', null, 'settings-section');
   const accounts = el('div', null, 'account-list');
   let directoryRequest = 0;
+  function removeAccount(account) {
+    const body = modal('移出工作台');
+    const add = form(body, '确认移除', async () => {
+      await api(`/settings/members/${account.id}`, null, 'DELETE');
+      close();
+      notice(`已将 ${account.name} 移出工作台`);
+      await Promise.all([refresh(), refreshProjects()]);
+    });
+    const cancel = button('取消', close);
+    add(
+      el('strong', account.name),
+      el(
+        'p',
+        '此账号将立即退出登录，并从所有项目的成员和负责人名单中移除。已有交付和评论保留原署名。'
+      ),
+      cancel
+    );
+    body.querySelector('[type=submit]').className = 'danger-confirm';
+    cancel.focus();
+  }
   async function loadAccounts() {
     if (!user.admin) return;
     const ticket = ++directoryRequest;
@@ -82,6 +113,11 @@ export function memberSettings(user, projects, initialId, projectLabel) {
           }
           list.append(row);
         }
+        if (!account.admin) {
+          const actions = el('div', null, 'account-actions');
+          actions.append(button('移出工作台', () => removeAccount(account), 'danger-action'));
+          list.append(actions);
+        }
         accounts.append(card);
       }
     } catch (error) {
@@ -141,7 +177,7 @@ export function memberSettings(user, projects, initialId, projectLabel) {
     }
   }
   async function refresh() {
-    if (panel.isConnected) await Promise.all([loadMembers(), loadAccounts()]);
+    if (panel.isConnected) await Promise.all([projects.length && loadMembers(), loadAccounts()]);
   }
   bar.append(button('刷新成员', refresh));
   selector.onchange = handle(loadMembers);

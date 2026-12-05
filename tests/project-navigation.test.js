@@ -466,6 +466,15 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await heading(singlePage, '项目库');
   assert.equal(new URL(singlePage.url()).searchParams.has('project'), false);
   assert.deepEqual(await singlePage.locator('.project-choice').allTextContents(), [names[1]]);
+  await rootPage.goto('/?settings=members');
+  await account.locator('summary').click();
+  await click(account, '移出工作台');
+  await click(rootPage, '取消');
+  assert.ok((await ctx.request.get('/api/projects')).ok());
+  await click(account, '移出工作台');
+  await click(rootPage, '确认移除');
+  await account.waitFor({ state: 'detached' });
+  assert.equal((await ctx.request.get('/api/projects')).status(), 401);
   assert.deepEqual(errors, []);
   console.log(`项目库、成员与文件验收 ${server.url} ${dir}`);
 });
