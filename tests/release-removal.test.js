@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import sharp from 'sharp';
 import { writePsdBuffer } from 'ag-psd';
-import { zipSync } from 'fflate';
+import { legacyPack } from './legacy-pack.js';
 import { digest } from '../server/infra/storage.js';
 import { service } from './service.js';
 
@@ -70,18 +70,12 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
   const remove = (id, token, host) => send(`/releases/${id}`, 'DELETE', { token }, 'admin', host);
   const confirm = (id) => ok(`/releases/${id}/confirm`, 'POST', {});
   const board = (row) => row.items.find((i) => i.kind === 'board');
-  async function attach(rev, files) {
-    const form = new FormData();
-    form.set('file', new Blob([zipSync(files)]), '包.zip');
-    form.set('name', '配套切图');
-    return ok(`/releases/${rev.id}/boards/${board(await release(rev.id)).id}/packs`, 'POST', form);
-  }
   const first = await upload(pid, red),
     doc = first.doc;
   await confirm(first.id);
   const second = await upload(pid, blue, doc, first.id);
   await confirm(second.id);
-  const third = await attach(second, {
+  const third = await legacyPack(data, second.id, {
     '独占.png': yellow,
     '共享.png': pink,
     '再次使用.png': orange
@@ -90,7 +84,7 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
   const fourth = await upload(pid, green, doc, third.id);
   const otherFirst = await upload(other, red);
   await confirm(otherFirst.id);
-  const otherPack = await attach(otherFirst, { '跨项目.png': pink });
+  const otherPack = await legacyPack(data, otherFirst.id, { '跨项目.png': pink });
   await confirm(otherPack.id);
   const protectedSnapshot = await release(otherPack.id);
   const addComment = async (id) =>
@@ -114,7 +108,7 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
   await otherServer.start();
   assert.equal((await release(third.id)).parentNumber, second.number);
 
-  await t.test('待确认草稿阻止从当前或历史版本再次导入、更新素材和挂包', async () => {
+  await t.test('待确认草稿阻止再次导入，旧素材及挂包写入接口已移除', async () => {
     const row = await release(fourth.id);
     const endpoint = `/projects/${pid}/import`;
     for (const base of [fourth.id, second.id]) {
@@ -134,16 +128,14 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
         name: '修改画板名称',
         note: '修改名称'
       });
-      assert.equal(change.status, 409);
-      assert.match((await change.json()).error, /V4 草稿待确认/);
+      assert.equal(change.status, 404);
     }
     const pack = await send(
       `/releases/${fourth.id}/boards/${board(row).id}/packs`,
       'POST',
       new FormData()
     );
-    assert.equal(pack.status, 409);
-    assert.match((await pack.json()).error, /V4 草稿待确认/);
+    assert.equal(pack.status, 404);
     assert.equal(
       db.prepare('SELECT count(*) AS count FROM releases WHERE doc=?').get(doc).count,
       4
@@ -261,7 +253,7 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
     );
     assert.deepEqual(Buffer.from(await bytes.arrayBuffer()), pink);
   });
-  await t.test('删除最新版和唯一版后重启，原文件继续递增且旧请求无法触及新版本', async () => {
+  await t.test('删除最新版和唯一版后重启，原文件从 V1 开始且旧请求无法触及新版本', async () => {
     const oldAsset = board(await release(fourth.id));
     assert.equal((await remove(fourth.id, (await review(fourth.id)).token)).status, 200);
     assert.equal((await ok(`/projects/${pid}/documents`))[0].releases[0].id, first.id);
@@ -280,7 +272,7 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
     await server.stop();
     await server.start();
     const next = await upload(pid, green, doc);
-    assert.equal(next.number, 5);
+    assert.equal(next.number, 1);
     assert.ok(next.id > otherPack.id);
     const asset = board(await release(next.id));
     assert.ok(asset.number > oldAsset.number && asset.version > oldAsset.version);
@@ -289,18 +281,14 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
     // Delete the global maximum too: its stable URL must never resolve to a later revision.
     assert.equal((await remove(next.id, (await review(next.id)).token)).status, 200);
     const fresh = await upload(pid, blue, doc);
-    assert.equal(fresh.number, 6);
+    assert.equal(fresh.number, 1);
     assert.ok(fresh.id > next.id);
     assert.equal((await send(`/releases/${next.id}`)).status, 404);
     assert.equal((await release(fresh.id)).comparisonBase, null);
   });
-  await t.test('画板改名沿用挂包，最后一个引用删除后重新挂包分配新 ID', async () => {
+  await t.test('新版导入沿用旧包，删除最后引用后回收文件', async () => {
     const original = board(protectedSnapshot);
-    const alias = await ok(`/documents/${otherFirst.doc}/assets/${original.id}`, 'POST', {
-      base: otherPack.id,
-      name: '改名画板',
-      note: '沿用原包'
-    });
+    const alias = await upload(other, red, otherFirst.doc, otherPack.id, '新版画板.png');
     const pack = original.packs[0].id;
     assert.equal(board(await release(alias.id)).packs[0].id, pack);
     assert.equal((await remove(otherPack.id, (await review(otherPack.id)).token)).status, 200);
@@ -308,9 +296,20 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
     assert.deepEqual(Buffer.from(await (await send(url)).arrayBuffer()), pink);
     assert.equal((await remove(alias.id, (await review(alias.id)).token)).status, 200);
     assert.equal(exists(pink), false);
-    const attached = await attach(otherFirst, { '再次挂包.png': pink });
-    assert.ok(board(await release(attached.id)).packs[0].id > pack);
     assert.equal((await send(url)).status, 404);
+  });
+  await t.test('删除最新 V2 后从 V1 重新导入仍是 V2，旧地址失效', async () => {
+    const projectId = await project('重新导入');
+    const first = await upload(projectId, red);
+    await confirm(first.id);
+    const second = await upload(projectId, blue, first.doc, first.id);
+    assert.equal(second.number, 2);
+    assert.equal((await remove(second.id, (await review(second.id)).token)).status, 200);
+    const replacement = await upload(projectId, green, first.doc, first.id);
+    assert.equal(replacement.number, 2);
+    assert.equal((await release(replacement.id)).parentNumber, 1);
+    assert.notEqual(replacement.id, second.id);
+    assert.equal((await send(`/releases/${second.id}`)).status, 404);
   });
   await t.test('旧库中已有更新的确认版时仍可处理遗留草稿', async () => {
     const p = await project('旧版待确认草稿');
@@ -368,7 +367,7 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
     await rejectBase(v6.id, {});
     await ok(`/releases/${v6.id}/confirm`, 'POST', { comparisonBase: null });
   });
-  await t.test('从旧版导入和修改素材使用选定快照，文件删除核对全部版本', async () => {
+  await t.test('从旧版导入使用选定快照，文件删除核对全部版本', async () => {
     const p = await project('历史底本');
     const first = await upload(p, red);
     await confirm(first.id);
@@ -391,21 +390,6 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
     assert.equal(original.parentNumber, 0);
     assert.equal((await release(second.id)).parentNumber, 1);
     assert.equal((await release(third.id)).parentNumber, 1);
-    const edit = new FormData();
-    await confirm(third.id);
-    edit.set('base', second.id);
-    edit.set('head', third.id);
-    edit.set('name', '蓝色画板');
-    edit.set('note', '从 V2 改名');
-    const fourth = await ok(`${route}/assets/${board(original).id}`, 'POST', edit);
-    const result = await release(fourth.id),
-      prior = await release(second.id);
-    assert.equal(result.sourceNumber, 2);
-    assert.equal(result.parentNumber, 2);
-    assert.deepEqual(
-      result.items,
-      prior.items.map((i) => (i.kind === 'board' ? { ...i, name: '蓝色画板' } : i))
-    );
     assert.equal((await send(route, 'DELETE', { token: removal.token })).status, 409);
     assert.equal(
       (await send(route, 'DELETE', { token: (await ok(route + '/removal')).token })).status,

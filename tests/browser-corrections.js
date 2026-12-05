@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { zipSync, unzipSync, strFromU8 } from 'fflate';
+import { unzipSync, strFromU8 } from 'fflate';
 
 export async function checkBrowserCorrections({ admin, artist, dev, dir, click, files }) {
   await click(artist, '素材库');
@@ -18,13 +18,7 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
   );
   await card.getByText('素材 V2', { exact: true }).waitFor();
   await card.getByText(new RegExp('图层 #' + files.key)).waitFor();
-  await card.getByRole('button', { name: '更新此切图' }).click();
-  await artist
-    .getByRole('dialog')
-    .getByText(/交付 V2.*素材 V2/)
-    .waitFor();
-  await artist.screenshot({ path: path.join(dir, 'update-slice.png') });
-  await click(artist, '关闭');
+  assert.equal(await artist.getByRole('button', { name: '更新此切图' }).count(), 0);
   const versions = artist.getByLabel('交付版本');
   await versions.selectOption({ index: 1 });
   await artist.getByText(/历史版本 V1/).waitFor();
@@ -40,35 +34,10 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
     .waitFor();
   await artist.screenshot({ path: path.join(dir, 'new-version.png') });
   await click(artist, '关闭');
-  const archive = unzipSync(fs.readFileSync(files.v1)),
-    file = Object.keys(archive).find((n) => n.startsWith('slices/') && n.endsWith('.png'));
-  const packFile = path.join(dir, '普通切图包.zip');
-  fs.writeFileSync(packFile, zipSync({ '资源/sample.png': archive[file] }));
   await click(artist, '画板检查');
-  await click(artist, '挂接普通切图包');
-  await artist.getByLabel('普通切图 ZIP').setInputFiles(packFile);
-  await artist.getByText('普通切图包.zip', { exact: true }).waitFor();
-  assert.equal(await artist.getByLabel('切图包名称').inputValue(), '普通切图包');
-  await artist.getByLabel('切图包名称').fill('界面控件');
-  await click(artist, '保存切图包草稿');
-  await click(artist, '确认交付');
-  await click(artist, '确认并发布');
-  await artist.getByText('● 已确认交付').waitFor();
+  assert.equal(await artist.getByRole('button', { name: '挂接普通切图包' }).count(), 0);
   await dev.reload();
   await click(dev, '画板检查');
-  await click(dev, '界面控件（1 张）');
-  await dev.getByLabel(/资源\/sample.png/).check();
-  const [download] = await Promise.all([
-    dev.waitForEvent('download'),
-    dev.getByRole('link', { name: '下载所选 1 张' }).click()
-  ]);
-  const saved = path.join(dir, '研发普通切图.zip');
-  await download.saveAs(saved);
-  assert.deepEqual(
-    Buffer.from(unzipSync(fs.readFileSync(saved))['资源/sample.png']),
-    Buffer.from(archive[file])
-  );
-  await click(dev, '关闭');
   const [unity] = await Promise.all([
     dev.waitForEvent('download'),
     dev.getByRole('link', { name: '导出 Unity 布局' }).click()

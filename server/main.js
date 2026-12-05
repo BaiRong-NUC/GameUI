@@ -11,7 +11,6 @@ import { installImports } from './imports/imports.js';
 import { installReleases } from './releases/releases.js';
 import { installReleaseRemoval } from './releases/release-removal.js';
 import { installAssetDownloads } from './assets/downloads.js';
-import { installAssetUpdates } from './assets/update.js';
 import { installDocumentGroups } from './documents/groups.js';
 import { installDocumentList } from './documents/list.js';
 import { installComments } from './comments/comments.js';
@@ -39,7 +38,6 @@ const access = installAuth(app, store),
 installDocumentGroups(app, store, access);
 installDocumentList(app, store, repository, access);
 installImports(app, store, repository, access);
-installAssetUpdates(app, store, repository);
 installReleases(app, store, repository);
 installAssetDownloads(app, store, repository);
 installComments(app, store, repository);

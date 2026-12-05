@@ -200,29 +200,13 @@ test('项目邀请 → PS 导入 → 按素材去重 → 确认交付 → 历史
   };
   await request('viewer', `/releases/${v2.id}/comments`, comment, 403);
   await request('developer', `/releases/${v2.id}/comments`, comment, 201);
-  const edit = `/documents/${doc}/assets/${a.id}`,
-    fd = new FormData();
-  fd.set('base', v2.id);
-  fd.set('name', '导航标记');
-  fd.set('path', '地图/导航.png');
-  fd.set('note', '移动目录并重命名');
-  await request('developer', edit, fd, 403);
-  const moved = await request('designer', edit, fd);
-  const movedItem = (await request('designer', `/releases/${moved.id}`)).items.find(
-    (i) => i.id === a.id
+  await request(
+    'designer',
+    `/documents/${doc}/assets/${a.id}`,
+    { base: v2.id, note: '修改切图' },
+    404
   );
-  assert.equal(movedItem.number, 2);
-  assert.equal(movedItem.path, '地图/导航.png');
   const bytes = await request('designer', file(rid, a.id), undefined, 200, true);
-  await request('designer', `/releases/${moved.id}/confirm`, {});
-  fd.set('base', moved.id);
-  fd.set('note', '单独替换一张 PNG');
-  fd.set('file', new Blob([bytes]), '替换.png');
-  const replaced = await request('designer', edit, fd);
-  assert.equal(
-    (await request('designer', `/releases/${replaced.id}`)).items.find((i) => i.id === a.id).number,
-    3
-  );
   const entries = unzipSync(fs.readFileSync(files.v2)),
     manifest = Object.keys(entries).find((n) => n.endsWith('manifest.json')),
     m = JSON.parse(strFromU8(entries[manifest]).replace(/^\uFEFF/, ''));
@@ -230,8 +214,7 @@ test('项目邀请 → PS 导入 → 按素材去重 → 确认交付 → 历史
   entries[manifest] = strToU8(JSON.stringify(m));
   const delta = path.join(dir, '增删验收.zip');
   fs.writeFileSync(delta, zipSync(entries));
-  await request('designer', `/releases/${replaced.id}/confirm`, {});
-  const changed = await reviewedImport(upload(delta, '以新图层替换旧图层', replaced.id, doc));
+  const changed = await reviewedImport(upload(delta, '以新图层替换旧图层', v2.id, doc));
   assert.equal(changed.summary.added.length, 1);
   assert.equal(changed.summary.removed.length, 1);
   await server.stop();
@@ -240,13 +223,13 @@ test('项目邀请 → PS 导入 → 按素材去重 → 确认交付 → 历史
   const visible = await request('developer', `/projects/${pid}/documents`);
   assert.deepEqual(
     visible[0].releases.map((r) => r.id),
-    [replaced.id, moved.id, v2.id, rid]
+    [v2.id, rid]
   );
   assert.equal((await request('developer', `/releases/${v2.id}/comments`))[0].body, comment.body);
   const history = await request('developer', `/releases/${v2.id}/assets/${a.id}/history`);
   assert.deepEqual(
     history.map((i) => i.number),
-    [3, 2, 1]
+    [2, 1]
   );
   assert.equal(history[0].author, '美术验收');
   const standalone = new FormData();

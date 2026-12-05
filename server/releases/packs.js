@@ -1,10 +1,7 @@
-﻿import multer from 'multer';
 import { Zip, ZipPassThrough } from 'fflate';
 import fs from 'node:fs';
 import path from 'node:path';
-import { digest, reject, text } from '../infra/storage.js';
-import { runWorker } from '../infra/run-worker.js';
-import { checkRevision } from './catalog.js';
+import { reject } from '../infra/storage.js';
 
 export function boardFrom(row, id) {
   const board = row.items.find((i) => i.kind === 'board' && i.id === Number(id));
@@ -16,60 +13,6 @@ export function installPacks(app, s, c) {
     'CREATE TABLE IF NOT EXISTS board_packs(id INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL, files TEXT NOT NULL)'
   );
   const route = '/api/releases/:rid/boards/:bid/packs';
-  const upload = multer({
-    storage: multer.memoryStorage(),
-    limits: { fileSize: 256 * 1024 * 1024, files: 1, fields: 2, fieldSize: 8192 },
-    defParamCharset: 'utf8'
-  }).single('file');
-  function current(req) {
-    const row = c.release(req, req.params.rid, 'upload');
-    c.checkBase(row.doc, row.id);
-    c.requireNoDraft(row.doc);
-    boardFrom(row, req.params.bid);
-    return row;
-  }
-  app.post(
-    route,
-    (req, res, next) => {
-      current(req);
-      next();
-    },
-    upload,
-    async (req, res) => {
-      if (!req.file) reject(400, '请选择 ZIP 切图包');
-      const name = text(req.body.name, '切图包名称');
-      const { images } = await runWorker(
-        new URL('./pack-worker.js', import.meta.url),
-        req.file.buffer
-      );
-      const result = s.transaction(() => {
-        const row = current(req),
-          board = boardFrom(row, req.params.bid);
-        checkRevision(row, req.body.revision);
-        const files = images
-          .map(({ bytes, ...info }) => ({ ...info, hash: s.save(bytes) }))
-          .sort((a, b) => a.name.localeCompare(b.name));
-        const fingerprint = digest(JSON.stringify(files));
-        const packs = board.packs ?? [];
-        const previous = packs.find((p) => p.name === name);
-        if (
-          previous &&
-          s.one('SELECT fingerprint FROM board_packs WHERE id=?', previous.id).fingerprint ===
-            fingerprint
-        )
-          return { doc: row.doc, id: row.id, duplicate: true };
-        const id = s.insert(
-          'INSERT INTO board_packs(id,fingerprint,files) VALUES(?,?,?)',
-          s.nextNumber('packs', s.one('SELECT max(id) AS n FROM board_packs').n),
-          fingerprint,
-          JSON.stringify(files)
-        );
-        board.packs = [...packs.filter((p) => p.name !== name), { id, name, count: files.length }];
-        return c.draft(row.doc, c.latest(row.doc), row.items, req.user.id, `挂接切图包：${name}`);
-      });
-      res.json(result);
-    }
-  );
   function pack(req) {
     const row = c.release(req, req.params.rid, 'slice'),
       board = boardFrom(row, req.params.bid);

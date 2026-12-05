@@ -63,7 +63,7 @@ test('交付标注评论删除权限', async (t) => {
   assert.equal(peer.admin, 0);
   assert.equal((await request('peer', 'GET', '/projects'))[0].role, 'owner');
 
-  const { pack, original } = await boardMoveFixture();
+  const { pack, original, updated } = await boardMoveFixture();
   const form = new FormData();
   form.set('archive', new Blob([pack(['A'], 'A', original)]), '合成交付.zip');
   form.set('note', '首版');
@@ -81,16 +81,17 @@ test('交付标注评论删除权限', async (t) => {
   const old = await post('author', first.id, '旧版作者标注');
   const keep = await post('peer', first.id, '同版本其他标注');
   const existing = await list('author', first.id);
-  const { id: current } = await request(
-    'admin',
-    'POST',
-    `/documents/${first.doc}/assets/${board}`,
-    {
-      base: first.id,
-      name: '新版画板',
-      note: '第二版'
-    }
-  );
+  form.set('doc', first.doc);
+  form.set('base', first.id);
+  form.set('note', '第二版');
+  form.set('archive', new Blob([pack(['A'], 'A', updated, 'full')]), '交付.zip');
+  form.set('intent', 'review');
+  const endpoint = `/projects/${pid}/import`;
+  const { review } = await request('admin', 'POST', endpoint, form);
+  form.delete('intent');
+  form.set('scope', 'full');
+  form.set('reviewToken', review.choices.full.token);
+  const { id: current } = await request('admin', 'POST', endpoint, form);
   const ok = { ok: true };
   const missing = { error: '当前交付中没有此评论' };
 

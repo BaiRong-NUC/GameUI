@@ -394,9 +394,9 @@ test('项目库、设置与旧库迁移', async (t) => {
       'otherArtist',
       `/documents/${first.doc}/assets/${board.id}`,
       { base: first.id, name: '禁止改名', note: '改名' },
-      403
+      404
     );
-    await post('otherArtist', `/releases/${first.id}/boards/${board.id}/packs`, {}, 403);
+    await post('otherArtist', `/releases/${first.id}/boards/${board.id}/packs`, {}, 404);
     form.delete('groupName');
     form.set('groupId', group.id);
     form.set('source', new Blob([updated]), '新文件.png');

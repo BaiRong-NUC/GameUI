@@ -114,7 +114,6 @@ export function installReleaseRemoval(app, s, c) {
   collect(s);
   function removeRelease(row) {
     s.retireNumber('releases', row.id);
-    s.retireNumber(`doc:${row.doc}`, row.number);
     s.run('DELETE FROM comments WHERE release=?', row.id);
     s.run('DELETE FROM initial_imports WHERE release=?', row.id);
     s.run('DELETE FROM releases WHERE id=?', row.id);

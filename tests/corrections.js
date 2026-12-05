@@ -2,8 +2,9 @@
 import fs from 'node:fs';
 import sharp from 'sharp';
 import { writePsdBuffer } from 'ag-psd';
+import { legacyPack } from './legacy-pack.js';
 import { checkSourcePath } from './source-path.js';
-import { zipSync, unzipSync, strFromU8 } from 'fflate';
+import { unzipSync, strFromU8 } from 'fflate';
 
 export async function checkCorrections({
   request,
@@ -54,25 +55,16 @@ export async function checkCorrections({
   const boardRoute = (rid, id = img.id) => `/releases/${rid}/boards/${id}`;
   const webp = await sharp(bytes).webp().toBuffer(),
     jpeg = await sharp(bytes).jpeg().toBuffer();
-  const pack = () => {
-    const f = new FormData();
-    f.set('name', '控件');
-    f.set(
-      'file',
-      new Blob([zipSync({ 'a/图标.png': bytes, 'b/button.webp': webp })]),
-      '普通切图.zip'
-    );
-    return f;
-  };
-  await dev(boardRoute(rasterRow.id) + '/packs', pack(), 403);
-  const packed = await artist(boardRoute(rasterRow.id) + '/packs', pack());
+  await artist(boardRoute(rasterRow.id) + '/packs', {}, 404);
+  const packed = await legacyPack(data, rasterRow.id, {
+    'a/图标.png': bytes,
+    'b/button.webp': webp
+  });
   const pr = await artist('/releases/' + packed.id),
     pkg = pr.items.find((i) => i.kind === 'board').packs[0];
   const route = boardRoute(packed.id) + '/packs/' + pkg.id;
   await dev(route, undefined, 403);
-  await artist(boardRoute(rasterRow.id) + '/packs', pack(), 409);
   await artist(`/releases/${packed.id}/confirm`, {});
-  assert.equal((await artist(boardRoute(packed.id) + '/packs', pack())).id, packed.id);
   await dev(boardRoute(rasterRow.id) + '/packs/' + pkg.id, undefined, 404);
   await request('viewer', route + '/download', undefined, 403);
   const entries = await dev(route),
@@ -125,48 +117,23 @@ export async function checkCorrections({
     }
   }
   await request('viewer', boardRoute(packed.id) + '/unity.zip', undefined, 403);
-  const replace = new FormData();
-  replace.set('base', packed.id);
-  replace.set('note', '源图改为 JPEG');
-  replace.set('path', '图标/导航.png');
-  replace.set('name', '导航.png');
-  replace.set('file', new Blob([jpeg]), '新图.jpg');
-  const next = await artist(`/documents/${pr.doc}/assets/${source.id}`, replace),
-    newRow = await artist('/releases/' + next.id),
-    newSource = newRow.items.find((i) => i.kind === 'source');
-  assert.equal(newSource.path, '图标/导航.jpg');
-  assert.equal(newSource.name, '导航.jpg');
-  const downloaded = await artist(
-    `/releases/${next.id}/assets/${source.id}/file`,
-    undefined,
-    200,
-    'response'
-  );
-  assert.match(downloaded.headers.get('content-disposition'), /\.jpg/);
-  assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()), jpeg);
-  const oldFile = await artist(
-    `/releases/${packed.id}/assets/${source.id}/file`,
-    undefined,
-    200,
-    'response'
-  );
-  assert.match(oldFile.headers.get('content-disposition'), /\.png/);
-  assert.deepEqual(Buffer.from(await oldFile.arrayBuffer()), bytes);
-  await artist(`/releases/${next.id}/confirm`, {});
-  const unchanged = new FormData();
-  unchanged.set('base', packed.id);
-  unchanged.set('head', next.id);
-  unchanged.set('note', '核对原版源稿');
-  unchanged.set('file', new Blob([bytes]), '原稿.png');
-  const same = await artist(`/documents/${pr.doc}/assets/${source.id}`, unchanged);
-  assert.equal(same.id, packed.id);
-  assert.equal(same.duplicate, true);
-  const newBoard = new FormData();
-  newBoard.set('base', next.id);
-  newBoard.set('note', '更换画板');
-  newBoard.set('file', new Blob([await sharp(bytes).negate().png().toBuffer()]), '画板.png');
-  const changed = await artist(`/documents/${pr.doc}/assets/${img.id}`, newBoard);
-  await artist(boardRoute(changed.id) + '/packs/' + pkg.id, undefined, 404);
+  const replacement = new FormData();
+  replacement.set('base', packed.id);
+  replacement.set('doc', pr.doc);
+  replacement.set('format', 'image');
+  replacement.set('source', new Blob([jpeg]), '导航.jpg');
+  replacement.set('note', '源图改为 JPEG');
+  const next = await artist(endpoint, replacement);
+  for (const [id, expected] of [
+    [next.id, jpeg],
+    [packed.id, bytes]
+  ]) {
+    assert.deepEqual(
+      await artist(`/releases/${id}/assets/${source.id}/file`, undefined, 200, true),
+      expected
+    );
+  }
+  await artist(boardRoute(next.id) + '/packs/' + pkg.id, undefined, 404);
   const imageData = { width: 4, height: 3, data: new Uint8ClampedArray(48).fill(255) };
   const cases = [
     ['样本.psb', writePsdBuffer({ width: 4, height: 3, imageData }, { psb: true })],
@@ -185,7 +152,7 @@ export async function checkCorrections({
     assert.ok(b.width > 0 && b.height > 0);
     if (name === '雾岭勘探.psd') assert.ok(b.layers.length > 0);
     await artist(`/releases/${uploaded.id}/confirm`, {});
-    await checkSourcePath({ artist, root, row, bytes: input, data, name });
+    await checkSourcePath({ artist, row, bytes: input, data, name });
     assert.deepEqual(
       await artist(
         `/releases/${uploaded.id}/assets/${row.items.find((i) => i.kind === 'source').id}/file`,

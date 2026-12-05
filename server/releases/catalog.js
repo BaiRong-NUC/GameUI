@@ -79,10 +79,10 @@ export function catalog(s, access) {
     const summary = differences(prior ? JSON.parse(prior.items) : [], items);
     if (prior && sourceNumber === null && !Object.values(summary).some((list) => list.length))
       return { id: prior.id, doc, number: prior.number, duplicate: true, summary };
-    const number = s.nextNumber(
-      `doc:${doc}`,
-      sourceNumber === null ? prior?.number : latest(doc).number
-    );
+    const number = s.one(
+      'SELECT coalesce(max(number),0)+1 AS next FROM releases WHERE doc=?',
+      doc
+    ).next;
     const id = s.insert(
       'INSERT INTO releases(id,doc,number,author,created,note,items,sourceNumber,parentNumber) VALUES(?,?,?,?,?,?,?,?,?)',
       s.nextNumber('releases', s.one('SELECT max(id) AS n FROM releases').n),

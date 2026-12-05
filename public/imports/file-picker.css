@@ -9,26 +9,6 @@
 .import-context .text-link {
   font-size: 12px;
 }
-.pack-context {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--line);
-  overflow-wrap: anywhere;
-}
-.pack-context small {
-  flex: none;
-  padding: 3px 9px;
-  border-radius: 20px;
-  background: #e8f1ea;
-  color: var(--forest);
-}
-.import-picker[data-kind='pack'] {
-  min-height: 88px;
-  justify-content: center;
-}
 .import-picker {
   position: relative;
   display: flex;

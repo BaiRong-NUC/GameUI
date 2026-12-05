@@ -61,7 +61,17 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   }
   const first = await upload('red');
   await post(`/releases/${first.id}/confirm`, {});
+  const discarded = await upload('purple', first);
+  const removal = await (await root.request.get(`/api/releases/${discarded.id}/removal`)).json();
+  const discardedResponse = await root.request.delete(`/api/releases/${discarded.id}`, {
+    data: { token: removal.token }
+  });
+  assert.equal(discardedResponse.status(), 200);
   const middle = await upload('blue', first);
+  await root.goto(`/?project=${pid}&doc=${first.doc}&tab=compare`);
+  await root.getByRole('button', { name: 'V2，源自 V1，blue' }).waitFor();
+  assert.equal(await root.getByLabel('交付版本').inputValue(), String(middle.id));
+  assert.equal(await root.getByLabel('左侧版本').inputValue(), String(first.id));
   await post(`/releases/${middle.id}/confirm`, {});
   const last = await upload('green', middle);
   const artist = await browser.newContext({ baseURL: server.url });
@@ -122,7 +132,7 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   await root.getByLabel('独立设计文件', { exact: true }).setInputFiles(await file('pink'));
   await root.getByLabel('版本说明').fill('删除后继续交付');
   await click(root, '导入为草稿');
-  await root.getByText('当前最新版 V4', { exact: false }).waitFor();
+  await root.getByText('当前最新版 V1', { exact: false }).waitFor();
   const sourceId = Number(await selected.inputValue());
   const confirm = (id) => post(`/releases/${id}/confirm`, {});
   await confirm(sourceId);
@@ -132,32 +142,32 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   await selected.selectOption(String(sourceId));
   await click(root, '素材库');
   await root.reload();
-  await root.getByText(/历史版本 V4/).waitFor();
+  await root.getByText(/历史版本 V1/).waitFor();
   await root.locator('.asset-card').first().waitFor();
   assert.equal(await root.getByRole('button', { name: /复制.*为草稿/ }).count(), 0);
-  await click(root, '基于 V4 导入新版');
+  await click(root, '基于 V1 导入新版');
   await dialog.getByLabel('交付格式').selectOption('image');
   await dialog.getByLabel('独立设计文件', { exact: true }).setInputFiles(await file('coral'));
   await root.getByLabel('版本说明').fill('从粉色稿继续');
   await click(root, '导入为草稿');
-  await root.getByText('源自 V4').waitFor();
+  await root.getByText('源自 V1').waitFor();
   const imported = await (
     await root.request.get(`/api/releases/${await selected.inputValue()}`)
   ).json();
   const source = await (await root.request.get(`/api/releases/${sourceId}`)).json();
   assert.notDeepEqual(imported.items, source.items);
-  assert.equal(imported.number, 6);
+  assert.equal(imported.number, 3);
   assert.equal(imported.confirmed, null);
-  await click(root, '编辑 V6 草稿');
+  await click(root, '编辑 V3 草稿');
   assert.equal(await dialog.getByLabel('版本说明').inputValue(), '从粉色稿继续');
   await dialog.getByLabel('独立设计文件', { exact: true }).setInputFiles(await file('orange'));
   await dialog.getByLabel('版本说明').fill('调整登录页配色');
-  await click(root, '保存 V6 草稿');
+  await click(root, '保存 V3 草稿');
   await root.locator('.release-meta').getByText('调整登录页配色').waitFor();
   assert.equal(await selected.inputValue(), String(imported.id));
   const edited = await (await root.request.get(`/api/releases/${imported.id}`)).json();
   assert.equal(edited.parentNumber, source.number);
-  assert.equal(edited.number, 6);
+  assert.equal(edited.number, 3);
   const sourceAsset = source.items.find((i) => i.kind === 'source');
   const download = async (id) =>
     (await root.request.get(`/api/releases/${id}/assets/${sourceAsset.id}/file`)).body();

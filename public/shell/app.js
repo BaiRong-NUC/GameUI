@@ -492,11 +492,11 @@ function render(compareFrom) {
         thumb.append(
           link('导出 Unity 布局', `/api/releases/${row.id}/boards/${board.id}/unity.zip`)
         );
-      boardPacks(thumb, row, board, perms, canCreate && row.id === latest.id, loadDocs);
+      boardPacks(thumb, row, board, perms);
       body.append(thumb);
     }
   }
-  if (state.tab === 'assets') assetView(body, row, doc, perms, loadDocs, canCreate);
+  if (state.tab === 'assets') assetView(body, row, perms);
   if (state.tab === 'compare')
     compare(
       body,

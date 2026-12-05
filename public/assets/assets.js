@@ -1,9 +1,8 @@
 import { signature } from '../identity/signature.js';
 import { api, el, button, link, modal, time, image } from '../shared/ui.js';
 import { kindName, assetUrl } from './asset-info.js';
-import { updateAsset } from './update-asset.js';
 
-export function assetView(parent, row, doc, permissions, reload, canCreate) {
+export function assetView(parent, row, permissions) {
   const items = row.items.filter((i) => i.kind !== 'board'),
     grid = el('div', null, 'asset-grid'),
     picked = new Set(),
@@ -43,8 +42,6 @@ export function assetView(parent, row, doc, permissions, reload, canCreate) {
     tools.append(button('版本记录', () => history(row, i, permissions)));
     if (permissions.includes(i.kind === 'slice' ? 'slice' : 'source'))
       tools.append(link('下载', assetUrl(row.id, i.id, 'file')));
-    if (canCreate && i.kind === 'slice')
-      tools.append(button('更新此切图', () => updateAsset(doc, row, i, reload)));
     if (i.kind === 'slice' && permissions.includes('slice')) {
       const cb = el('input');
       cb.type = 'checkbox';
