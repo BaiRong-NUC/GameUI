@@ -5,7 +5,6 @@ const formats = {
   folder: ['PS 交付包', '选择导出文件夹', '选择包含 manifest.json 的文件夹'],
   image: ['独立设计文件', '选择设计稿或图片', 'PSD、PSB、PNG、JPEG 或 WebP'],
   source: ['关联源稿（可选）', '添加源稿', 'PSD、PSB、PNG、JPEG 或 WebP'],
-  replaceSource: ['替换文件（可选）', '选择新的源稿文件', 'PSD、PSB、PNG、JPEG 或 WebP'],
   replacePng: ['替换文件（可选）', '选择替换图片', '与当前素材尺寸相同的 PNG']
 };
 

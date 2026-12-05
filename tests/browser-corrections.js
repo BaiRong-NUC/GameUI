@@ -93,26 +93,13 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
     assert.equal(await artist.getByRole('button', { name: '编辑源稿附件' }).count(), 0);
     await click(artist, '确认交付');
     await click(artist, '确认并发布');
-    await click(artist, '编辑源稿附件');
-    await artist.getByText('选择新的源稿文件', { exact: true }).waitFor();
-    await artist.getByLabel('交付路径').fill('输出/错误.png');
-    await artist.getByLabel('变更说明').fill('调整下载名');
-    await click(artist, '保存为草稿');
-    await artist
-      .getByRole('dialog')
-      .getByText(/交付路径的扩展名须与当前源稿一致，请使用 .psd/)
-      .waitFor();
-    assert.equal(await artist.getByLabel('交付版本').locator('option').count(), 1);
-    await artist.screenshot({ path: path.join(dir, 'source-path-error.png') });
-    await artist.getByLabel('交付路径').fill('输出/新主稿.PSD');
-    await click(artist, '保存为草稿');
-    await artist.getByText('输出/新主稿.PSD', { exact: true }).waitFor();
-    assert.equal(await artist.getByLabel('交付版本').locator('option').count(), 2);
+    await artist.getByRole('button', { name: '为此文件导入新版' }).waitFor();
+    assert.equal(await artist.getByRole('button', { name: '编辑源稿附件' }).count(), 0);
     const [sourceFile] = await Promise.all([
       artist.waitForEvent('download'),
       artist.getByRole('link', { name: '下载', exact: true }).click()
     ]);
-    assert.equal(sourceFile.suggestedFilename(), '新主稿.PSD');
+    assert.equal(sourceFile.suggestedFilename(), path.basename(files.source));
     assert.deepEqual(fs.readFileSync(await sourceFile.path()), fs.readFileSync(files.source));
   }
   await click(admin, '返回项目库');

@@ -43,12 +43,8 @@ export function assetView(parent, row, doc, permissions, reload, canCreate) {
     tools.append(button('版本记录', () => history(row, i, permissions)));
     if (permissions.includes(i.kind === 'slice' ? 'slice' : 'source'))
       tools.append(link('下载', assetUrl(row.id, i.id, 'file')));
-    if (canCreate)
-      tools.append(
-        button(i.kind === 'source' ? '编辑源稿附件' : '更新此' + kindName[i.kind], () =>
-          updateAsset(doc, row, i, reload)
-        )
-      );
+    if (canCreate && i.kind === 'slice')
+      tools.append(button('更新此切图', () => updateAsset(doc, row, i, reload)));
     if (i.kind === 'slice' && permissions.includes('slice')) {
       const cb = el('input');
       cb.type = 'checkbox';
