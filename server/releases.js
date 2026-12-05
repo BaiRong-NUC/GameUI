@@ -4,6 +4,7 @@ import sharp from 'sharp';
 import { Zip, ZipPassThrough } from 'fflate';
 import { capabilities } from './auth.js';
 import { differences } from './catalog.js';
+import { matchExtension, storedExtensions } from './source-name.js';
 import { reject, text } from './storage.js';
 
 export function installReleases(app, s, c, access) {
@@ -75,7 +76,13 @@ export function installReleases(app, s, c, access) {
     const row = c.release(req, req.params.id),
       item = itemFor(row, req.params.aid);
     c.document(req, row.doc, item.kind === 'slice' ? 'slice' : 'source');
-    res.download(c.file(item), path.basename(item.path), { dotfiles: 'allow' });
+    const file = c.file(item);
+    let name = path.basename(item.path);
+    if (item.kind === 'source') {
+      const [ext] = storedExtensions(file);
+      if (ext) name = matchExtension(name, 'source' + ext);
+    }
+    res.download(file, name, { dotfiles: 'allow' });
   });
   app.get('/api/releases/:id/slices.zip', async (req, res) => {
     const row = c.release(req, req.params.id, 'slice');

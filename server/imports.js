@@ -1,7 +1,8 @@
 import multer from 'multer';
 import { runWorker } from './run-worker.js';
-import { sourceName, matchExtension } from './source-name.js';
+import { sourceName, matchExtension, storedExtensions } from './source-name.js';
 import fs from 'node:fs';
+import path from 'node:path';
 import sharp from 'sharp';
 import { reject, text, digest } from './storage.js';
 import { checkImportScope, outsideBoards } from './import-scope.js';
@@ -197,16 +198,7 @@ export function installImports(app, s, c, access) {
         note = text(req.body.note, '版本说明', 1000),
         updated = { ...item };
       if (req.body.name) updated.name = text(req.body.name, '素材名称');
-      if (req.body.path) updated.path = safePath(req.body.path);
-      if (
-        items.some(
-          (i) =>
-            i.id !== item.id &&
-            i.kind === item.kind &&
-            i.path.toLowerCase() === updated.path.toLowerCase()
-        )
-      )
-        reject(409, '同类素材中已存在此路径');
+      if (req.body.path !== undefined) updated.path = safePath(req.body.path);
       let sourcePreview;
       if (req.file) {
         if (item.kind === 'source') {
@@ -223,7 +215,21 @@ export function installImports(app, s, c, access) {
             reject(400, '独立替换须为相同尺寸的 PNG；尺寸调整请重新导入交付包');
           await image.stats();
         }
+      } else if (item.kind === 'source') {
+        const valid = storedExtensions(c.file(item));
+        if (!valid.length) reject(400, '当前源稿格式无法识别，请选择可读取的替换文件');
+        if (!valid.includes(path.posix.extname(updated.path).toLowerCase()))
+          reject(400, `交付路径的扩展名须与当前源稿一致，请使用 ${valid.join(' 或 ')}`);
       }
+      if (
+        items.some(
+          (i) =>
+            i.id !== item.id &&
+            i.kind === item.kind &&
+            i.path.toLowerCase() === updated.path.toLowerCase()
+        )
+      )
+        reject(409, '同类素材中已存在此路径');
       const result = s.transaction(() => {
         c.document(req, doc, 'upload');
         c.checkBase(doc, req.body.base);

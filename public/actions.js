@@ -145,6 +145,14 @@ export function updateAsset(doc, row, item, onDone) {
     el('strong', `${doc.name} / 交付 V${row.number} / ${item.name} · 素材 V${item.number}`),
     el('p', item.path, 'mono')
   );
+  if (item.kind === 'source')
+    body.append(
+      el(
+        'p',
+        '仅改名或移目录时，请保留与源稿格式一致的后缀。选择替换文件后会同步更新后缀。',
+        'muted'
+      )
+    );
   file.accept = item.kind === 'source' ? '.psd,.psb,.png,.jpg,.jpeg,.webp' : '.png';
   note.required = true;
   name.required = true;
