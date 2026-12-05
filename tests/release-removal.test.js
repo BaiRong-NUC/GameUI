@@ -5,6 +5,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import sharp from 'sharp';
+import { writePsdBuffer } from 'ag-psd';
 import { zipSync } from 'fflate';
 import { digest } from '../server/infra/storage.js';
 import { service } from './service.js';
@@ -53,10 +54,10 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
   );
   const blob = (hash) => path.join(data, 'blobs', hash);
   const exists = (bytes) => fs.existsSync(blob(digest(bytes)));
-  async function upload(project, bytes, doc, base = 0) {
+  async function upload(project, bytes, doc, base = 0, filename = '图鉴.png') {
     const form = new FormData();
     form.set('format', 'image');
-    form.set('source', new Blob([bytes]), '图鉴.png');
+    form.set('source', new Blob([bytes]), filename);
     form.set('note', '更新图鉴');
     if (doc) {
       form.set('doc', doc);
@@ -351,5 +352,80 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
     assert.equal((await send(`/releases/${first.id}`)).status, 404);
     assert.ok(exists(red));
     assert.ok((await upload(p, red)).doc > first.doc);
+  });
+  await t.test('大 PSD 局部修改复用旧源稿分块，删除底本后仍可取回完整字节', async () => {
+    const width = 1024,
+      height = 768;
+    const pixels = new Uint8ClampedArray(width * height * 4);
+    let seed = 12345;
+    for (let i = 0; i < pixels.length; i += 4) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      pixels.set([seed >>> 24, (seed >>> 16) & 255, (seed >>> 8) & 255, 255], i);
+    }
+    function layered(name, red) {
+      const image = pixels.slice(),
+        badge = new Uint8ClampedArray([red, 50, 73, 255]);
+      image.set(badge, 0);
+      return writePsdBuffer({
+        width,
+        height,
+        imageData: { width, height, data: image },
+        children: [
+          { name: '底图', imageData: { width, height, data: pixels } },
+          { name, imageData: { width: 1, height: 1, data: badge } }
+        ]
+      });
+    }
+    const before = layered('按钮', 80),
+      after = layered('更新后的按钮图层', 155);
+    const p = await project('源稿去重'),
+      name = '任务.psd';
+    const first = await upload(p, before, undefined, 0, name);
+    const source = (await release(first.id)).items.find((i) => i.kind === 'source');
+    const route = (id) => `/releases/${id}/assets/${source.id}/file`;
+    const stored = () =>
+      db.prepare('SELECT coalesce(sum(length(bytes)),0) AS size FROM source_chunks').get().size;
+    const firstSize = stored();
+    // Model a pre-upgrade source that exists only as a full blob.
+    fs.writeFileSync(blob(digest(before)), before);
+    db.prepare('DELETE FROM source_manifests WHERE hash=?').run(digest(before));
+    assert.equal(
+      digest(Buffer.from(await (await send(route(first.id))).arrayBuffer())),
+      digest(before)
+    );
+    const second = await upload(p, after, first.doc, first.id, name);
+    const added = stored() - firstSize;
+    assert.ok(added > 0 && added < after.length / 4, `新增分块字节 ${added} / ${after.length}`);
+    t.diagnostic(
+      `单层修改：V2 源稿 ${after.length} 字节，新增唯一分块 ${added} 字节（不含索引和预览）`
+    );
+    assert.equal(exists(before), false);
+    for (const [version, bytes] of [
+      [first, before],
+      [second, after]
+    ]) {
+      const response = await send(route(version.id));
+      assert.equal(response.status, 200);
+      assert.equal(digest(Buffer.from(await response.arrayBuffer())), digest(bytes));
+    }
+    const part = await fetch(server.url + '/api' + route(second.id), {
+      headers: { Cookie: cookies.admin, Range: 'bytes=31000-164000' }
+    });
+    assert.equal(part.status, 206);
+    assert.deepEqual(Buffer.from(await part.arrayBuffer()), after.subarray(31000, 164001));
+    const sizeBeforeFork = stored();
+    const fork = await ok(`/releases/${first.id}/fork`, 'POST', {
+      head: second.id,
+      note: '复用历史源稿'
+    });
+    assert.equal(stored(), sizeBeforeFork);
+    assert.equal((await remove(fork.id, (await review(fork.id)).token)).status, 200);
+    assert.equal((await remove(first.id, (await review(first.id)).token)).status, 200);
+    assert.equal(
+      digest(Buffer.from(await (await send(route(second.id))).arrayBuffer())),
+      digest(after)
+    );
+    assert.equal((await remove(second.id, (await review(second.id)).token)).status, 200);
+    assert.equal(stored(), 0);
   });
 });
