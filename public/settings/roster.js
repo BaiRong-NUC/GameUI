@@ -1,6 +1,6 @@
 import { api, button, el, handle, notice, select, time } from '../shared/ui.js';
 import { roleName } from '../identity/roles.js';
-import { roleBadges } from '../identity/avatars.js';
+import { avatar, roleBadges } from '../identity/avatars.js';
 import { existingAccountPicker } from './existing-account-picker.js';
 
 export function projectRolePicker(pid, uid, currentRole, label, reload) {
@@ -30,15 +30,19 @@ export function projectRolePicker(pid, uid, currentRole, label, reload) {
 export function memberList(pid, data, reload) {
   const base = `/projects/${pid}`;
   const body = el('div', null, 'project-roster');
-  body.append(existingAccountPicker(base, data.members, reload));
+  const title = el('h3', '项目成员');
+  title.append(el('span', data.members.length, 'settings-count'));
+  const headings = el('div', null, 'member-table-head');
+  for (const label of ['成员', '项目分工', '管理身份', '操作']) headings.append(el('span', label));
+  body.append(title, headings);
   for (const member of data.members) {
     const line = el('section', null, 'history-line member-row');
     const identity = el('div', null, 'member-identity');
-    identity.append(el('strong', member.name));
-    if (!member.admin && member.role !== 'owner')
-      identity.append(el('small', roleName[member.role]));
     identity.append(...roleBadges(member.admin, member.role === 'owner' || member.isLead));
-    line.append(identity);
+    if (!identity.childElementCount) identity.textContent = '—';
+    const person = el('div', null, 'roster-person');
+    person.append(avatar(member), el('strong', member.name));
+    line.append(person);
     if (!member.admin) {
       const edit = el('div', null, 'member-edit');
       edit.append(
@@ -46,6 +50,7 @@ export function memberList(pid, data, reload) {
       );
       line.append(
         edit,
+        identity,
         button(
           '移出项目',
           async () => {
@@ -57,10 +62,13 @@ export function memberList(pid, data, reload) {
           'danger-action'
         )
       );
-    }
+    } else line.append(el('span', '—', 'muted'), identity, el('span', '—', 'muted'));
     body.append(line);
   }
-  body.append(el('h3', '待用邀请', 'invites-title'));
+  body.append(existingAccountPicker(base, data.members, reload));
+  const invitesTitle = el('h3', '待用邀请', 'invites-title');
+  invitesTitle.append(el('span', data.invites.length, 'settings-count'));
+  body.append(invitesTitle);
   if (!data.invites.length) body.append(el('p', '暂无待用邀请', 'muted'));
   for (const invite of data.invites) {
     const line = el('section', null, 'history-line invite-row');

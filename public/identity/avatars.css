@@ -72,7 +72,7 @@
   text-align: center;
   color: var(--muted);
 }
-:is(.person-line, .profile-identity, .member-identity, .account-name)
+:is(.person-line, .profile-identity, .member-identity, .account-name, .account-project)
   :is(.lead-badge, .admin-badge) {
   width: fit-content;
   color: var(--forest);
@@ -82,7 +82,8 @@
   font-weight: 600;
   white-space: nowrap;
 }
-:is(.person-line, .profile-identity, .member-identity, .account-name) .admin-badge {
+:is(.person-line, .profile-identity, .member-identity, .account-name, .account-project)
+  .admin-badge {
   color: #594989;
   background: #eeeafa;
 }

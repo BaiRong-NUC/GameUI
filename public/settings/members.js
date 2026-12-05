@@ -6,15 +6,16 @@ import {
   field,
   form,
   handle,
+  input,
   modal,
   notice,
   select
 } from '../shared/ui.js';
 import { avatar, openProjectPeople, roleBadges } from '../identity/avatars.js';
-import { roleName } from '../identity/roles.js';
 import { invite } from './invite.js';
 import { inviteToWorkspace } from './workspace-invites.js';
 import { memberList, projectRolePicker } from './roster.js';
+import { resetPassword } from './reset-password.js';
 
 export function memberSettings(user, projects, initialId, projectLabel, refreshProjects) {
   const panel = el('section', null, 'member-settings');
@@ -22,10 +23,30 @@ export function memberSettings(user, projects, initialId, projectLabel, refreshP
   const title = el('div');
   title.append(el('p', '设置', 'eyebrow'), el('h1', '成员管理'));
   heading.append(title);
-  if (user.admin) heading.append(button('邀请注册工作台', inviteToWorkspace, 'primary'));
   panel.append(heading);
+  const columns = el(
+    'div',
+    null,
+    user.admin ? 'settings-columns with-directory' : 'settings-columns'
+  );
+  panel.append(columns);
   const directory = el('section', null, 'settings-section');
   const accounts = el('div', null, 'account-list');
+  const count = el('span', '', 'settings-count');
+  const search = input('accountSearch', 'search');
+  search.placeholder = '搜索账号';
+  search.setAttribute('aria-label', search.placeholder);
+  const empty = el('p', '没有匹配的账号', 'muted');
+  function filterAccounts() {
+    const query = search.value.trim().toLocaleLowerCase();
+    let visible = 0;
+    for (const card of accounts.querySelectorAll('.account-card')) {
+      card.hidden = !card.dataset.name.includes(query);
+      if (!card.hidden) visible++;
+    }
+    empty.hidden = visible > 0;
+  }
+  search.oninput = filterAccounts;
   let directoryRequest = 0;
   function removeAccount(account) {
     const body = modal('移出工作台');
@@ -60,13 +81,25 @@ export function memberSettings(user, projects, initialId, projectLabel, refreshP
         [...accounts.querySelectorAll('details[open]')].map((d) => d.dataset.uid)
       );
       accounts.replaceChildren();
+      count.textContent = users.length;
       for (const account of users) {
         const card = el('details', null, 'account-card'),
           name = el('summary', null, 'account-name');
         card.dataset.uid = account.id;
+        card.dataset.name = account.name.toLocaleLowerCase();
         card.open = opened.has(String(account.id));
         name.append(avatar(account), el('b', account.name));
         if (account.admin) name.append(...roleBadges(true, false));
+        const reset = button(
+          '重置密码',
+          (event) => {
+            event.preventDefault();
+            resetPassword(account);
+          },
+          'reset-trigger'
+        );
+        reset.setAttribute('aria-haspopup', 'dialog');
+        name.append(reset);
         name.append(
           el(
             'span',
@@ -86,17 +119,7 @@ export function memberSettings(user, projects, initialId, projectLabel, refreshP
           const isLead = catalogue
             .find((p) => p.id === m.id)
             ?.leads.some((person) => person.id === account.id);
-          row.append(
-            el('span', projectLabel(m)),
-            el(
-              'span',
-              account.admin
-                ? '管理员'
-                : m.role === 'owner'
-                  ? roleName.owner
-                  : (isLead ? '项目管理员' : '参与') + ' · ' + roleName[m.role]
-            )
-          );
+          row.append(el('span', projectLabel(m)));
           if (!account.admin) {
             row.append(
               projectRolePicker(
@@ -108,6 +131,7 @@ export function memberSettings(user, projects, initialId, projectLabel, refreshP
               )
             );
           }
+          row.append(...roleBadges(account.admin, isLead || m.role === 'owner'));
           list.append(row);
         }
         if (!account.admin) {
@@ -117,6 +141,8 @@ export function memberSettings(user, projects, initialId, projectLabel, refreshP
         }
         accounts.append(card);
       }
+      accounts.append(empty);
+      filterAccounts();
     } catch (error) {
       if (ticket !== directoryRequest) return;
       accounts.replaceChildren(
@@ -126,14 +152,20 @@ export function memberSettings(user, projects, initialId, projectLabel, refreshP
     }
   }
   if (user.admin) {
-    directory.append(el('h2', '工作台账号'), accounts);
-    panel.append(directory);
+    const head = el('header', null, 'settings-section-head');
+    const label = el('h2', '工作台账号');
+    label.append(count);
+    head.append(label, button('邀请注册工作台', inviteToWorkspace));
+    directory.append(head, search, accounts);
+    columns.append(directory);
     accounts.append(el('p', '正在加载账号…', 'muted'));
     loadAccounts();
   }
   const section = el('section', null, 'settings-section');
-  section.append(el('h2', '项目授权'));
-  panel.append(section);
+  const projectHead = el('header', null, 'settings-section-head');
+  projectHead.append(el('h2', '项目授权'));
+  section.append(projectHead);
+  columns.append(section);
   if (!projects.length) {
     section.append(el('p', '暂无可管理的项目', 'muted'));
     return panel;
@@ -145,10 +177,14 @@ export function memberSettings(user, projects, initialId, projectLabel, refreshP
   const bar = el('div', null, 'settings-tools');
   bar.append(
     field('管理项目', selector),
-    button('邀请成员', () => {
-      invite(Number(selector.value), selector.selectedOptions[0].textContent);
-      document.querySelector('#dialog').addEventListener('close', refresh, { once: true });
-    })
+    button(
+      '邀请成员',
+      () => {
+        invite(Number(selector.value), selector.selectedOptions[0].textContent);
+        document.querySelector('#dialog').addEventListener('close', refresh, { once: true });
+      },
+      'primary'
+    )
   );
   const roster = el('div');
   if (user.admin) {
@@ -192,7 +228,7 @@ export function memberSettings(user, projects, initialId, projectLabel, refreshP
   async function refresh() {
     if (panel.isConnected) await Promise.all([projects.length && loadMembers(), loadAccounts()]);
   }
-  bar.append(button('刷新成员', refresh));
+  projectHead.append(button('刷新成员', refresh));
   selector.onchange = handle(loadMembers);
   loadMembers();
   return panel;

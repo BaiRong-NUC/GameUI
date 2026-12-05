@@ -455,25 +455,28 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
     .filter({ has: rootPage.getByText('林舟', { exact: true }) });
   assert.equal(await account.locator('.account-project:visible').count(), 0);
   await account.locator('summary').click();
-  for (const item of [
-    [labels[0], '项目管理员 · 美术'],
-    [labels[1], '参与 · 访客']
-  ])
-    await account
-      .locator('.account-project')
-      .filter({ hasText: item[0] })
-      .getByText(item[1])
-      .waitFor();
+  await account
+    .locator('.account-project')
+    .filter({ hasText: labels[0] })
+    .getByText('项目管理员', { exact: true })
+    .waitFor();
+  assert.equal(await account.getByLabel(`林舟 在 ${labels[0]} 的权限`).inputValue(), 'designer');
   await rootPage.getByText('未加入项目', { exact: true }).waitFor();
   const permission = account.getByLabel(`林舟 在 ${labels[1]} 的权限`);
   const editedProject = account
     .locator('.account-project')
     .filter({ has: rootPage.getByText(labels[1], { exact: true }) });
   await permission.selectOption('developer');
-  await editedProject.getByText('参与 · 研发').waitFor();
+  await editedProject
+    .locator('option:checked')
+    .filter({ hasText: '研发' })
+    .waitFor({ state: 'attached' });
   assert.equal((await (await ctx.request.get(`/api/projects/${ids[1]}`)).json()).role, 'developer');
   await permission.selectOption('viewer');
-  await editedProject.getByText('参与 · 访客').waitFor();
+  await editedProject
+    .locator('option:checked')
+    .filter({ hasText: '访客' })
+    .waitFor({ state: 'attached' });
   for (const [size, width, height] of [
     ['desktop', 1440, 900],
     ['narrow', 360, 800]
