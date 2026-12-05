@@ -117,5 +117,43 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   await root.getByLabel('版本说明').fill('删除后继续交付');
   await click(root, '导入为草稿');
   await root.getByText('当前最新版 V4', { exact: false }).waitFor();
+  const sourceId = Number(await selected.inputValue());
+  const head = await upload('purple', { doc: first.doc, id: sourceId });
+  await root.reload();
+  await selected.selectOption(String(sourceId));
+  await click(root, '素材库');
+  await root.reload();
+  await root.getByText(/历史版本 V4/).waitFor();
+  await root.locator('.asset-card').first().waitFor();
+  await click(root, '从 V4 创建新版');
+  await root.getByLabel('版本说明').fill('从粉色稿继续');
+  await click(root, '创建草稿');
+  await root.getByText('源自 V4').waitFor();
+  const copied = await (
+    await root.request.get(`/api/releases/${await selected.inputValue()}`)
+  ).json();
+  const source = await (await root.request.get(`/api/releases/${sourceId}`)).json();
+  assert.deepEqual(copied.items, source.items);
+  assert.equal(copied.number, 6);
+  assert.equal(copied.confirmed, null);
+  assert.equal(
+    (
+      await root.request.post(`/api/releases/${sourceId}/fork`, {
+        data: { head: head.id, note: '旧请求' }
+      })
+    ).status(),
+    409
+  );
+  await click(root, '查看项目成员，共 2 人');
+  await dialog.getByText('root', { exact: true }).waitFor();
+  await click(root, '关闭');
+  assert.equal((await artist.request.delete(`/api/documents/${first.doc}`)).status(), 403);
+  await click(root, `删除文件 登录页.png #${first.doc}`);
+  await dialog.getByText(/3 个交付版本/).waitFor();
+  await click(root, '确认删除文件');
+  await root.getByRole('heading', { name: '项目还没有可查看的交付' }).waitFor();
+  assert.equal((await root.request.get(`/api/releases/${sourceId}`)).status(), 404);
+  assert.equal((await root.request.get(`/api/releases/${copied.id}`)).status(), 404);
+  assert.ok((await upload('pink')).doc > first.doc);
   assert.deepEqual(errors, []);
 });

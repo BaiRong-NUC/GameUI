@@ -312,4 +312,44 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
     await rejectBase(v6.id, {});
     await ok(`/releases/${v6.id}/confirm`, 'POST', { comparisonBase: null });
   });
+  await t.test('从旧版导入和修改素材使用选定快照，文件删除核对全部版本', async () => {
+    const p = await project('历史底本');
+    const first = await upload(p, red);
+    const second = await upload(p, blue, first.doc, first.id);
+    const original = await release(first.id);
+    const route = `/documents/${first.doc}`;
+    const removal = await ok(route + '/removal');
+    const data = new FormData();
+    data.set('doc', first.doc);
+    data.set('base', first.id);
+    data.set('head', second.id);
+    data.set('note', '从 V1 重建');
+    data.set('format', 'image');
+    data.set('source', new Blob([red]), '图鉴.png');
+    const third = await ok(`/projects/${p}/import`, 'POST', data);
+    assert.equal(third.number, 3);
+    assert.deepEqual((await release(third.id)).items, original.items);
+    assert.equal((await release(third.id)).sourceNumber, 1);
+    const edit = new FormData();
+    edit.set('base', second.id);
+    edit.set('head', third.id);
+    edit.set('name', '蓝色画板');
+    edit.set('note', '从 V2 改名');
+    const fourth = await ok(`${route}/assets/${board(original).id}`, 'POST', edit);
+    const result = await release(fourth.id),
+      prior = await release(second.id);
+    assert.equal(result.sourceNumber, 2);
+    assert.deepEqual(
+      result.items,
+      prior.items.map((i) => (i.kind === 'board' ? { ...i, name: '蓝色画板' } : i))
+    );
+    assert.equal((await send(route, 'DELETE', { token: removal.token })).status, 409);
+    assert.equal(
+      (await send(route, 'DELETE', { token: (await ok(route + '/removal')).token })).status,
+      200
+    );
+    assert.equal((await send(`/releases/${first.id}`)).status, 404);
+    assert.ok(exists(red));
+    assert.ok((await upload(p, red)).doc > first.doc);
+  });
 });
