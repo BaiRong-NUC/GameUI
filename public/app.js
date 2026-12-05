@@ -64,7 +64,7 @@ function auth(session, invitation) {
     panel = el('div', null, 'auth-panel');
   poster.append(brand(), el('h1', '设计交付\n工作台'), el('p', '画板预览 / 图层标注 / 版本交付'));
   const illustration = el('div', null, 'auth-illustration');
-  for (let i = 0; i < 3; i++) illustration.append(el('i'));
+  illustration.setAttribute('aria-hidden', 'true');
   poster.append(illustration);
   wrap.append(poster, panel);
   root.append(wrap);
