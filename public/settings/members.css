@@ -115,17 +115,34 @@
   padding: 2px 10px;
 }
 .account-project {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
   padding: 8px 0;
 }
-.account-project > span:first-child {
-  flex: 1 1 70px;
+.account-project-label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 7px;
 }
-.account-project select {
-  max-width: 8em;
+select.project-role-picker {
+  min-height: 30px;
+  max-width: 100%;
+  padding: 3px 10px;
+  border: 1px solid #d3dfd8;
+  border-radius: 999px;
+  background: #edf3ef;
+  color: #345344;
+  box-shadow: none;
+  font-size: 13px;
+  line-height: 1.45;
+  font-weight: 550;
+}
+select.project-role-picker:is(:hover, :focus-visible) {
+  background: #e1eee5;
+  border-color: #94b19f;
 }
 .account-actions {
   padding: 4px 0;
@@ -169,8 +186,12 @@
   overflow-wrap: anywhere;
   min-width: 0;
 }
-.member-edit select {
-  max-width: 100%;
+@media (min-width: 541px) {
+  .member-table-head > :is(:nth-child(2), :nth-child(3)),
+  .project-roster .member-row > :is(:nth-child(2), :nth-child(3)) {
+    justify-self: center;
+    text-align: center;
+  }
 }
 .project-roster .danger-action {
   font-size: 12px;

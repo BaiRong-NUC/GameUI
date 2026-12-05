@@ -8,6 +8,7 @@ export function projectRolePicker(pid, uid, currentRole, label, reload) {
     Object.entries(roleName).filter(([value]) => value !== 'owner' || currentRole === 'owner'),
     currentRole
   );
+  picker.className = 'project-role-picker';
   picker.querySelector('[value=owner]')?.setAttribute('disabled', '');
   picker.setAttribute('aria-label', label);
   picker.onchange = handle(async () => {

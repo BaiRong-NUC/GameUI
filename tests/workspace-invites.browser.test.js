@@ -160,6 +160,21 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
     await assignee
       .getByText('项目管理员', { exact: true })
       .waitFor({ state: checked ? 'visible' : 'hidden' });
+    if (checked) {
+      for (const [column, control] of [
+        [2, '.project-role-picker'],
+        [3, '.lead-badge']
+      ]) {
+        const title = await admin
+          .locator(`.member-table-head > :nth-child(${column})`)
+          .boundingBox();
+        const cell = await assignee.locator(control).boundingBox();
+        assert.ok(
+          Math.abs(title.x + title.width / 2 - cell.x - cell.width / 2) < 1,
+          '表头与成员控件中心对齐'
+        );
+      }
+    }
   }
   await admin.getByLabel('远山的项目角色').selectOption('developer');
   await admin.getByText('远山的项目角色已保存', { exact: true }).waitFor();

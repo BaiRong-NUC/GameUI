@@ -119,7 +119,12 @@ export function memberSettings(user, projects, initialId, projectLabel, refreshP
           const isLead = catalogue
             .find((p) => p.id === m.id)
             ?.leads.some((person) => person.id === account.id);
-          row.append(el('span', projectLabel(m)));
+          const project = el('div', null, 'account-project-label');
+          project.append(
+            el('span', projectLabel(m)),
+            ...roleBadges(account.admin, isLead || m.role === 'owner')
+          );
+          row.append(project);
           if (!account.admin) {
             row.append(
               projectRolePicker(
@@ -131,7 +136,6 @@ export function memberSettings(user, projects, initialId, projectLabel, refreshP
               )
             );
           }
-          row.append(...roleBadges(account.admin, isLead || m.role === 'owner'));
           list.append(row);
         }
         if (!account.admin) {

@@ -458,6 +458,8 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await account
     .locator('.account-project')
     .filter({ hasText: labels[0] })
+    .locator('.account-project-label')
+    .filter({ hasText: labels[0] })
     .getByText('项目管理员', { exact: true })
     .waitFor();
   assert.equal(await account.getByLabel(`林舟 在 ${labels[0]} 的权限`).inputValue(), 'designer');
