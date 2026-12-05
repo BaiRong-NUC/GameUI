@@ -83,6 +83,19 @@ test('工作台邀请注册与跨项目成员管理', async (t) => {
     assert.equal((await request(200, 'old', '/projects'))[0].role, 'developer');
   });
   const invites = '/workspace-invites';
+  await t.test('仅全局管理员可设定新密码，成功后旧密码和目标账号旧会话失效', async () => {
+    const route = `/settings/members/${owner.id}/password`;
+    const next = { password: randomUUID() };
+    await request(401, 'anon', route, next, 'PUT');
+    await request(403, 'manager', route, next, 'PUT');
+    await request(400, 'root', route, { password: '短' }, 'PUT');
+    await request(200, 'manager', '/projects');
+    await request(200, 'root', route, next, 'PUT');
+    await request(401, 'manager', '/projects');
+    await request(401, 'manager', '/login', { name: '项目管理', password });
+    await request(200, 'manager', '/login', { name: '项目管理', ...next });
+    await request(200, 'root', '/projects');
+  });
   const generate = async () => (await request(201, 'root', invites, {})).token;
   const accept = (token) => `${invites}/${token}/accept`;
   const token = await generate();

@@ -154,6 +154,17 @@ export function installAuth(app, s) {
     res.clearCookie('gameui_session', cookie);
     res.json({ ok: true });
   });
+  app.put('/api/settings/members/:uid/password', (req, res) => {
+    if (!req.user.admin) reject(403, '只有工作台管理员可以重置密码');
+    const { uid } = req.params;
+    s.transaction(() => {
+      if (!s.one('SELECT id FROM users WHERE id=? AND removed=0', uid))
+        reject(404, '账号不存在或已移除');
+      s.run('UPDATE users SET hash=? WHERE id=?', passwordHash(req.body?.password), uid);
+      s.run('DELETE FROM sessions WHERE uid=? AND token<>?', uid, req.token);
+    });
+    res.json({ ok: true });
+  });
   app.post('/api/workspace-invites', (req, res) => {
     if (!req.user.admin) reject(403, '只有工作台管理员可以邀请注册');
     const token = randomBytes(32).toString('hex');
