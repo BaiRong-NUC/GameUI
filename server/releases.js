@@ -47,17 +47,19 @@ export function installReleases(app, s, c, access) {
       const row = c.release(req, req.params.id, 'confirm');
       if (row.confirmed) return;
       if (c.latest(row.doc).id !== row.id) reject(409, '请确认最新草稿');
-      if (
-        req.body?.comparisonBase !== undefined &&
-        req.body.comparisonBase !== (previousConfirmed(row)?.id ?? null)
-      )
-        reject(409, '比较底本已变化，请重新核对后确认交付');
+      const expected =
+        req.body?.comparisonBase === undefined
+          ? s.one('SELECT base FROM draft_comparison_bases WHERE release=?', row.id)?.base
+          : req.body.comparisonBase;
+      if (expected !== (previousConfirmed(row)?.id ?? null))
+        reject(409, '比较底本已变化，请刷新页面并重新核对后确认交付');
       s.run(
         'UPDATE releases SET confirmed=?,confirmer=? WHERE id=?',
         new Date().toISOString(),
         req.user.id,
         row.id
       );
+      s.run('DELETE FROM draft_comparison_bases WHERE release=?', row.id);
     });
     res.json({ ok: true });
   });

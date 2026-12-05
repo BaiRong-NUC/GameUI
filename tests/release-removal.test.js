@@ -100,7 +100,9 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
   await addComment(third.id);
   // Simulate opening a populated pre-removal database, including its initial-import mappings.
   await server.stop();
-  db.exec('DROP TABLE retired_maxima; DROP TABLE pending_blob_removals');
+  db.exec(
+    'DROP TRIGGER remember_draft_base; DROP TABLE draft_comparison_bases; DROP TABLE retired_maxima; DROP TABLE pending_blob_removals'
+  );
   await server.start();
   await otherServer.start();
 
@@ -265,5 +267,49 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
     const attached = await attach(otherFirst, { '再次挂包.png': pink });
     assert.ok(board(await release(attached.id)).packs[0].id > pack);
     assert.equal((await send(url)).status, 404);
+  });
+  await t.test('确认草稿同时校验显式底本和旧页面省略的底本', async () => {
+    const projectId = await project('跨升级发布');
+    async function rejectBase(id, body) {
+      const response = await send(`/releases/${id}/confirm`, 'POST', body);
+      assert.equal(response.status, 409);
+      assert.match((await response.json()).error, /刷新页面并重新核对/);
+      assert.equal((await release(id)).confirmed, null);
+    }
+    const v1 = await upload(projectId, red);
+    await rejectBase(v1.id, { comparisonBase: 0 });
+    await ok(`/releases/${v1.id}/confirm`, 'POST', { comparisonBase: null });
+    const v2 = await upload(projectId, blue, v1.doc, v1.id);
+    await confirm(v2.id);
+    const v3 = await upload(projectId, green, v1.doc, v2.id);
+    assert.equal((await release(v3.id)).comparisonBase.id, v2.id);
+    const drop = async (id) =>
+      assert.equal((await remove(id, (await review(id)).token)).status, 200);
+    await drop(v2.id);
+    for (const body of [
+      undefined,
+      {},
+      { comparisonBase: null },
+      { comparisonBase: v2.id },
+      { comparisonBase: String(v1.id) }
+    ])
+      await rejectBase(v3.id, body);
+    // The first removal-capable build did not record which base a draft had seen.
+    await server.stop();
+    db.exec('DROP TRIGGER remember_draft_base; DROP TABLE draft_comparison_bases');
+    await server.start();
+    await rejectBase(v3.id, {});
+    const reviewed = (await release(v3.id)).comparisonBase.id;
+    assert.equal(reviewed, v1.id);
+    await ok(`/releases/${v3.id}/confirm`, 'POST', { comparisonBase: reviewed });
+    const v4 = await upload(projectId, red, v1.doc, v3.id);
+    const v5 = await upload(projectId, blue, v1.doc, v4.id);
+    await drop(v4.id); // Removing a draft leaves the old client's base valid.
+    await confirm(v5.id);
+    const v6 = await upload(projectId, green, v1.doc, v5.id);
+    for (const id of [v5.id, v3.id, v1.id]) await drop(id);
+    assert.equal((await release(v6.id)).comparisonBase, null);
+    await rejectBase(v6.id, {});
+    await ok(`/releases/${v6.id}/confirm`, 'POST', { comparisonBase: null });
   });
 });
