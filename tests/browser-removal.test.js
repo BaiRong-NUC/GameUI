@@ -269,6 +269,7 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   const own = await upload('olive', v6, v6, artist.request);
   const ownPath = `/api/releases/${own.id}`;
   await peer.goto(`/?project=${pid}&doc=${v1.doc}&tab=compare`);
+  await click(peer, '更多草稿操作');
   await click(peer, '删除 V7 草稿');
   await click(peer, '确认删除');
   await peer.getByText(/当前最新版 V6/).waitFor();

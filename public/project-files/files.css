@@ -12,11 +12,6 @@
 .sidebar .brand {
   padding-bottom: 10px;
 }
-.sidebar .project-rail-title {
-  font-size: 1.14rem;
-  margin: 4px 8px 16px;
-  overflow-wrap: anywhere;
-}
 .file-host,
 .file-pane,
 .file-list {
@@ -145,20 +140,33 @@
 .file-drawer {
   background: linear-gradient(166deg, #203d35, #172e28 60%, #162a25);
 }
-.sidebar > button {
-  align-self: flex-start;
-  padding: 5px 8px;
-  font-size: 12px;
+.project-rail-context {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 5px 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #ffffff21;
 }
-.sidebar > button::before {
+.sidebar .project-rail-back {
+  flex: none;
+  padding: 5px 3px;
+  font-size: 13px;
+}
+.project-rail-back::before {
   content: '‹' / '';
   font-size: 19px;
   line-height: 14px;
 }
 .sidebar .project-rail-title {
-  border-bottom: 1px solid #ffffff21;
-  padding: 2px 0 18px;
-  margin: 0 5px 10px;
+  min-width: 0;
+  margin: 0;
+  padding-left: 12px;
+  border-left: 1px solid #ffffff38;
+  font-size: 1.05rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .file-pane h2 {
   font-size: 14px;
@@ -172,6 +180,15 @@
 }
 .file-group-toggle b {
   font-size: 13px;
+}
+.file-group-toggle[data-group]:not([data-group='null']) b::before {
+  content: '';
+  display: inline-block;
+  width: 13px;
+  height: 10px;
+  margin-right: 5px;
+  background: #b6cebe;
+  clip-path: polygon(0 3%, 40% 3%, 51% 18%, 100% 18%, 100% 100%, 0 100%);
 }
 .file-group-toggle small {
   background: #ffffff12;

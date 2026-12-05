@@ -313,16 +313,15 @@ function render(compareFrom) {
   root.append(app);
   app.append(side, main);
   const projectLabel = navigation.projectLabel(project);
+  const context = el('div', null, 'project-rail-context');
+  const back = button('项目库', () => navigate(null), 'project-rail-back');
+  back.setAttribute('aria-label', '返回项目库');
+  back.title = '返回项目库';
   const name = el('h2', projectLabel, 'project-rail-title');
-  name.setAttribute('aria-label', '当前项目');
+  name.title = projectLabel;
+  context.append(back, name);
   const host = el('div', null, 'file-host');
-  side.append(
-    brand(),
-    button('返回项目库', () => navigate(null)),
-    name,
-    host,
-    profile(project)
-  );
+  side.append(brand(), context, host, profile(project));
   files.mount(host, loadingDocs ? null : docs, groups, doc);
   const header = el('header', null, 'topbar project-bar'),
     crumb = el('span', '设计工作台　 /　 ' + projectLabel, 'crumb');
@@ -430,10 +429,22 @@ function render(compareFrom) {
     actions.append(
       button(`返回最新版 V${latest.number}`, () => loadDocs({ doc: doc.id, id: latest.id }))
     );
-  if (doc.canEdit && !row.confirmed && canRemoveRelease(user, row))
-    actions.append(removeReleaseButton(row, loadDocs, `删除 V${row.number} 草稿`));
   if (doc.canEdit && perms.includes('confirm') && row.id === pending?.id)
     actions.append(button('确认交付', () => confirmDelivery(row, loadDocs), 'primary'));
+  if (doc.canEdit && !row.confirmed && canRemoveRelease(user, row)) {
+    const more = el('button', '···', 'release-more');
+    more.type = 'button';
+    more.title = '更多草稿操作';
+    more.setAttribute('aria-label', more.title);
+    const menu = el('div', null, 'release-actions-popover');
+    menu.id = 'draft-actions';
+    menu.popover = 'auto';
+    more.setAttribute('popovertarget', menu.id);
+    const remove = removeReleaseButton(row, loadDocs, `删除 V${row.number} 草稿`);
+    remove.addEventListener('click', () => menu.hidePopover(), { capture: true });
+    menu.append(remove);
+    actions.append(more, menu);
+  }
   if (
     state.tab !== 'assets' &&
     row.confirmed &&
