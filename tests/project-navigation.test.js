@@ -187,6 +187,21 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await click(page, '收藏 ' + labels[1]);
   await click(page, '项目操作 ' + labels[1]);
   await click(page, '置顶 ' + labels[1]);
+  await click(page, '项目操作 ' + labels[2]);
+  await click(page, '置顶 ' + labels[2]);
+  const latestPin = page
+    .locator('.library-card')
+    .filter({ has: page.getByRole('button', { name: labels[2], exact: true }) })
+    .locator('.project-pin-tab');
+  await latestPin.waitFor();
+  for (const width of [360, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const pin = await latestPin.boundingBox();
+    const more = await page.getByRole('button', { name: '项目操作 ' + labels[2] }).boundingBox();
+    assert.ok(pin.x + pin.width <= more.x);
+    assert.ok(Math.abs(pin.y + pin.height / 2 - (more.y + more.height / 2)) <= 1);
+  }
+  assert.deepEqual(await choices.allTextContents(), [labels[2], labels[1], labels[0]]);
   await sort.selectOption('recent');
   await page.reload();
   await heading(page, '项目库');
@@ -215,6 +230,15 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   );
   await rootPage.keyboard.press('Escape');
   assert.equal(await sort.inputValue(), 'recent');
+  assert.deepEqual(await choices.allTextContents(), [labels[2], labels[1], labels[0]]);
+  assert.equal(await page.locator('.project-pin-tab').count(), 2);
+  assert.equal(
+    await page.locator('.library-card.is-favorite .project-choice').textContent(),
+    labels[1]
+  );
+  await click(page, '项目操作 ' + labels[2]);
+  await click(page, '取消置顶 ' + labels[2]);
+  await latestPin.waitFor({ state: 'detached' });
   assert.deepEqual(await choices.allTextContents(), [labels[1], labels[2], labels[0]]);
   await click(page, '项目操作 ' + labels[1]);
   assert.deepEqual(await page.locator('.project-actions:popover-open button').allTextContents(), [
@@ -239,6 +263,23 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
       '负责人 · 沈青'
     ]);
     await shot(page, size + '-library');
+    const card = page.locator('.library-card').first();
+    const trigger = card.locator('.project-more');
+    await trigger.click();
+    const menu = card.locator('.project-actions:popover-open');
+    await page.waitForFunction(
+      () => document.querySelector('.project-actions:popover-open')?.style.left
+    );
+    const box = await menu.boundingBox();
+    const anchor = await (size === 'desktop' ? card : trigger).boundingBox();
+    if (size === 'desktop') {
+      assert.ok(Math.abs(box.x - anchor.x - anchor.width - 6) <= 1);
+      assert.ok(Math.abs(box.y - anchor.y) <= 1);
+    } else {
+      assert.ok(Math.abs(box.x + box.width - anchor.x - anchor.width) <= 1);
+      assert.ok(Math.abs(box.y - anchor.y - anchor.height - 6) <= 1);
+    }
+    await page.keyboard.press('Escape');
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await click(page, '项目操作 ' + labels[0]);

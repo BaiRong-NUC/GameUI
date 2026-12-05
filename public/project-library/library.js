@@ -4,6 +4,24 @@ import { reviewProjectRemoval } from './project-removal.js';
 
 const byName = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
 
+function positionOpenMenu() {
+  const menu = document.querySelector('.project-actions:popover-open');
+  if (!menu) return;
+  const card = menu.closest('.library-card');
+  const bounds = card.getBoundingClientRect();
+  const trigger = card.querySelector('.project-more').getBoundingClientRect();
+  const gap = 6;
+  const maxLeft = document.documentElement.clientWidth - menu.offsetWidth - gap;
+  const fitsRight = bounds.right + gap <= maxLeft;
+  const left = fitsRight ? bounds.right + gap : trigger.right - menu.offsetWidth;
+  const top = fitsRight ? bounds.top : trigger.bottom + gap;
+  menu.style.left = `${Math.max(gap, Math.min(left, maxLeft))}px`;
+  menu.style.top = `${Math.max(gap, Math.min(top, window.innerHeight - menu.offsetHeight - gap))}px`;
+}
+
+window.addEventListener('resize', positionOpenMenu);
+window.addEventListener('scroll', positionOpenMenu, { passive: true });
+
 function preferences(userId) {
   const key = `gameui.projects.${userId}`;
   let saved;
@@ -77,13 +95,13 @@ export function projectLibrary(user, refresh, choose, create) {
   function draw() {
     const query = search.value.trim().toLocaleLowerCase();
     clear.hidden = !search.value;
-    const pinned = new Set(data.pinned),
+    const pinned = new Map(data.pinned.map((id, index) => [id, index + 1])),
       recent = new Map(data.recent.map((id, i) => [id, i]));
     const matches = projects
       .filter((p) => p.name.toLocaleLowerCase().includes(query))
       .sort(
         (a, b) =>
-          Number(pinned.has(b.id)) - Number(pinned.has(a.id)) ||
+          (pinned.get(b.id) ?? 0) - (pinned.get(a.id) ?? 0) ||
           (data.sort === 'recent'
             ? (recent.get(a.id) ?? recent.size) - (recent.get(b.id) ?? recent.size)
             : 0) ||
@@ -134,6 +152,7 @@ export function projectLibrary(user, refresh, choose, create) {
       more.setAttribute('popovertarget', menu.id);
       more.title = `项目操作 ${name}`;
       more.setAttribute('aria-label', more.title);
+      menu.addEventListener('toggle', positionOpenMenu);
       function preferenceAction(key, label, active) {
         const action = active ? `取消${label}` : label;
         const toggle = button(action, async () => {
@@ -154,13 +173,19 @@ export function projectLibrary(user, refresh, choose, create) {
       );
       const team = el('div', null, 'library-team');
       team.append(owner, projectPeople(p, user.admin ? refresh : undefined));
-      card.append(choice, team, more, menu);
-      if (favorite) {
-        const mark = el('span', '★', 'project-favorite');
-        mark.title = '已收藏';
+      const actionsRow = el('div', null, 'project-card-tools');
+      if (favorite) card.classList.add('is-favorite');
+      if (pinned.has(p.id)) {
+        const mark = el('span', null, 'project-pin-tab');
+        mark.title = '已置顶';
+        mark.setAttribute('role', 'img');
         mark.setAttribute('aria-label', mark.title);
-        card.append(mark);
+        actionsRow.append(mark);
       }
+      actionsRow.append(more);
+      card.append(choice, team, actionsRow, menu);
+      const status = [favorite && '已收藏', pinned.has(p.id) && '已置顶'].filter(Boolean);
+      if (status.length) card.setAttribute('aria-label', [name, ...status].join('，'));
       if (user.admin) {
         const remove = button(
           '删除',
