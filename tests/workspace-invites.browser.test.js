@@ -1,0 +1,156 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { chromium } from 'playwright-core';
+import { service } from './service.js';
+import { boardMoveFixture } from './scope-fixture.js';
+
+test('浏览器 · 工作台注册、分配已有账号与旧邀请', async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gameui-invite-ui-'));
+  const server = service(dir);
+  t.after(async () => {
+    await server.stop();
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  await server.start();
+  const browser = await chromium.launch(
+    process.env.GAMEUI_BROWSER
+      ? { executablePath: process.env.GAMEUI_BROWSER }
+      : { channel: 'msedge' }
+  );
+  t.after(() => browser.close());
+  const errors = [];
+  async function page() {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, locale: 'zh-CN' });
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.setDefaultTimeout(10000);
+    return page;
+  }
+  const evidence = process.env.GAMEUI_INVITE_EVIDENCE;
+  if (evidence) await fs.mkdir(evidence, { recursive: true });
+  const shot = async (page, name, mask = []) => {
+    if (evidence)
+      await page.screenshot({
+        path: path.join(evidence, name + '.png'),
+        mask,
+        maskColor: '#59695f'
+      });
+  };
+  const password = randomUUID();
+  const click = (page, name) => page.getByRole('button', { name, exact: true }).click();
+  const heading = (page, name) => page.getByRole('heading', { name, exact: true }).waitFor();
+  async function credentials(page, name, submit) {
+    await page.getByLabel('账号', { exact: true }).fill(name);
+    await page.getByLabel('密码', { exact: true }).fill(password);
+    await click(page, submit);
+  }
+  const admin = await page(),
+    member = await page();
+  await admin.goto(server.url);
+  await credentials(admin, '工作台管理员', '建立工作台');
+  await click(admin, '邀请注册工作台');
+  await click(admin, '生成注册链接');
+  const link = admin.getByLabel('邀请链接');
+  const registration = await link.inputValue();
+  await shot(admin, '01-root-invite', [link]);
+  await click(admin, '关闭');
+  for (const name of ['项目 A', '项目 B']) {
+    await click(admin, '＋ 新建项目');
+    await admin.getByLabel('项目名称').fill(name);
+    await click(admin, '创建项目');
+    await admin.getByText('设计工作台　 /　 ' + name, { exact: true }).waitFor();
+  }
+  const projectB = new URL(admin.url()).searchParams.get('project');
+  const { pack, original } = await boardMoveFixture();
+  const upload = await admin.request.post(`${server.url}/api/projects/${projectB}/import`, {
+    multipart: {
+      archive: {
+        name: '交付.zip',
+        mimeType: 'application/zip',
+        buffer: Buffer.from(pack(['A'], 'A', original))
+      },
+      note: '项目 B 已发布资料'
+    }
+  });
+  assert.equal(upload.status(), 200);
+  const releaseUrl = `${server.url}/api/releases/${(await upload.json()).id}`;
+  assert.equal((await admin.request.post(releaseUrl + '/confirm')).status(), 200);
+  await member.goto(registration);
+  await member.getByLabel('账号', { exact: true }).waitFor();
+  await shot(member, '02-registration');
+  await credentials(member, '远山', '注册并进入工作台');
+  await heading(member, '暂无可访问的项目');
+  assert.deepEqual(await (await member.request.get(server.url + '/api/projects')).json(), []);
+  assert.equal((await member.request.get(releaseUrl)).status(), 403);
+  assert.equal(new URL(member.url()).hash, '');
+  await click(member, '退出');
+  await credentials(member, '远山', '登录');
+  await heading(member, '暂无可访问的项目');
+  await shot(member, '03-empty-workspace');
+  const retry = await page();
+  await retry.goto(registration);
+  await retry.getByText('工作台邀请已使用或过期', { exact: true }).waitFor();
+  await shot(retry, '04-invite-used');
+  await retry.close();
+  async function chooseProject(page, name) {
+    await page.getByLabel('当前项目').selectOption({ label: name });
+    await page.getByText('设计工作台　 /　 ' + name, { exact: true }).waitFor();
+  }
+  async function findAccount() {
+    await admin.getByText('添加已有账号', { exact: true }).click();
+    await admin.getByLabel('账号名称或前缀').fill('远山');
+    await click(admin, '查找账号');
+  }
+  for (const [project, role] of [
+    ['项目 A', 'designer'],
+    ['项目 B', 'viewer']
+  ]) {
+    await chooseProject(admin, project);
+    await click(admin, '成员管理');
+    await findAccount();
+    await admin.getByLabel('选择账号').selectOption({ label: '远山' });
+    await admin.getByLabel('分配角色').selectOption(role);
+    if (role === 'designer') await shot(admin, '05-existing-account-picker');
+    await click(admin, '添加到项目');
+    const saved = admin.getByLabel('远山的项目角色');
+    assert.equal(await saved.inputValue(), role);
+    await shot(admin, role === 'designer' ? '06-project-a' : '07-project-b');
+    await findAccount();
+    await admin.getByText(/“远山”已在本项目/).waitFor();
+    assert.equal(await admin.getByRole('button', { name: '添加到项目' }).count(), 0);
+    if (role === 'designer') await shot(admin, '08-duplicate');
+    await click(admin, '关闭');
+  }
+  await chooseProject(admin, '项目 A');
+  await click(admin, '成员管理');
+  await admin.getByLabel('远山的项目角色').selectOption('developer');
+  await click(admin, '保存角色');
+  await admin.getByRole('dialog').getByLabel('远山的项目角色').waitFor();
+  await click(admin, '关闭');
+  await member.reload();
+  await member.getByText('远山 · 研发', { exact: true }).waitFor();
+  assert.equal(await member.getByRole('button', { name: '成员管理' }).count(), 0);
+  const projectA = new URL(member.url()).searchParams.get('project');
+  assert.equal(
+    (
+      await member.request.get(server.url + `/api/projects/${projectA}/member-candidates?name=a`)
+    ).status(),
+    403
+  );
+  await chooseProject(member, '项目 B');
+  await member.getByText('远山 · 访客', { exact: true }).waitFor();
+  await member.getByText('项目 B 已发布资料', { exact: true }).waitFor();
+  await shot(member, '09-member-project-b');
+  await click(admin, '邀请成员');
+  await admin.getByLabel('项目角色').selectOption('developer');
+  await click(admin, '生成邀请链接');
+  const legacy = await page();
+  await legacy.goto(await link.inputValue());
+  await credentials(legacy, '项目邀请用户', '设置密码并加入');
+  await legacy.getByText('项目邀请用户 · 研发', { exact: true }).waitFor();
+  await shot(legacy, '10-project-invite');
+  assert.deepEqual(errors, []);
+});

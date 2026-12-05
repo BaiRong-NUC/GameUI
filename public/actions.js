@@ -34,23 +34,26 @@ export function invite(pid) {
     const result = await api(`/projects/${pid}/invites`, Object.fromEntries(data));
     const url = new URL(location.pathname, location.origin);
     url.hash = 'invite=' + result.token;
-    const box = input('url', 'text', url.href);
-    box.readOnly = true;
-    body.replaceChildren(
-      el('p', '将链接发给成员，由本人设置密码。链接可使用一次，七天内有效。'),
-      field('邀请链接', box),
-      button(
-        '复制链接',
-        async () => {
-          box.select();
-          if (navigator.clipboard) await navigator.clipboard.writeText(box.value);
-          else document.execCommand('copy');
-          notice('已复制邀请链接');
-        },
-        'primary'
-      )
-    );
+    showInviteLink(body, url, '将链接发给成员，由本人设置密码。链接可使用一次，七天内有效。');
   })(field('项目角色', role));
+}
+export function showInviteLink(body, url, message) {
+  const box = input('url', 'text', url.href);
+  box.readOnly = true;
+  body.replaceChildren(
+    el('p', message),
+    field('邀请链接', box),
+    button(
+      '复制链接',
+      async () => {
+        box.select();
+        if (navigator.clipboard) await navigator.clipboard.writeText(box.value);
+        else document.execCommand('copy');
+        notice('已复制邀请链接');
+      },
+      'primary'
+    )
+  );
 }
 export function importDelivery(project, doc, onDone) {
   const body = modal(doc ? '为此文件导入新版' : '新增设计文件');

@@ -82,6 +82,11 @@ export function installAuth(app, s) {
     session(res, user.id);
     res.json({ ok: true });
   });
+  function registerAccount(data, existingMessage) {
+    const name = text(data?.name, '账号');
+    if (s.one('SELECT id FROM users WHERE name=?', name)) reject(409, existingMessage);
+    return s.insert('INSERT INTO users(name,hash) VALUES(?,?)', name, passwordHash(data.password));
+  }
   const invite = (token) => {
     const row = s.one(
       'SELECT i.*,p.name FROM invites i JOIN projects p ON p.id=i.pid WHERE token=? AND used=0 AND expires>?',
@@ -99,16 +104,7 @@ export function installAuth(app, s) {
     const joined = s.transaction(() => {
       const i = invite(req.params.token);
       let uid = req.user?.id;
-      if (!uid) {
-        const name = text(req.body.name, '账号');
-        if (s.one('SELECT id FROM users WHERE name=?', name))
-          reject(409, '该账号已存在，请先登录再接受邀请');
-        uid = s.insert(
-          'INSERT INTO users(name,hash) VALUES(?,?)',
-          name,
-          passwordHash(req.body.password)
-        );
-      }
+      if (!uid) uid = registerAccount(req.body, '该账号已存在，请先登录再接受邀请');
       if (s.one('SELECT role FROM members WHERE pid=? AND uid=?', i.pid, uid))
         reject(409, '账号已在本项目，请由管理员在成员管理中修改角色');
       s.run('INSERT INTO members VALUES(?,?,?)', i.pid, uid, i.role);
@@ -118,6 +114,29 @@ export function installAuth(app, s) {
     session(res, joined.uid);
     res.json({ project: joined.project });
   });
+  const workspaceInvite = (token) => {
+    const row = s.one(
+      'SELECT token,expires FROM workspace_invites WHERE token=? AND expires>?',
+      digest(token),
+      Date.now()
+    );
+    if (!row) reject(404, '工作台邀请已使用或过期');
+    return row;
+  };
+  app.get('/api/workspace-invites/:token', (req, res) => {
+    res.json({ expires: workspaceInvite(req.params.token).expires });
+  });
+  app.post('/api/workspace-invites/:token/accept', (req, res) => {
+    const id = s.transaction(() => {
+      const invitation = workspaceInvite(req.params.token);
+      if (req.user) reject(409, '请先退出当前账号，再注册新账号');
+      const id = registerAccount(req.body, '该账号已存在');
+      s.run('DELETE FROM workspace_invites WHERE token=?', invitation.token);
+      return id;
+    });
+    session(res, id);
+    res.status(201).json({ id });
+  });
   app.use('/api', (req, res, next) => {
     if (!req.user) reject(401, '请先登录');
     next();
@@ -126,6 +145,16 @@ export function installAuth(app, s) {
     s.run('DELETE FROM sessions WHERE token=?', req.token);
     res.clearCookie('gameui_session', cookie);
     res.json({ ok: true });
+  });
+  app.post('/api/workspace-invites', (req, res) => {
+    if (!req.user.admin) reject(403, '只有工作台管理员可以邀请注册');
+    const token = randomBytes(32).toString('hex');
+    s.run(
+      'INSERT INTO workspace_invites(token,expires) VALUES(?,?)',
+      digest(token),
+      Date.now() + week
+    );
+    res.status(201).json({ token });
   });
   function access(req, pid, action = 'preview') {
     if (!s.one('SELECT id FROM projects WHERE id=?', pid)) reject(404, '项目不存在');

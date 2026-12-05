@@ -1,9 +1,11 @@
 ﻿import { api, button, el, modal, roleName, select, time } from './ui.js';
+import { existingAccountPicker } from './existing-account-picker.js';
 
 export async function members(pid) {
   const base = `/projects/${pid}`;
   const data = await api(base + '/members');
   const body = modal('项目成员管理');
+  body.append(existingAccountPicker(base, data.members, () => members(pid)));
   for (const member of data.members) {
     const line = el('section', null, 'history-line member-row');
     const identity = el('div', null, 'member-identity');

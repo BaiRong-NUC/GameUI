@@ -19,6 +19,7 @@ import {
 import { confirmDelivery } from './confirm.js';
 import { newProject, invite, importDelivery, updateAsset } from './actions.js';
 import { members } from './members.js';
+import { inviteToWorkspace, registerWorkspaceAccount } from './workspace-invites.js';
 import { boardPacks } from './packs.js';
 import { boardView } from './board.js';
 import { assetView, compare, summary, history } from './assets.js';
@@ -42,6 +43,8 @@ async function boot() {
   cleanup();
   const session = await api('/session');
   user = session.user;
+  const registrationToken = new URLSearchParams(location.hash.slice(1)).get('workspace-invite');
+  if (registrationToken) return auth(session, null, registrationToken);
   const t = token();
   if (t) {
     let invitation;
@@ -57,7 +60,7 @@ async function boot() {
   if (!user) return auth(session);
   await loadProjects();
 }
-function auth(session, invitation) {
+function auth(session, invitation, registrationToken) {
   root.replaceChildren();
   const wrap = el('div', null, 'auth-wrap'),
     poster = el('section', null, 'auth-poster'),
@@ -68,6 +71,7 @@ function auth(session, invitation) {
   poster.append(illustration);
   wrap.append(poster, panel);
   root.append(wrap);
+  if (registrationToken) return registerWorkspaceAccount(panel, registrationToken, user, boot);
   const title = invitation
     ? '加入 ' + invitation.name
     : session.setup
@@ -190,6 +194,7 @@ function render() {
     side.append(picker);
   }
   if (user.admin) side.append(button('＋ 新建项目', () => newProject(loadProjects), 'rail-action'));
+  if (user.admin) side.append(button('邀请注册工作台', inviteToWorkspace, 'rail-action'));
   side.append(el('p', '设计文件', 'rail-label'));
   const nav = el('nav');
   side.append(nav);
@@ -248,7 +253,7 @@ function render() {
             : '确认后的设计交付会显示在这里。'
           : user.admin
             ? '项目用于管理设计文件、版本和成员权限。'
-            : '请使用项目管理员发给你的邀请链接加入项目。',
+            : '请联系项目管理员添加你的账号，也可以通过项目邀请链接加入。',
         'muted'
       )
     );
