@@ -49,8 +49,9 @@ export function installUnity(app, s, c) {
     const image = await sharp(reference).metadata();
     const slices = row.items.filter((i) => i.kind === 'slice' && i.board === board.key);
     const elements = slices.map((i) => element(i, i.id, 'independent'));
+    const lastSliceId = slices.reduce((last, slice) => Math.max(last, slice.id), 0);
     const crops = board.layers.map((l, index) =>
-      element(l, index + 1, original ? 'composite-crop' : 'preview-crop')
+      element(l, lastSliceId + index + 1, original ? 'composite-crop' : 'preview-crop')
     );
     const assets = [];
     for (const pack of board.packs ?? []) {
