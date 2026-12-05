@@ -1,11 +1,12 @@
-import { layersFromSource, layerMetadata } from './layers.js';
+import { layerMetadata } from './layers.js';
+import { readSource } from './source.js';
 import { textMetadata } from './text-metadata.js';
 import { parentPort, workerData } from 'node:worker_threads';
 import { unzipSync, strFromU8 } from 'fflate';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 try {
-  const sourceLayers = workerData.source ? layersFromSource(workerData.source) : new Map();
+  const { layers: sourceLayers, preview: sourcePreview } = await readSource(workerData.source);
   let total = 0,
     count = 0;
   const seen = new Set();
@@ -258,6 +259,7 @@ try {
     );
   parentPort.postMessage({
     document: m.document,
+    sourcePreview,
     scope: m.scope === 'selected' ? 'selected' : 'full',
     artboards,
     warnings

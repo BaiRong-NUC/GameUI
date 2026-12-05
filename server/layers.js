@@ -1,5 +1,3 @@
-import { readPsd } from 'ag-psd';
-
 export function layerMetadata(layers, width, height) {
   if (!Array.isArray(layers) || layers.length > 3000) throw Error('普通图层清单过大或无效');
   const seen = new Set();
@@ -31,13 +29,7 @@ export function layerMetadata(layers, width, height) {
 }
 
 // ag-psd returns document coordinates. The inspector shows artboard-local pixels.
-export function layersFromSource(bytes) {
-  const psd = readPsd(bytes, {
-    skipCompositeImageData: true,
-    skipLayerImageData: true,
-    skipThumbnail: true,
-    skipLinkedFilesData: true
-  });
+export function layersFromPsd(psd) {
   const result = new Map();
   const walkBoards = (nodes) => {
     for (const board of nodes || []) {
