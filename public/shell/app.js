@@ -390,87 +390,129 @@ function render() {
       actions.append(button('为此文件导入新版', () => importDelivery(project, doc, loadDocs)));
     return;
   }
-  const version = select(
-    doc.releases.map((r) => [r.id, `交付 V${r.number} · ${r.confirmed ? '已确认' : '草稿'}`]),
-    row.id
-  );
-  version.setAttribute('aria-label', '交付版本');
-  version.onchange = handle(() => {
-    state.release = Number(version.value);
-    if (state.tab === 'assets') {
-      body.replaceChildren(el('p', '正在读取所选版本的切图…', 'slice-empty'));
+  let version,
+    prepareSelection,
+    selectionRequest = 0;
+  async function pickRelease(id) {
+    if (!prepareSelection) return loadDocs({ doc: doc.id, id });
+    const request = ++selectionRequest,
+      viewGeneration = generation;
+    const current = () =>
+      request === selectionRequest &&
+      generation === viewGeneration &&
+      body.isConnected &&
+      state.doc === doc.id;
+    version.value = row.id;
+    if (id === row.id) return;
+    try {
+      const next = await api('/releases/' + id);
+      if (!current()) return;
+      const summary = doc.releases.find((r) => r.id === id);
+      if (
+        !summary ||
+        ['parentNumber', 'confirmed', 'revision'].some((key) => summary[key] !== next[key])
+      )
+        return loadDocs({ doc: doc.id, id });
+      const apply = await prepareSelection(next);
+      if (!current()) return;
+      row = next;
+      state.release = next.id;
+      apply();
+      updateHeading();
+      rememberView(doc);
+    } catch (error) {
+      if (!current()) return;
+      if ([401, 403, 404].includes(error.status)) return loadDocs();
+      throw error;
     }
-    return loadDocs();
-  });
-  if (state.tab !== 'assets') actions.append(version);
-  const pending = doc.releases.find((release) => !release.confirmed);
-  const canCreate = doc.canEdit && !pending;
-  const latest = doc.releases[0];
-  if (
-    !row.confirmed &&
-    doc.canEdit &&
-    (perms.includes('invite') || row.author === user.id) &&
-    !doc.releases.some((release) => release.parentNumber === row.number)
-  )
-    actions.append(
-      button(`编辑 V${row.number} 草稿`, () =>
-        importDelivery(project, doc, loadDocs, row, { editDraft: true })
-      )
-    );
-  if (canCreate)
-    actions.append(
-      button(row.id === latest.id ? '为此文件导入新版' : `基于 V${row.number} 导入新版`, () =>
-        importDelivery(project, doc, loadDocs, row)
-      )
-    );
-  if (pending && row.id !== pending.id)
-    actions.append(
-      button(`查看 V${pending.number} 待确认草稿`, () => loadDocs({ doc: doc.id, id: pending.id }))
-    );
-  else if (row.id !== latest.id)
-    actions.append(
-      button(`返回最新版 V${latest.number}`, () => loadDocs({ doc: doc.id, id: latest.id }))
-    );
-  if (doc.canEdit && perms.includes('confirm') && row.id === pending?.id)
-    actions.append(
-      button(`确认交付 V${row.number}`, () => confirmDelivery(row, doc.name, loadDocs), 'primary')
-    );
-  if (!row.confirmed && canRemoveRelease(user, row, project)) {
-    const more = el('button', '···', 'release-more');
-    more.type = 'button';
-    more.title = '更多草稿操作';
-    more.setAttribute('aria-label', more.title);
-    const menu = actionMenu(more, 'draft-actions');
-    const remove = removeReleaseButton(row, loadDocs, `删除 V${row.number} 草稿`);
-    remove.addEventListener('click', () => menu.hidePopover(), { capture: true });
-    menu.append(remove);
-    actions.append(more, menu);
   }
-  if (
-    state.tab !== 'assets' &&
-    row.confirmed &&
-    perms.includes('slice') &&
-    row.items.some((item) => item.kind === 'slice')
-  )
-    actions.append(
-      link(`下载交付 V${row.number} 切图包`, `/api/releases/${row.id}/slices.zip`, 'button primary')
+  function updateHeading() {
+    actions.replaceChildren();
+    title.querySelector('.release-meta')?.remove();
+    version = select(
+      doc.releases.map((r) => [r.id, `交付 V${r.number} · ${r.confirmed ? '已确认' : '草稿'}`]),
+      row.id
     );
-  const meta = el('div', null, 'release-meta');
-  meta.append(
-    el(
-      'span',
-      row.confirmed ? '● 已确认交付' : '● 草稿待确认',
-      row.confirmed ? 'status released' : 'status draft'
-    ),
-    el(
-      'span',
-      `${row.id === doc.releases[0].id ? '当前最新版' : '历史版本'} V${row.number}　${signature(row.authorName, row.authorRemoved)}　${time(row.created)}`
-    ),
-    el('strong', row.note)
-  );
-  if (row.sourceNumber && row.parentNumber !== 0)
-    meta.append(el('span', `源自 V${row.sourceNumber}`, 'lineage'));
-  title.insertBefore(meta, title.children[1] ?? null);
+    version.setAttribute('aria-label', '交付版本');
+    version.onchange = handle(() => {
+      if (state.tab === 'release') return pickRelease(Number(version.value));
+      state.release = Number(version.value);
+      if (state.tab === 'assets') {
+        body.replaceChildren(el('p', '正在读取所选版本的切图…', 'slice-empty'));
+      }
+      return loadDocs();
+    });
+    if (state.tab !== 'assets') actions.append(version);
+    const pending = doc.releases.find((release) => !release.confirmed);
+    const canCreate = doc.canEdit && !pending;
+    const latest = doc.releases[0];
+    if (
+      !row.confirmed &&
+      doc.canEdit &&
+      (perms.includes('invite') || row.author === user.id) &&
+      !doc.releases.some((release) => release.parentNumber === row.number)
+    )
+      actions.append(
+        button(`编辑 V${row.number} 草稿`, () =>
+          importDelivery(project, doc, loadDocs, row, { editDraft: true })
+        )
+      );
+    if (canCreate)
+      actions.append(
+        button(row.id === latest.id ? '为此文件导入新版' : `基于 V${row.number} 导入新版`, () =>
+          importDelivery(project, doc, loadDocs, row)
+        )
+      );
+    if (pending && row.id !== pending.id)
+      actions.append(button(`查看 V${pending.number} 待确认草稿`, () => pickRelease(pending.id)));
+    else if (row.id !== latest.id)
+      actions.append(button(`返回最新版 V${latest.number}`, () => pickRelease(latest.id)));
+    if (doc.canEdit && perms.includes('confirm') && row.id === pending?.id)
+      actions.append(
+        button(`确认交付 V${row.number}`, () => confirmDelivery(row, doc.name, loadDocs), 'primary')
+      );
+    if (!row.confirmed && canRemoveRelease(user, row, project)) {
+      const more = el('button', '···', 'release-more');
+      more.type = 'button';
+      more.title = '更多草稿操作';
+      more.setAttribute('aria-label', more.title);
+      const menu = actionMenu(more, 'draft-actions');
+      const remove = removeReleaseButton(row, loadDocs, `删除 V${row.number} 草稿`);
+      remove.addEventListener('click', () => menu.hidePopover(), { capture: true });
+      menu.append(remove);
+      actions.append(more, menu);
+    }
+    if (
+      state.tab !== 'assets' &&
+      row.confirmed &&
+      perms.includes('slice') &&
+      row.items.some((item) => item.kind === 'slice')
+    )
+      actions.append(
+        link(
+          `下载交付 V${row.number} 切图包`,
+          `/api/releases/${row.id}/slices.zip`,
+          'button primary'
+        )
+      );
+    const meta = el('div', null, 'release-meta');
+    meta.append(
+      el(
+        'span',
+        row.confirmed ? '● 已确认交付' : '● 草稿待确认',
+        row.confirmed ? 'status released' : 'status draft'
+      ),
+      el(
+        'span',
+        `${row.id === doc.releases[0].id ? '当前最新版' : '历史版本'} V${row.number}　${signature(row.authorName, row.authorRemoved)}　${time(row.created)}`
+      ),
+      el('strong', row.note)
+    );
+    if (row.sourceNumber && row.parentNumber !== 0)
+      meta.append(el('span', `源自 V${row.sourceNumber}`, 'lineage'));
+    title.insertBefore(meta, title.children[1] ?? null);
+  }
+  updateHeading();
   const tabs = el('div', null, 'tabs');
   content.append(tabs);
   for (const [key, label] of [
@@ -502,7 +544,7 @@ function render() {
   }
   if (state.tab === 'assets') assetView(body, row, perms, version);
   if (state.tab === 'release') {
-    timeline(body, doc, row, user, project, (id) => loadDocs({ doc: doc.id, id }), loadDocs);
+    prepareSelection = timeline(body, doc, row, user, project, pickRelease, loadDocs);
     loadStorage(body, doc.id);
   }
 }

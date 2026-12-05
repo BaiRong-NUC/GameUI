@@ -280,5 +280,5 @@ export function compare(parent, doc, row) {
     }
   }
   picker.onchange = load;
-  load();
+  return load();
 }

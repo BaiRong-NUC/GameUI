@@ -122,13 +122,39 @@ export function timeline(body, doc, row, user, project, selectRelease, loadDocs)
   const footer = el('footer');
   footer.append(storageLabel(null, 'graph-storage-total'));
   const open = el('a', `查看 V${row.number} 画板`);
-  const url = new URL(location.href);
-  url.searchParams.set('tab', 'board');
-  url.searchParams.set('version', row.id);
-  open.href = url.href;
+  function updateBoardLink() {
+    const url = new URL(location.href);
+    url.searchParams.set('tab', 'board');
+    url.searchParams.set('version', row.id);
+    open.href = url.href;
+    open.textContent = `查看 V${row.number} 画板`;
+  }
+  updateBoardLink();
   footer.append(open);
   rail.append(head, tree, footer);
   workspace.append(rail, detail);
   body.append(workspace);
   compare(detail, doc, row);
+  return async function prepareSelection(next) {
+    const content = document.createDocumentFragment();
+    await compare(content, doc, next);
+    await Promise.allSettled(
+      [...content.querySelectorAll('img')].map((img) => {
+        img.loading = 'eager';
+        return img.decode();
+      })
+    );
+    return () => {
+      const oldCard = cards.get(row.id),
+        newCard = cards.get(next.id);
+      oldCard.classList.remove('selected');
+      oldCard.querySelector('.branch-select').removeAttribute('aria-current');
+      newCard.classList.add('selected');
+      newCard.querySelector('.branch-select').setAttribute('aria-current', 'true');
+      row = next;
+      list.querySelector('svg').replaceWith(railLines(layout.lanes, layout.nodes.get(row.number)));
+      updateBoardLink();
+      detail.replaceChildren(content);
+    };
+  };
 }

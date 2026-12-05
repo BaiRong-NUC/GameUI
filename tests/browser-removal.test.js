@@ -308,8 +308,32 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   assert.equal(await root.getByLabel('交付版本').inputValue(), String(v6.id));
   assert.equal(await root.getByLabel('对照版本').inputValue(), String(v3.id));
   assert.equal(await root.getByRole('button', { name: /导入新版/ }).count(), 0);
-  await node('V4，源自 V2').click();
-  await root.getByRole('button', { name: '查看 V6 待确认草稿' }).waitFor();
+  const originalTree = await rail.locator('.branch-tree').elementHandle();
+  const originalDetail = await root.locator('.diff-groups').elementHandle();
+  const basePath = `**/api/releases/${v2.id}`;
+  const resumeBase = Promise.withResolvers();
+  await root.route(
+    basePath,
+    async (route) => {
+      await resumeBase.promise;
+      await route.continue();
+    },
+    { times: 1 }
+  );
+  try {
+    await Promise.all([root.waitForRequest(basePath), node('V3，源自 V2').click()]);
+    assert.ok(await originalDetail.evaluate((el) => el.isConnected && !!el.querySelector('img')));
+    await node('V4，源自 V2').click();
+    await root.getByRole('heading', { name: 'V4 交付变更' }).waitFor();
+  } finally {
+    resumeBase.resolve();
+  }
+  assert.ok(await originalTree.evaluate((el) => el.isConnected));
+  assert.ok(await node('V4，源自 V2').evaluate((el) => el === document.activeElement));
+  const pictures = await root
+    .locator('.diff-picture img')
+    .evaluateAll((imgs) => imgs.map((img) => img.complete && img.naturalWidth > 0));
+  assert.ok(pictures.length && pictures.every(Boolean));
   assert.equal(await root.getByRole('button', { name: /导入新版/ }).count(), 0);
   assert.equal(await selected.inputValue(), String(v4.id));
   assert.equal(new URL(root.url()).searchParams.get('version'), String(v4.id));
