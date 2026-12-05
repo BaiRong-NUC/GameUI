@@ -176,7 +176,14 @@ function applyLocation() {
   loadError = '';
   loadingDocs = page === 'project';
   if (page === 'settings')
-    settings = memberSettings(user, managedProjects(), pid, navigation.projectLabel, loadProjects);
+    settings = memberSettings(
+      user,
+      managedProjects(),
+      pid,
+      navigation.projectLabel,
+      loadProjects,
+      navigation.preferences
+    );
   if (page === 'project') {
     state.doc = Number(query.get('doc')) || null;
     state.release = Number(query.get('version')) || null;

@@ -35,7 +35,7 @@ function preferences(userId) {
   const ids = (value) =>
     Array.isArray(value) ? [...new Set(value.filter(Number.isSafeInteger))] : [];
   const data = {
-    sort: saved?.sort === 'recent' ? 'recent' : 'name',
+    sort: ['recent', 'favorites'].includes(saved?.sort) ? saved.sort : 'name',
     pinned: ids(saved?.pinned),
     favorites: ids(saved?.favorites),
     recent: ids(saved?.recent)
@@ -84,7 +84,8 @@ export function projectLibrary(user, refresh, choose, create) {
   const sort = select(
     [
       ['name', '按名称'],
-      ['recent', '最近访问']
+      ['recent', '最近访问'],
+      ['favorites', '我的收藏']
     ],
     data.sort
   );
@@ -124,6 +125,7 @@ export function projectLibrary(user, refresh, choose, create) {
     const pinned = new Map(data.pinned.map((id, index) => [id, index + 1])),
       recent = new Map(data.recent.map((id, i) => [id, i]));
     const matches = projects
+      .filter((p) => data.sort !== 'favorites' || data.favorites.includes(p.id))
       .filter((p) => p.name.toLocaleLowerCase().includes(query))
       .sort(
         (a, b) =>
@@ -139,14 +141,19 @@ export function projectLibrary(user, refresh, choose, create) {
     if (!matches.length) {
       const empty = el('div', null, 'library-empty');
       empty.append(
-        el('h2', query ? '没有匹配的项目' : '暂无可访问的项目'),
+        el(
+          'h2',
+          query ? '没有匹配的项目' : data.sort === 'favorites' ? '暂无收藏项目' : '暂无可访问的项目'
+        ),
         el(
           'p',
           query
             ? '试试其他项目名称。'
-            : user.admin
-              ? '创建项目后，即可开始整理设计文件。'
-              : '请联系项目管理员分配项目，或通过项目邀请链接加入。',
+            : data.sort === 'favorites'
+              ? '在项目卡片的更多菜单中选择“收藏”，即可在这里查看。'
+              : user.admin
+                ? '创建项目后，即可开始整理设计文件。'
+                : '请联系项目管理员分配项目，或通过项目邀请链接加入。',
           'muted'
         )
       );
@@ -277,6 +284,7 @@ export function projectLibrary(user, refresh, choose, create) {
   return {
     panel,
     projectLabel,
+    preferences: data,
     snapshot,
     restore(snapshot) {
       details.invalidate();

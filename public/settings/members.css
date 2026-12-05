@@ -159,6 +159,66 @@ select.project-role-picker:is(:hover, :focus-visible) {
 .settings-tools .field {
   min-width: min(172px, 100%);
 }
+.managed-picker {
+  max-width: 100%;
+}
+.managed-picker > button {
+  anchor-name: --managed-project;
+  justify-content: space-between;
+  max-width: min(320px, 100%);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.managed-picker > button::after {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.managed-project-menu {
+  position-anchor: --managed-project;
+  inset: auto;
+  top: anchor(bottom);
+  left: clamp(8px, anchor(left), calc(100vw - min(300px, 96vw) - 8px));
+  margin: 5px 0;
+  width: min(300px, 96vw);
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px #17272024;
+  position-try-fallbacks: flip-block;
+}
+.managed-project-options {
+  margin-top: 5px;
+  max-height: min(36vh, 300px);
+  overflow: auto;
+}
+.managed-project-options button {
+  width: 100%;
+  border: 0;
+  justify-content: flex-start;
+  text-align: left;
+}
+.managed-project-options button span {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.managed-project-options small {
+  color: var(--forest);
+  font-weight: 500;
+}
+.managed-project-options button[aria-pressed='true'] {
+  background: #e8f2eb;
+  color: var(--forest);
+}
+.managed-project-options p {
+  padding: 8px;
+}
 .member-table-head,
 .project-roster .member-row {
   display: grid;

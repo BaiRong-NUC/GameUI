@@ -202,6 +202,11 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
     assert.ok(Math.abs(pin.y + pin.height / 2 - (more.y + more.height / 2)) <= 1);
   }
   assert.deepEqual(await choices.allTextContents(), [labels[2], labels[1], labels[0]]);
+  await sort.selectOption('favorites');
+  assert.deepEqual(await choices.allTextContents(), [labels[1]]);
+  await search.fill('外传');
+  await heading(page, '没有匹配的项目');
+  await click(page, '清空搜索');
   await sort.selectOption('recent');
   await page.reload();
   await heading(page, '项目库');
@@ -228,7 +233,20 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
     await rootPage.locator('.project-actions:popover-open button').allTextContents(),
     ['收藏', '置顶', '删除']
   );
+  await click(rootPage, '收藏 ' + labels[1]);
+  await click(rootPage, '项目操作 ' + labels[2]);
+  await click(rootPage, '置顶 ' + labels[2]);
+  await click(rootPage, '设置');
+  await rootPage.getByLabel('管理项目').click();
+  const picker = rootPage.locator('.managed-project-options');
+  assert.deepEqual((await picker.locator('button span').allTextContents()).slice(0, 2), [
+    labels[2],
+    labels[1]
+  ]);
+  await rootPage.getByRole('searchbox', { name: '搜索项目名称' }).fill(`#${ids[1]}`);
+  assert.deepEqual(await picker.locator('button span').allTextContents(), [labels[1]]);
   await rootPage.keyboard.press('Escape');
+  await click(rootPage, '项目库');
   assert.equal(await sort.inputValue(), 'recent');
   assert.deepEqual(await choices.allTextContents(), [labels[2], labels[1], labels[0]]);
   assert.equal(await page.locator('.project-pin-tab').count(), 2);
@@ -581,9 +599,11 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await page.reload();
   await click(page, '设置');
   await heading(page, '成员管理');
-  assert.deepEqual(await page.getByLabel('管理项目').locator('option').allTextContents(), [
+  await page.getByLabel('管理项目').click();
+  assert.deepEqual(await page.locator('.managed-project-options button').allTextContents(), [
     labels[0]
   ]);
+  await page.keyboard.press('Escape');
   assert.equal(await page.locator('.account-card').count(), 0);
   assert.equal(await page.getByRole('button', { name: '邀请注册工作台' }).count(), 0);
   assert.equal(await page.getByRole('button', { name: '任命项目管理员' }).count(), 0);

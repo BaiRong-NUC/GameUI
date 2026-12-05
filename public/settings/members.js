@@ -1,23 +1,19 @@
-import {
-  api,
-  button,
-  close,
-  el,
-  field,
-  form,
-  handle,
-  input,
-  modal,
-  notice,
-  select
-} from '../shared/ui.js';
+import { api, button, close, el, form, input, modal, notice } from '../shared/ui.js';
 import { avatar, openProjectPeople, roleBadges } from '../identity/avatars.js';
 import { invite } from './invite.js';
 import { inviteToWorkspace } from './workspace-invites.js';
 import { memberList, projectRolePicker } from './roster.js';
 import { resetPassword } from './reset-password.js';
+import { managedProjectPicker } from './project-picker.js';
 
-export function memberSettings(user, projects, initialId, projectLabel, refreshProjects) {
+export function memberSettings(
+  user,
+  projects,
+  initialId,
+  projectLabel,
+  refreshProjects,
+  preferences
+) {
   const panel = el('section', null, 'member-settings');
   const heading = el('header', null, 'settings-heading');
   const title = el('div');
@@ -174,17 +170,18 @@ export function memberSettings(user, projects, initialId, projectLabel, refreshP
     section.append(el('p', '暂无可管理的项目', 'muted'));
     return panel;
   }
-  const selector = select(
-    projects.map((p) => [p.id, projectLabel(p)]),
-    projects.some((p) => p.id === initialId) ? initialId : projects[0].id
-  );
+  let current = projects.find((p) => p.id === initialId) ?? projects[0];
+  const selector = managedProjectPicker(projects, current, projectLabel, preferences, (project) => {
+    current = project;
+    return loadMembers();
+  });
   const bar = el('div', null, 'settings-tools');
   bar.append(
-    field('管理项目', selector),
+    selector,
     button(
       '邀请成员',
       () => {
-        invite(Number(selector.value), selector.selectedOptions[0].textContent);
+        invite(current.id, projectLabel(current));
         document.querySelector('#dialog').addEventListener('close', refresh, { once: true });
       },
       'primary'
@@ -193,9 +190,9 @@ export function memberSettings(user, projects, initialId, projectLabel, refreshP
   const roster = el('div');
   if (user.admin) {
     const assign = button('任命项目管理员', async () => {
-      const pid = Number(selector.value);
+      const pid = current.id;
       const project = await api(`/projects/${pid}`);
-      if (!panel.isConnected || Number(selector.value) !== pid) return;
+      if (!panel.isConnected || current.id !== pid) return;
       openProjectPeople(
         project,
         async () => {
@@ -210,7 +207,7 @@ export function memberSettings(user, projects, initialId, projectLabel, refreshP
   section.append(bar, roster);
   let request = 0;
   async function loadMembers() {
-    const pid = Number(selector.value),
+    const pid = current.id,
       ticket = ++request;
     roster.replaceChildren(el('p', '正在加载项目成员…', 'muted'));
     try {
@@ -233,7 +230,6 @@ export function memberSettings(user, projects, initialId, projectLabel, refreshP
     if (panel.isConnected) await Promise.all([projects.length && loadMembers(), loadAccounts()]);
   }
   projectHead.append(button('刷新成员', refresh));
-  selector.onchange = handle(loadMembers);
   loadMembers();
   return panel;
 }

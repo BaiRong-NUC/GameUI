@@ -114,7 +114,12 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
   await admin.getByRole('button', { name: '移出项目' }).waitFor({ state: 'detached' });
   await dev.reload();
   await dev.getByRole('heading', { name: '项目库' }).waitFor();
-  await admin.getByLabel('管理项目').selectOption({ label: '雾岭勘探 · 设计组' });
+  await admin.getByLabel('管理项目').click();
+  await admin.getByRole('searchbox', { name: '搜索项目名称' }).fill('雾岭');
+  await admin
+    .locator('.managed-project-options')
+    .getByRole('button', { name: '雾岭勘探 · 设计组' })
+    .click();
 
   admin.once('dialog', (d) => d.accept());
   await admin
