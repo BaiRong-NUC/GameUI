@@ -1,5 +1,6 @@
 import express from 'express';
 import path from 'node:path';
+import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { openStore } from './storage.js';
 import { installAuth } from './auth.js';
@@ -40,9 +41,14 @@ app.use((error, req, res, next) => {
   if (status >= 500) console.error(error);
   res.status(status).json({ error: status < 500 ? error.message : '服务端处理失败' });
 });
-const server = app.listen(port, host, () =>
-  console.log(`GameUI Studio http://${host}:${server.address().port}/\n数据目录 ${directory}`)
-);
+const server = app.listen(port, host, () => {
+  const boundPort = server.address().port;
+  console.log(`GameUI Studio http://${host}:${boundPort}/\n数据目录 ${directory}`);
+  if (process.env.GAMEUI_READY_FILE)
+    fs.writeFileSync(process.env.GAMEUI_READY_FILE, `${boundPort}\n`);
+});
+process.once('SIGTERM', () => server.close());
+process.once('SIGINT', () => server.close());
 server.on('error', (error) => {
   console.error(
     error.code === 'EADDRINUSE'

@@ -2,5 +2,6 @@ Example/
 arts/
 node_modules/
 data/
+.gameui-run/
 .test-runs/
 *.log

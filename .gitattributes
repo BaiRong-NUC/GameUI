@@ -5,4 +5,4 @@
 *.html text eol=lf
 *.json text eol=lf
 *.md text eol=lf
-*.cmd text eol=crlf
+*.sh text eol=lf
