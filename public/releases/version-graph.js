@@ -1,3 +1,4 @@
+import { signature } from '../identity/signature.js';
 import { button, el, time } from '../shared/ui.js';
 
 export function versionGraph(releases, choose) {
@@ -58,7 +59,7 @@ export function versionGraph(releases, choose) {
       'aria-label',
       `V${release.number}，${origin}，${release.note || '未填写版本说明'}`
     );
-    nodeButton.title = `${release.confirmed ? '已确认' : '草稿'} · ${release.authorName} · ${time(release.created)}\n${release.note}`;
+    nodeButton.title = `${release.confirmed ? '已确认' : '草稿'} · ${signature(release.authorName, release.authorRemoved)} · ${time(release.created)}\n${release.note}`;
     Object.assign(nodeButton.style, { left: `${x}rem`, top: `${y}rem` });
     node.button = nodeButton;
     canvas.append(nodeButton);

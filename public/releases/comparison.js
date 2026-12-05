@@ -1,3 +1,4 @@
+import { signature } from '../identity/signature.js';
 import { api, el, select, time, image } from '../shared/ui.js';
 import { kindName, assetUrl } from '../assets/asset-info.js';
 import { versionGraph } from './version-graph.js';
@@ -117,7 +118,11 @@ export async function compare(parent, doc, row, selectRelease, compareFrom) {
         frame,
         el('h3', `交付 V${r.number} · ` + (i ? i.name : '缺失')),
         el('p', i ? `素材 V${i.number} · ${i.path}` : '—', 'mono'),
-        el('p', `${r.authorName} · ${time(r.created)} · ${r.note}`, 'muted')
+        el(
+          'p',
+          `${signature(r.authorName, r.authorRemoved)} · ${time(r.created)} · ${r.note}`,
+          'muted'
+        )
       );
       preview.append(p);
     }

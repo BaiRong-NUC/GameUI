@@ -443,7 +443,14 @@ test('项目库、设置与旧库迁移', async (t) => {
     assert.deepEqual(await get('designer', resource + '/file'), before);
     assert.deepEqual(await get('designer', `/releases/${z2.id}/assets/${source.id}/file`), moved);
     assert.deepEqual(await get('root', foreignGroups), [
-      { ...foreign, path: foreign.name, creatorName: 'root', canCreateChild: true, canDelete: true }
+      {
+        ...foreign,
+        path: foreign.name,
+        creatorName: 'root',
+        creatorRemoved: 0,
+        canCreateChild: true,
+        canDelete: true
+      }
     ]);
     await get('viewer', resource + '/file', 403);
     await del('designer', `${groups}/${g.id}`, 404);

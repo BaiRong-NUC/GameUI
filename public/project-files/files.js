@@ -1,3 +1,4 @@
+import { signature } from '../identity/signature.js';
 import { api, button, close, el, field, form, input, modal, select } from '../shared/ui.js';
 
 export function projectFiles(project, openFile, addFile, reload) {
@@ -121,7 +122,9 @@ export function projectFiles(project, openFile, addFile, reload) {
       ],
       sortBy
     );
-    const creators = new Map(groups.map((g) => [creatorKey(g), g.creatorName ?? '创建人未知']));
+    const creators = new Map(
+      groups.map((g) => [creatorKey(g), signature(g.creatorName, g.creatorRemoved) ?? '创建人未知'])
+    );
     const person = select(
       [['', '全部创建人'], ...[...creators].sort((a, b) => a[1].localeCompare(b[1], 'zh-CN'))],
       creator
@@ -219,7 +222,11 @@ export function projectFiles(project, openFile, addFile, reload) {
     document.querySelector('#dialog button[type=submit]').className = 'danger-confirm';
   }
   function documentLabel(doc) {
-    return [doc.name, doc.creatorNumber && `#${doc.creatorNumber}`, doc.creatorName]
+    return [
+      doc.name,
+      doc.creatorNumber && `#${doc.creatorNumber}`,
+      signature(doc.creatorName, doc.creatorRemoved)
+    ]
       .filter(Boolean)
       .join(' · ');
   }
@@ -246,7 +253,7 @@ export function projectFiles(project, openFile, addFile, reload) {
     if (creator)
       active.append(
         button(
-          `创建人 · ${sections[0]?.creatorName ?? '未知'} ×`,
+          `创建人 · ${signature(sections[0]?.creatorName, sections[0]?.creatorRemoved) ?? '未知'} ×`,
           () => {
             creator = '';
             draw();
@@ -297,8 +304,12 @@ export function projectFiles(project, openFile, addFile, reload) {
       toggle.setAttribute('aria-label', group.name + '，' + items.length + ' 个文件');
       toggle.append(el('span', expanded ? '▾' : '▸'), el('b', group.name));
       if (group.id !== null) {
-        const author = el('span', group.creatorName ?? '创建人未知', 'group-creator');
-        author.title = `创建人 · ${group.creatorName ?? '未知'}`;
+        const author = el(
+          'span',
+          signature(group.creatorName, group.creatorRemoved) ?? '创建人未知',
+          'group-creator'
+        );
+        author.title = `创建人 · ${signature(group.creatorName, group.creatorRemoved) ?? '未知'}`;
         toggle.setAttribute('aria-description', author.title);
         toggle.append(author);
       }
@@ -327,7 +338,13 @@ export function projectFiles(project, openFile, addFile, reload) {
           choice.append(el('span', d.name, 'file-name'));
           if (d.creatorNumber) choice.append(el('small', ` #${d.creatorNumber}`, 'file-id'));
           if (showFileCreator)
-            choice.append(el('small', `创建人 · ${d.creatorName ?? '未知'}`, 'file-creator'));
+            choice.append(
+              el(
+                'small',
+                `创建人 · ${signature(d.creatorName, d.creatorRemoved) ?? '未知'}`,
+                'file-creator'
+              )
+            );
           if (d.id === current) choice.setAttribute('aria-current', 'page');
           row.append(choice);
           if (d.canEdit) {

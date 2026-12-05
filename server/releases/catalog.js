@@ -34,7 +34,7 @@ export function differences(before, after) {
   return { added: added.map(label), changed: changed.map(label), removed: removed.map(label) };
 }
 export function catalog(s, access) {
-  const select = `SELECT r.*,u.name AS authorName,c.name AS confirmerName FROM releases r JOIN users u ON u.id=r.author LEFT JOIN users c ON c.id=r.confirmer `;
+  const select = `SELECT r.*,u.name AS authorName,c.name AS confirmerName,u.removed AS authorRemoved,c.removed AS confirmerRemoved FROM releases r JOIN users u ON u.id=r.author LEFT JOIN users c ON c.id=r.confirmer `;
   const latest = (doc) => s.one(select + 'WHERE r.doc=? ORDER BY r.number DESC LIMIT 1', doc);
   const document = documentAccess(s, access);
   const { version, hash, file } = assetVersions(s);

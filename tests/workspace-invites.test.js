@@ -210,9 +210,11 @@ test('工作台邀请注册与跨项目成员管理', async (t) => {
     await request(200, 'new', `/releases/${own.id}/confirm`, {});
     const docPath = `/documents/${own.doc}`;
     await request(200, 'manager', projectA + docPath + '/group', { groupId: group.id }, 'PATCH');
-    async function checkAttribution() {
+    async function checkAttribution(removed) {
       const documents = await request(200, 'old', projectA + '/documents');
       const doc = documents.find((d) => d.id === own.doc);
+      assert.equal(doc.creatorRemoved, removed);
+      assert.equal(doc.releases[0].authorRemoved, removed);
       assert.equal(doc.creatorId, uid);
       assert.equal(doc.creatorName, account.name);
       assert.equal(doc.releases[0].authorName, account.name);
@@ -226,7 +228,7 @@ test('工作台邀请注册与跨项目成员管理', async (t) => {
       (await request(200, 'root', projectA)).leads.map((p) => p.id),
       [owner.id]
     );
-    await checkAttribution();
+    await checkAttribution(0);
     await request(201, 'manager', projectA + '/members', { uid, role: 'designer' });
     await request(200, 'root', projectA + '/lead', { uid }, 'PATCH');
     await request(200, 'root', projectB + '/lead', { uids: [uid, root] }, 'PATCH');
@@ -269,7 +271,7 @@ test('工作台邀请注册与跨项目成员管理', async (t) => {
       assert.deepEqual(await request(200, 'root', project + search), []);
       await request(404, 'root', project + '/members', { uid, role: 'viewer' });
     }
-    await checkAttribution();
+    await checkAttribution(1);
     for (const project of [projectA, projectB])
       assert.deepEqual(
         (await request(200, 'root', project)).leads.map((p) => p.id),
@@ -282,6 +284,7 @@ test('工作台邀请注册与跨项目成员管理', async (t) => {
     const { members } = await request(200, 'root', '/settings/members');
     assert.ok(!members.some((m) => m.id === uid));
     const comments = await request(200, 'root', releasePath + '/comments');
+    assert.equal(comments.find((c) => c.id === id).authorRemoved, 1);
     assert.equal(comments.find((c) => c.id === id).author, account.name);
   });
 });

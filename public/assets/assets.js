@@ -1,3 +1,4 @@
+import { signature } from '../identity/signature.js';
 import { api, el, button, link, modal, time, image } from '../shared/ui.js';
 import { kindName, assetUrl } from './asset-info.js';
 import { updateAsset } from './update-asset.js';
@@ -74,7 +75,7 @@ export async function history(row, i, permissions) {
   for (const v of rows) {
     const line = el('section', null, 'history-line');
     line.append(
-      el('strong', 'V' + v.number + ' · ' + v.author),
+      el('strong', 'V' + v.number + ' · ' + signature(v.author, v.authorRemoved)),
       el('small', time(v.created)),
       el('p', v.note),
       el('p', v.path, 'mono')

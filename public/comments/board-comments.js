@@ -1,3 +1,4 @@
+import { signature } from '../identity/signature.js';
 import { api, el, button, field, select } from '../shared/ui.js';
 
 export function boardComments({ release, board, canComment, list, pins, selectComment }) {
@@ -37,7 +38,9 @@ export function boardComments({ release, board, canComment, list, pins, selectCo
   async function remove(c, number, trigger) {
     if (
       pending.has(c.id) ||
-      !window.confirm(`删除第 ${number} 条标注评论？\n${c.author} · ${c.body}`)
+      !window.confirm(
+        `删除第 ${number} 条标注评论？\n${signature(c.author, c.authorRemoved)} · ${c.body}`
+      )
     )
       return;
     pending.add(c.id);
@@ -73,7 +76,9 @@ export function boardComments({ release, board, canComment, list, pins, selectCo
 
   function render() {
     const uid = author.value;
-    const authors = new Map(comments.map((c) => [String(c.uid), c.author]));
+    const authors = new Map(
+      comments.map((c) => [String(c.uid), signature(c.author, c.authorRemoved)])
+    );
     author.replaceChildren(new Option('全部用户', ''));
     for (const [id, name] of authors) author.add(new Option(name, id));
     author.value = authors.has(uid) ? uid : '';
@@ -89,7 +94,7 @@ export function boardComments({ release, board, canComment, list, pins, selectCo
       if (!visible(c)) return;
       const number = index + 1;
       const preview = button(
-        `${number}  ${c.author} · ${c.body}`,
+        `${number}  ${signature(c.author, c.authorRemoved)} · ${c.body}`,
         () => activate(c, preview, false),
         'comment-preview'
       );
@@ -102,7 +107,10 @@ export function boardComments({ release, board, canComment, list, pins, selectCo
         'pin'
       );
       pin.dataset.commentId = c.id;
-      pin.setAttribute('aria-label', `定位第 ${number} 条评论，${c.author}`);
+      pin.setAttribute(
+        'aria-label',
+        `定位第 ${number} 条评论，${signature(c.author, c.authorRemoved)}`
+      );
       pin.onpointerdown = (e) => e.stopPropagation();
       pin.style.left = (c.x / board.width) * 100 + '%';
       pin.style.top = (c.y / board.height) * 100 + '%';

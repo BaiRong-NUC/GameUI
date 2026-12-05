@@ -101,7 +101,7 @@ export function installAssetDownloads(app, s, c) {
       if (!i || seen.has(i.version)) continue;
       seen.add(i.version);
       const v = s.one(
-        'SELECT v.number,v.created,v.note,u.name author FROM versions v JOIN users u ON u.id=v.author WHERE v.id=?',
+        'SELECT v.number,v.created,v.note,u.name author,u.removed AS authorRemoved FROM versions v JOIN users u ON u.id=v.author WHERE v.id=?',
         i.version
       );
       history.push({ ...v, release: r.id, releaseNumber: r.number, path: i.path });

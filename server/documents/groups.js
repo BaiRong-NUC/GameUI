@@ -62,7 +62,7 @@ export function installDocumentGroups(app, s, access) {
       s
         .all(
           groupTree +
-            ' SELECT g.*,t.path,t.rootCreator,u.name AS creatorName FROM tree t JOIN document_groups g ON g.id=t.id LEFT JOIN users u ON u.id=g.creatorId ORDER BY g.name,g.id',
+            ' SELECT g.*,t.path,t.rootCreator,u.name AS creatorName,u.removed AS creatorRemoved FROM tree t JOIN document_groups g ON g.id=t.id LEFT JOIN users u ON u.id=g.creatorId ORDER BY g.name,g.id',
           pid
         )
         .map(({ rootCreator, ...g }) => ({

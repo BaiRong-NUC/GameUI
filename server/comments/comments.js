@@ -6,7 +6,7 @@ export function installComments(app, s, c) {
   app.get('/api/releases/:id/comments', (req, res) => {
     const row = c.release(req, req.params.id);
     const comments = s.all(
-      'SELECT c.*,u.name author FROM comments c JOIN users u ON u.id=c.uid WHERE release=? ORDER BY c.id',
+      'SELECT c.*,u.name author,u.removed AS authorRemoved FROM comments c JOIN users u ON u.id=c.uid WHERE release=? ORDER BY c.id',
       row.id
     );
     res.json(
