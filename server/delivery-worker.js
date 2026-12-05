@@ -256,7 +256,12 @@ try {
     warnings.unshift(
       '此包由旧版脚本导出，可能存在画板内容偏移。请使用坐标修正版重新导出并追加版本。'
     );
-  parentPort.postMessage({ document: m.document, artboards, warnings });
+  parentPort.postMessage({
+    document: m.document,
+    scope: m.scope === 'selected' ? 'selected' : 'full',
+    artboards,
+    warnings
+  });
 } catch (e) {
   parentPort.postMessage({ error: e.message });
 }

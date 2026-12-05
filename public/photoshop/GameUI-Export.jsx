@@ -95,7 +95,8 @@
   var manifest = {
     kind: 'gameui-photoshop-delivery',
     schemaVersion: 1,
-    exporterVersion: '0.3.8-transparent-padding',
+    exporterVersion: '1.0.0',
+    scope: selectedOnly ? 'selected' : 'full',
     coordinateSpace: 'document-pixels-to-artboard',
     document: source.name,
     artboards: [],

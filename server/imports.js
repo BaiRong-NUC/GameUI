@@ -45,6 +45,16 @@ function safePath(input) {
     reject(400, '切图路径无效');
   return name;
 }
+function deliveryDigest(parsed, source) {
+  const boards = parsed.artboards.map(({ preview, slices, ...fields }) => ({
+    ...fields,
+    preview: digest(preview),
+    slices: slices.map(({ bytes, ...slice }) => slice)
+  }));
+  return digest(
+    JSON.stringify([parsed.document, parsed.scope, boards, source ? digest(source.buffer) : null])
+  );
+}
 function importedItems(s, c, doc, parsed, source, prior, user, note) {
   const items = [],
     ids = new Set(),
@@ -87,6 +97,17 @@ function importedItems(s, c, doc, parsed, source, prior, user, note) {
     const old = JSON.parse(prior.items).find((i) => i.kind === 'source');
     if (old) items.push(old);
   }
+  if (prior && parsed.scope === 'selected') {
+    const selectedBoards = new Set(parsed.artboards.map((board) => board.id));
+    for (const old of JSON.parse(prior.items)) {
+      if (old.kind === 'source' || ids.has(old.kind + ':' + old.key)) continue;
+      if (!selectedBoards.has(old.kind === 'board' ? old.key : old.board)) {
+        if (old.kind === 'slice' && paths.has(old.path.toLowerCase()))
+          reject(409, '新切图路径与保留画板的切图重名');
+        items.push(old);
+      }
+    }
+  }
   return items;
 }
 export function installImports(app, s, c, access) {
@@ -111,7 +132,6 @@ export function installImports(app, s, c, access) {
         note = text(req.body.note, '版本说明', 1000);
       if (!archive) reject(400, '请选择 PS 导出 ZIP 或文件夹');
       if (source) sourceName(source);
-      const fingerprint = digest(digest(archive.buffer) + (source ? digest(source.buffer) : ''));
       const existing = req.body.doc ? c.document(req, req.body.doc, 'upload').doc : null;
       if (existing && existing.pid !== Number(pid)) reject(404, '目标文件不在当前项目');
       const base = existing ? c.checkBase(existing.id, req.body.base) : null;
@@ -120,6 +140,7 @@ export function installImports(app, s, c, access) {
       const metadataSource =
         source?.buffer ?? (previousSource ? fs.readFileSync(c.file(previousSource)) : undefined);
       const parsed = await parse(archive.buffer, metadataSource);
+      const fingerprint = existing ? null : deliveryDigest(parsed, source);
       const result = s.transaction(() => {
         access(req, pid, 'upload');
         if (!existing) {
