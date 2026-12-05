@@ -1,5 +1,6 @@
 import { api, el, notice, link, input, field, select, modal, close, form } from '../shared/ui.js';
 import { reviewImportScope } from './import-scope.js';
+import { filePicker } from './file-picker.js';
 import { zipSync } from '../vendor/fflate.js';
 
 export function importDelivery(project, doc, onDone, base = doc?.releases[0]) {
@@ -16,8 +17,8 @@ export function importDelivery(project, doc, onDone, base = doc?.releases[0]) {
   archive.accept = '.zip';
   archive.required = true;
   source.accept = '.psd,.psb,.png,.jpg,.jpeg,.webp';
-  const archiveField = field('PS 交付包', archive),
-    sourceField = field('关联源稿（可选）', source);
+  const archiveField = filePicker(archive, 'zip'),
+    sourceField = filePicker(source, 'source');
   note.required = true;
   note.maxLength = 1000;
   mode.onchange = () => {
@@ -25,19 +26,23 @@ export function importDelivery(project, doc, onDone, base = doc?.releases[0]) {
     archive.toggleAttribute('webkitdirectory', mode.value === 'folder');
     archive.multiple = mode.value === 'folder';
     archive.accept = mode.value === 'zip' ? '.zip' : mode.value === 'image' ? source.accept : '';
-    sourceField.hidden = mode.value === 'image';
-    archiveField.firstChild.textContent = mode.value === 'image' ? '独立设计文件' : 'PS 交付包';
+    sourceField.label.hidden = mode.value === 'image';
+    archiveField.setKind(mode.value);
     body.querySelector('button[type=submit]').textContent =
       latest && mode.value !== 'image' ? '检查导入范围' : '导入为草稿';
   };
-  body.append(
+  const context = el('div', null, 'import-context');
+  context.append(
     el(
       'strong',
       doc
         ? `${project.name} / ${doc.name} · ${base ? '交付 V' + base.number : '暂无交付版本'}`
         : `目标项目 · ${project.name}`
     ),
-    link('下载 Photoshop 导出脚本', '/photoshop/GameUI-Export.jsx', 'text-link'),
+    link('下载 Photoshop 导出脚本', '/photoshop/GameUI-Export.jsx', 'text-link')
+  );
+  body.append(
+    context,
     el(
       'p',
       latest
@@ -85,5 +90,5 @@ export function importDelivery(project, doc, onDone, base = doc?.releases[0]) {
         await saved(await api(url, data));
       });
     } else await saved(await api(url, data));
-  })(field('交付格式', mode), archiveField, sourceField, field('版本说明', note));
+  })(field('交付格式', mode), archiveField.label, sourceField.label, field('版本说明', note));
 }

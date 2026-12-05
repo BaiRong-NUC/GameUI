@@ -1,0 +1,80 @@
+.import-context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.import-context .text-link {
+  font-size: 12px;
+}
+.import-picker {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 17px 18px;
+  border: 1px dashed #92b4a1;
+  border-radius: 12px;
+  background: #f3f8f4;
+  color: var(--forest);
+}
+.import-picker[data-kind='source'] {
+  padding: 10px 16px;
+  border: 1px solid var(--line);
+  background: white;
+}
+.import-picker:hover,
+.import-picker:focus-within {
+  border-color: var(--forest);
+  background: #edf6ef;
+}
+.import-picker:focus-within {
+  outline: 2px solid var(--forest);
+  outline-offset: 2px;
+}
+.import-picker.has-file {
+  border-style: solid;
+}
+.import-picker input[type='file'] {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.import-picker input::file-selector-button {
+  cursor: pointer;
+}
+.import-file-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.import-file-copy small {
+  font-weight: 400;
+  color: var(--muted);
+}
+.import-file-icon {
+  display: grid;
+  place-content: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 10px;
+  background: #e0eee4;
+}
+.import-file-icon::before {
+  content: '↑';
+  font:
+    600 20px/17px system-ui,
+    sans-serif;
+  border-bottom: 2px solid currentColor;
+}
+.has-file .import-file-icon::before {
+  content: '✓';
+  border: 0;
+}

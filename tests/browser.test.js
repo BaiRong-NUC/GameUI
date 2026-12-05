@@ -77,6 +77,9 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
       await artist.getByLabel('交付格式').selectOption('folder');
     }
     await artist.getByLabel('PS 交付包', { exact: true }).setInputFiles(uploadPath);
+    const picker = artist.locator('.import-picker.has-file').first();
+    await picker.getByText(path.basename(uploadPath), { exact: true }).waitFor();
+    if (!first) await picker.getByText(/\d+ 个文件 · 点击更换/).waitFor();
     if (first && files.source)
       await artist.getByLabel('关联源稿（可选）').setInputFiles(files.source);
     await artist.getByLabel('版本说明').fill(note);
