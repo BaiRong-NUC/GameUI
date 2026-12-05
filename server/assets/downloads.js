@@ -104,7 +104,13 @@ export function installAssetDownloads(app, s, c) {
         'SELECT v.number,v.created,v.note,u.name author,u.removed AS authorRemoved FROM versions v JOIN users u ON u.id=v.author WHERE v.id=?',
         i.version
       );
-      history.push({ ...v, release: r.id, releaseNumber: r.number, path: i.path });
+      history.push({
+        ...v,
+        release: r.id,
+        releaseNumber: r.number,
+        path: i.path,
+        hasPreview: i.kind !== 'source' || !!i.hasPreview
+      });
     }
     res.json(history);
   });

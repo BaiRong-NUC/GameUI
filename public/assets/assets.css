@@ -120,3 +120,24 @@
   margin: 0;
   padding: 0;
 }
+.asset-history-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 38%);
+  gap: 6px 14px;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.asset-history-row header {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+.asset-history-row header small {
+  white-space: nowrap;
+}
+.asset-history-row .asset-preview {
+  height: 76px;
+  border-radius: 6px;
+}

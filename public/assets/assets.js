@@ -143,15 +143,24 @@ export async function history(row, i, permissions) {
   const rows = await api(`/releases/${row.id}/assets/${i.id}/history`),
     body = modal(i.name + ' · 版本记录');
   for (const v of rows) {
-    const line = el('section', null, 'history-line');
-    line.append(
+    const line = el('section', null, 'history-line asset-history-row');
+    const heading = el('header');
+    heading.append(
       el('strong', 'V' + v.number + ' · ' + signature(v.author, v.authorRemoved)),
-      el('small', time(v.created)),
-      el('p', v.note),
-      el('p', v.path, 'mono')
+      el('small', time(v.created))
     );
+    const info = el('div');
+    info.append(el('p', v.note), el('p', v.path, 'mono'));
     if (permissions.includes(i.kind === 'slice' ? 'slice' : 'source'))
-      line.append(link('下载此版本', assetUrl(v.release, i.id, 'file')));
+      info.append(link('下载此版本', assetUrl(v.release, i.id, 'file')));
+    const preview = el('div', null, 'asset-preview');
+    if (v.hasPreview !== false) {
+      const thumbnail = image(assetUrl(v.release, i.id), `${i.name} V${v.number} 预览`);
+      thumbnail.loading = 'lazy';
+      thumbnail.onerror = () => preview.replaceChildren(el('small', '暂无预览'));
+      preview.append(thumbnail);
+    } else preview.append(el('small', '暂无预览'));
+    line.append(heading, info, preview);
     body.append(line);
   }
 }

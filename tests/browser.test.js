@@ -214,6 +214,27 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
     const slices = number === 2 ? [boards[0].slices[0]] : boards.flatMap((board) => board.slices);
     assert.equal(await dev.locator('.asset-grid .asset-card').count(), slices.length);
     assert.equal(await dev.locator('.asset-grid input:checked').count(), 0);
+    if (number === 2) {
+      await dev.locator('.asset-grid').getByRole('button', { name: '版本记录' }).click();
+      const records = dev.getByRole('dialog').locator('.asset-history-row');
+      await records.first().waitFor();
+      assert.equal(await records.count(), 2);
+      const previews = [];
+      for (const [index, version] of [2, 1].entries()) {
+        const record = records.nth(index);
+        const preview = record.getByRole('img', { name: new RegExp(`V${version} 预览$`) });
+        await preview.evaluate((img) => img.decode());
+        const download = record.getByRole('link', { name: '下载此版本' });
+        const src = await preview.getAttribute('src');
+        assert.equal(src, (await download.getAttribute('href')).replace(/\/file$/, '/preview'));
+        const buttonBox = await download.boundingBox();
+        assert.ok((await preview.boundingBox()).x >= buttonBox.x + buttonBox.width);
+        const response = await dev.request.get(new URL(src, dev.url()).href);
+        previews.push(await response.body());
+      }
+      assert.notDeepEqual(previews[0], previews[1]);
+      await dev.locator('#close').click();
+    }
     const [exported] = await Promise.all([
       dev.waitForEvent('download'),
       dev.getByRole('link', { name: `导出变更切图（${slices.length}）` }).click()
