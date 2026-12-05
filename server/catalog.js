@@ -51,9 +51,10 @@ export function catalog(s, access) {
     ).id;
     const old = s.one('SELECT * FROM versions WHERE asset=? ORDER BY number DESC LIMIT 1', asset);
     if (old?.hash === hash) return { id: asset, version: old.id, number: old.number };
-    const number = (old?.number || 0) + 1,
+    const number = s.nextNumber(`asset:${asset}`, old?.number),
       version = s.insert(
-        'INSERT INTO versions(asset,number,hash,author,created,note) VALUES(?,?,?,?,?,?)',
+        'INSERT INTO versions(id,asset,number,hash,author,created,note) VALUES(?,?,?,?,?,?,?)',
+        s.nextNumber('versions', s.one('SELECT max(id) AS n FROM versions').n),
         asset,
         number,
         hash,
@@ -73,9 +74,10 @@ export function catalog(s, access) {
     const summary = differences(prior ? JSON.parse(prior.items) : [], items);
     if (prior && !Object.values(summary).some((list) => list.length))
       return { id: prior.id, doc, number: prior.number, duplicate: true, summary };
-    const number = (prior?.number || 0) + 1;
+    const number = s.nextNumber(`doc:${doc}`, prior?.number);
     const id = s.insert(
-      'INSERT INTO releases(doc,number,author,created,note,items) VALUES(?,?,?,?,?,?)',
+      'INSERT INTO releases(id,doc,number,author,created,note,items) VALUES(?,?,?,?,?,?,?)',
+      s.nextNumber('releases', s.one('SELECT max(id) AS n FROM releases').n),
       doc,
       number,
       user,

@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import sharp from 'sharp';
+import { chromium } from 'playwright-core';
+import { service } from './service.js';
+
+test('真实浏览器 · 在交付时间线核对、取消和逐版删除', async (t) => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'gameui-browser-removal-'));
+  const server = service(data);
+  await server.start();
+  t.after(async () => {
+    await server.stop();
+    fs.rmSync(data, { recursive: true, force: true });
+  });
+  const browser = await chromium.launch(
+    process.env.GAMEUI_BROWSER
+      ? { executablePath: process.env.GAMEUI_BROWSER }
+      : { channel: 'msedge' }
+  );
+  t.after(() => browser.close());
+  const context = await browser.newContext({ baseURL: server.url, locale: 'zh-CN' });
+  const root = await context.newPage();
+  root.setDefaultTimeout(6500);
+  const errors = [],
+    deletes = [];
+  root.on('pageerror', (error) => errors.push(error.message));
+  root.on('request', (r) => {
+    if (r.method() === 'DELETE') deletes.push(r.url());
+  });
+  const password = 'Browser-cleanup-test123';
+  async function post(url, data, client = root.request) {
+    const res = await client.post('/api' + url, { data });
+    assert.ok(res.ok(), await res.text());
+    return res.json();
+  }
+  await post('/setup', { name: '另一名称的管理员', password });
+  const { id: pid } = await post('/projects', { name: '浏览器隔离项目' });
+  const paint = async (color) =>
+    sharp({ create: { width: 40, height: 32, channels: 3, background: color } })
+      .png()
+      .toBuffer();
+  const file = async (color) => ({
+    name: '登录页.png',
+    mimeType: 'image/png',
+    buffer: await paint(color)
+  });
+  async function upload(color, prior) {
+    const opts = { format: 'image', source: await file(color), note: color };
+    if (prior) Object.assign(opts, { doc: String(prior.doc), base: String(prior.id) });
+    const res = await root.request.post(`/api/projects/${pid}/import`, { multipart: opts });
+    assert.ok(res.ok(), await res.text());
+    return res.json();
+  }
+  const first = await upload('red');
+  await post(`/releases/${first.id}/confirm`, {});
+  const middle = await upload('blue', first);
+  await post(`/releases/${middle.id}/confirm`, {});
+  const last = await upload('green', middle);
+  const artist = await browser.newContext({ baseURL: server.url });
+  const { token } = await post(`/projects/${pid}/invites`, { role: 'designer' });
+  await post('/invites/' + token + '/accept', { name: 'root', password }, artist.request);
+  const peer = await artist.newPage();
+  await peer.goto('/');
+  const click = (page, name) => page.getByRole('button', { name, exact: true }).click();
+  await click(peer, '交付记录');
+  await peer.getByRole('heading', { name: '交付时间线' }).waitFor();
+  assert.equal(await peer.getByRole('button', { name: /删除 V/ }).count(), 0);
+
+  await root.goto('/');
+  await click(root, '交付记录');
+  const dialog = root.getByRole('dialog');
+  async function review(number) {
+    await click(root, `删除 V${number}`);
+    await dialog.getByRole('button', { name: '确认删除' }).waitFor();
+  }
+  const selected = root.getByLabel('交付版本');
+  await review(2);
+  await dialog.getByText('「登录页.png」的交付 V2（已确认）及其 0 条标注将永久删除。').waitFor();
+  await dialog.getByText('V3 的变更摘要将改为对照 V1。').waitFor();
+  await click(root, '取消');
+  assert.equal(deletes.length, 0);
+  assert.equal(await selected.locator('option').count(), 3);
+  await review(2);
+  const middleRow = await (await root.request.get(`/api/releases/${middle.id}`)).json();
+  await post(`/releases/${middle.id}/comments`, {
+    board: middleRow.items.find((i) => i.kind === 'board').id,
+    x: 1,
+    y: 1,
+    body: '并发标注'
+  });
+  await click(root, '确认删除');
+  await root.getByText('删除影响已变化，请重新核对后确认').waitFor();
+  await review(2);
+  await dialog.getByText(/及其 1 条标注/).waitFor();
+  await click(root, '确认删除');
+  await root.getByRole('button', { name: '删除 V2', exact: true }).waitFor({ state: 'detached' });
+  assert.equal(await selected.inputValue(), String(last.id));
+  await click(root, '版本对比');
+  await root.getByLabel('左侧版本').waitFor();
+  assert.equal(await root.getByLabel('左侧版本').inputValue(), String(first.id));
+  await click(root, '交付记录');
+  await review(3);
+  await dialog.getByText(/（草稿）/).waitFor();
+  await click(root, '确认删除');
+  await root.getByText('当前最新版 V1', { exact: false }).waitFor();
+  assert.equal(await selected.inputValue(), String(first.id));
+  await review(1);
+  await dialog.getByText(/这是唯一版本/).waitFor();
+  await click(root, '确认删除');
+  await root.getByText('此设计文件暂无交付版本。').waitFor();
+  await click(root, '为此文件导入新版');
+  await root.getByLabel('交付格式').selectOption('image');
+  await root.getByLabel('独立设计文件', { exact: true }).setInputFiles(await file('pink'));
+  await root.getByLabel('版本说明').fill('删除后继续交付');
+  await click(root, '导入为草稿');
+  await root.getByText('当前最新版 V4', { exact: false }).waitFor();
+  assert.deepEqual(errors, []);
+});

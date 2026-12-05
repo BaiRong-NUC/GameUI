@@ -24,6 +24,7 @@ export function openStore(directory) {
     CREATE TABLE IF NOT EXISTS invites(token TEXT PRIMARY KEY,pid INTEGER REFERENCES projects,role TEXT NOT NULL,expires INTEGER,used INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS workspace_invites(token TEXT PRIMARY KEY,expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS documents(id INTEGER PRIMARY KEY,pid INTEGER REFERENCES projects,name TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS retired_maxima(series TEXT PRIMARY KEY,value INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS assets(id INTEGER PRIMARY KEY,doc INTEGER REFERENCES documents,kind TEXT,key TEXT,UNIQUE(doc,kind,key));
     CREATE TABLE IF NOT EXISTS versions(id INTEGER PRIMARY KEY,asset INTEGER REFERENCES assets,number INTEGER,hash TEXT NOT NULL,author INTEGER REFERENCES users,created TEXT NOT NULL,note TEXT NOT NULL,UNIQUE(asset,number));
     CREATE TABLE IF NOT EXISTS releases(id INTEGER PRIMARY KEY,doc INTEGER REFERENCES documents,number INTEGER,author INTEGER REFERENCES users,created TEXT NOT NULL,note TEXT NOT NULL,confirmed TEXT,confirmer INTEGER REFERENCES users,items TEXT NOT NULL,UNIQUE(doc,number));`);
@@ -61,6 +62,15 @@ export function openStore(directory) {
     run: (sql, ...args) => statement(sql).run(...args),
     insert: (sql, ...args) => Number(statement(sql).run(...args).lastInsertRowid),
     transaction,
+    // Live maxima cover databases created before version removal was introduced.
+    nextNumber(series, liveMax) {
+      const retired = statement('SELECT value FROM retired_maxima WHERE series=?').get(series);
+      return Math.max(liveMax ?? 0, retired?.value ?? 0) + 1;
+    },
+    retireNumber(series, value) {
+      statement(`INSERT INTO retired_maxima VALUES(?,?) ON CONFLICT(series) DO UPDATE
+        SET value=max(value,excluded.value)`).run(series, value);
+    },
     blob(hash) {
       if (!/^[0-9a-f]{64}$/.test(hash)) throw Error('无效文件索引');
       return path.join(blobs, hash);

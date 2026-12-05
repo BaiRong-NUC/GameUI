@@ -53,7 +53,8 @@ export function installPacks(app, s, c) {
         )
           return { doc: row.doc, id: row.id, duplicate: true };
         const id = s.insert(
-          'INSERT INTO board_packs(fingerprint,files) VALUES(?,?)',
+          'INSERT INTO board_packs(id,fingerprint,files) VALUES(?,?,?)',
+          s.nextNumber('packs', s.one('SELECT max(id) AS n FROM board_packs').n),
           fingerprint,
           JSON.stringify(files)
         );

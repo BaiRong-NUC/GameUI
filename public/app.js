@@ -17,6 +17,7 @@ import {
   handle
 } from './ui.js';
 import { confirmDelivery } from './confirm.js';
+import { removeReleaseButton } from './release-removal.js';
 import { newProject, invite, importDelivery, updateAsset } from './actions.js';
 import { members } from './members.js';
 import { inviteToWorkspace, registerWorkspaceAccount } from './workspace-invites.js';
@@ -185,7 +186,7 @@ function rememberProject() {
   else url.searchParams.delete('project');
   window.history.replaceState(null, '', url);
 }
-async function loadDocs(result) {
+async function loadDocs(result, retryMissingRelease = true) {
   const ticket = ++generation;
   try {
     const list = state.project ? await api(`/projects/${state.project}/documents`) : [];
@@ -193,7 +194,16 @@ async function loadDocs(result) {
     const doc = list.find((d) => d.id === (result?.doc ?? state.doc)) ?? list[0];
     const release =
       doc?.releases.find((r) => r.id === (result?.id ?? state.release)) ?? doc?.releases[0];
-    const current = release ? await api('/releases/' + release.id) : null;
+    let current = null;
+    if (release) {
+      try {
+        current = await api('/releases/' + release.id);
+      } catch (error) {
+        if (ticket !== generation) return;
+        if (error.status === 404 && retryMissingRelease) return loadDocs(undefined, false);
+        throw error;
+      }
+    }
     if (ticket !== generation) return;
     docs = list;
     state.doc = doc?.id;
@@ -327,6 +337,12 @@ function render() {
   title.append(el('span', '设计交付', 'eyebrow'), el('h1', doc.name));
   heading.append(title, actions);
   content.append(heading);
+  if (!row) {
+    content.append(el('p', '此设计文件暂无交付版本。', 'empty'));
+    if (perms.includes('upload'))
+      actions.append(button('为此文件导入新版', () => importDelivery(project, doc, loadDocs)));
+    return;
+  }
   const version = select(
     doc.releases.map((r) => [r.id, `交付 V${r.number} · ${r.confirmed ? '已确认' : '草稿'}`]),
     row.id
@@ -429,6 +445,7 @@ function render() {
           'muted'
         )
       );
+      if (user.admin) line.append(removeReleaseButton(r, loadDocs));
       log.append(line);
     }
     body.append(log);
