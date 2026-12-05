@@ -500,6 +500,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   ]);
   assert.equal(await page.locator('.account-card').count(), 0);
   assert.equal(await page.getByRole('button', { name: '邀请注册工作台' }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: '任命项目负责人' }).count(), 0);
   await click(page, '邀请成员');
   await click(page, '生成邀请链接');
   await page.getByLabel('邀请链接').waitFor();
@@ -532,6 +533,8 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await click(rootPage, '确认移除');
   await account.waitFor({ state: 'detached' });
   assert.equal((await ctx.request.get('/api/projects')).status(), 401);
+  await rootPage.goto('/?project=' + ids[0]);
+  await rootPage.getByText('文件创建人 · 林舟（已移除）', { exact: true }).waitFor();
   for (const name of ['Aria', 'Ava', 'Orion', 'River']) {
     const registration = await browser.newContext({ baseURL: server.url });
     const { token } = await post(admin, `/projects/${ids[3]}/invites`, {

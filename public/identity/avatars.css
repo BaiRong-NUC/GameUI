@@ -72,7 +72,9 @@
   text-align: center;
   color: var(--muted);
 }
-.person-line .lead-badge {
+.person-line .lead-badge,
+.member-identity .lead-badge {
+  width: fit-content;
   color: var(--forest);
   background: #e7f1e9;
   border-radius: 6px;

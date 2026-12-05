@@ -37,6 +37,7 @@ export function memberList(pid, data, reload) {
       el('strong', member.name),
       el('small', member.admin ? '全局管理员' : roleName[member.role])
     );
+    if (member.isLead) identity.append(el('small', '负责人', 'lead-badge'));
     line.append(identity);
     if (!member.admin) {
       const edit = el('div', null, 'member-edit');

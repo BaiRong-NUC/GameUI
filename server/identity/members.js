@@ -38,7 +38,9 @@ export function installMembers(app, store, access, roles) {
   app.get(base + '/members', manage, (req, res) => {
     const { pid } = req.params;
     const members = store.all(
-      'SELECT u.id,u.name,u.admin,m.role FROM members m JOIN users u ON u.id=m.uid WHERE m.pid=? ORDER BY u.admin DESC,u.name',
+      `SELECT u.id,u.name,u.admin,m.role,l.uid IS NOT NULL AS isLead FROM members m
+       JOIN users u ON u.id=m.uid LEFT JOIN project_leads l USING(pid,uid)
+       WHERE m.pid=? ORDER BY u.admin DESC,isLead DESC,u.name`,
       pid
     );
     const invites = store.all(

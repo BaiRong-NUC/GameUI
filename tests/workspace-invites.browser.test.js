@@ -143,6 +143,16 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
   }
   await chooseProject(admin, '项目 A');
   await click(admin, '设置');
+  const assignee = admin.locator('.member-row').filter({ hasText: '远山' });
+  for (const checked of [true, false]) {
+    await click(admin, '任命项目负责人');
+    await admin.getByRole('checkbox', { name: '设 远山 为项目负责人' }).setChecked(checked);
+    await click(admin, '保存负责人');
+    await admin.getByRole('dialog').waitFor({ state: 'hidden' });
+    await assignee
+      .getByText('负责人', { exact: true })
+      .waitFor({ state: checked ? 'visible' : 'hidden' });
+  }
   await admin.getByLabel('远山的项目角色').selectOption('developer');
   await admin.getByText('远山的项目角色已保存', { exact: true }).waitFor();
   await admin.getByLabel('远山的项目角色').waitFor();

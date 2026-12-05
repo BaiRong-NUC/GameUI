@@ -10,7 +10,7 @@ import {
   notice,
   select
 } from '../shared/ui.js';
-import { avatar } from '../identity/avatars.js';
+import { avatar, openProjectPeople } from '../identity/avatars.js';
 import { roleName } from '../identity/roles.js';
 import { invite } from './invite.js';
 import { inviteToWorkspace } from './workspace-invites.js';
@@ -144,6 +144,22 @@ export function memberSettings(user, projects, initialId, projectLabel, refreshP
     })
   );
   const roster = el('div');
+  if (user.admin) {
+    const assign = button('任命项目负责人', async () => {
+      const pid = Number(selector.value);
+      const project = await api(`/projects/${pid}`);
+      if (!panel.isConnected || Number(selector.value) !== pid) return;
+      openProjectPeople(
+        project,
+        async () => {
+          await Promise.all([refresh(), refreshProjects()]);
+        },
+        '任命项目负责人'
+      );
+    });
+    assign.setAttribute('aria-haspopup', 'dialog');
+    bar.append(assign);
+  }
   section.append(bar, roster);
   let request = 0;
   async function loadMembers() {
