@@ -1,0 +1,54 @@
+.sidebar nav {
+  display: grid;
+  gap: 5px;
+}
+.doc-link {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+.doc-link.selected {
+  background: #344d3c;
+  color: #ecffdc;
+  border-color: #48624f;
+}
+.file-heading,
+.heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.file-heading {
+  justify-content: space-between;
+  align-items: flex-end;
+}
+.file-heading h1 {
+  margin: 5px 0;
+  overflow-wrap: anywhere;
+}
+.welcome {
+  max-width: 650px;
+  margin: 12vh auto;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 42px;
+}
+.welcome h1 {
+  margin: 12px 0;
+}
+.welcome p {
+  margin-bottom: 24px;
+}
+@media (max-width: 800px) {
+  .heading-actions {
+    gap: 5px;
+  }
+}
+@media (max-width: 600px) {
+  .sidebar nav {
+    display: flex;
+    flex-wrap: wrap;
+  }
+}

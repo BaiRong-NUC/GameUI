@@ -1,0 +1,81 @@
+.asset-card {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.asset-tools button,
+.asset-tools .button {
+  font-size: 12px;
+  padding: 5px 8px;
+}
+.asset-tools {
+  margin: 10px 0;
+  font-size: 12px;
+}
+.asset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+}
+.asset-preview {
+  display: grid;
+  place-items: center;
+  background: repeating-conic-gradient(#e2e8df 0% 25%, #eef2ec 0% 50%) 50% / 18px 18px;
+  position: relative;
+}
+.asset-preview {
+  height: 150px;
+}
+.asset-preview img {
+  max-width: 90%;
+  max-height: 125px;
+  object-fit: contain;
+}
+.asset-preview input {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  width: 17px;
+  height: 17px;
+  accent-color: var(--forest);
+}
+.ps-icon {
+  background: #0c2d45;
+  color: #71c6ff;
+  font: 600 28px/58px sans-serif;
+  width: 58px;
+  text-align: center;
+  border-radius: 9px;
+}
+.asset-info {
+  padding: 0 14px;
+}
+.asset-info {
+  padding-top: 13px;
+  padding-bottom: 8px;
+}
+.asset-meta {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 12px;
+}
+.asset-info h3 {
+  margin: 4px 0;
+}
+.asset-info h3 {
+  overflow-wrap: anywhere;
+}
+.delta {
+  border-radius: 4px;
+  padding: 2px 6px;
+}
+.delta.changed {
+  color: #075940;
+  background: #d8f3df;
+}
+.delta.retained {
+  color: #425046;
+  background: #e8ede8;
+}

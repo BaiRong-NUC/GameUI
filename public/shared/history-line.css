@@ -1,0 +1,12 @@
+.history-line {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.history-line small {
+  float: right;
+  color: var(--muted);
+}
+.history-line p {
+  margin: 3px 0;
+  font-size: 13px;
+}

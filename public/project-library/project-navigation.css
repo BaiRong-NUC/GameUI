@@ -1,0 +1,108 @@
+.sidebar .project-picker {
+  min-width: 0;
+  justify-content: space-between;
+}
+.project-picker span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.project-picker::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+  flex: none;
+}
+.project-dialog {
+  width: min(360px, calc(100vw - 24px));
+  padding: 18px;
+  margin: 0;
+  inset: var(--picker-top) auto auto var(--picker-left);
+  max-height: calc(100dvh - var(--picker-top) - 12px);
+}
+.project-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.project-dialog::backdrop {
+  background: #17251d36;
+}
+.project-dialog .dialog-head {
+  margin-bottom: 12px;
+}
+.project-search,
+.project-controls,
+.project-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.project-search input {
+  min-width: 0;
+  flex: 1;
+}
+.project-controls {
+  justify-content: space-between;
+  margin: 12px 0 6px;
+  font-size: 0.9rem;
+}
+.project-results {
+  overflow: auto;
+  max-height: 42dvh;
+  padding: 4px;
+  margin: 0 -4px;
+}
+.project-row {
+  padding: 3px;
+  border-radius: 7px;
+}
+.project-row:has([aria-current]) {
+  background: #e7f0e4;
+}
+.project-choice,
+.project-pin {
+  background: transparent;
+  border-color: transparent;
+}
+.project-choice {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-inline: 8px;
+}
+.project-choice[aria-current]::before {
+  content: '✓' / '';
+  color: var(--forest);
+}
+.project-pin {
+  font-size: 1.3rem;
+  padding: 3px 8px;
+  color: var(--forest);
+}
+.project-empty {
+  padding: 20px 6px;
+  color: var(--muted);
+  text-align: center;
+}
+@media (max-width: 600px) {
+  .sidebar .project-picker {
+    max-width: 100%;
+    padding: 6px 10px;
+  }
+  .project-dialog {
+    inset: 0;
+    margin: auto;
+    max-height: 85dvh;
+  }
+  .project-pin {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

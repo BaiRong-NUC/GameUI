@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import { digest } from '../server/storage.js';
+import { digest } from '../server/infra/storage.js';
 import { service } from './service.js';
 import { boardMoveFixture } from './scope-fixture.js';
 

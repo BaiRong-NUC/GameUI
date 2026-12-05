@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import sharp from 'sharp';
 import { zipSync } from 'fflate';
-import { digest } from '../server/storage.js';
+import { digest } from '../server/infra/storage.js';
 import { service } from './service.js';
 
 test('逐版删除交付、全库文件引用和故障恢复', async (t) => {

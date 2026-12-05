@@ -1,0 +1,35 @@
+.release-meta,
+.compare-controls {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.release-meta {
+  color: var(--muted);
+  margin: 12px 0 22px;
+  font-size: 0.9rem;
+}
+.release-meta strong {
+  font-weight: 500;
+  color: #414d45;
+}
+.status {
+  padding: 2px 9px;
+  border-radius: 99px;
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+.released {
+  background: #e0eed7;
+  color: #315c37;
+}
+.draft {
+  background: #fcf0d7;
+  color: #795217;
+}
+@media (max-width: 600px) {
+  .release-meta {
+    margin-bottom: 10px;
+  }
+}

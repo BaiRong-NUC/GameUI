@@ -1,0 +1,16 @@
+.asset-tools {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.pill {
+  padding: 2px 9px;
+  border-radius: 99px;
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+.pill {
+  background: #e0eed7;
+  color: #315c37;
+}

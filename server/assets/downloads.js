@@ -1,0 +1,89 @@
+import { capabilities } from '../identity/auth.js';
+import { matchExtension, storedExtensions } from '../imports/source-name.js';
+import { reject } from '../infra/storage.js';
+import { itemFor } from '../releases/catalog.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import sharp from 'sharp';
+import { Zip, ZipPassThrough } from 'fflate';
+
+export function installAssetDownloads(app, s, c) {
+  app.get('/api/releases/:id/assets/:aid/preview', async (req, res) => {
+    const item = itemFor(c.release(req, req.params.id), req.params.aid);
+    if (item.kind === 'source') {
+      const preview = s.one('SELECT hash FROM source_previews WHERE version=?', item.version);
+      if (!preview) reject(404, '该源稿没有可读取的合成预览');
+      return res.type('webp').sendFile(s.blob(preview.hash), { dotfiles: 'allow' });
+    }
+    const buffer = await sharp(c.file(item))
+      .resize({ width: 1680, height: 1680, fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 86 })
+      .toBuffer();
+    res.type('webp').send(buffer);
+  });
+  app.get('/api/releases/:id/assets/:aid/file', (req, res) => {
+    const row = c.release(req, req.params.id),
+      item = itemFor(row, req.params.aid);
+    c.document(req, row.doc, item.kind === 'slice' ? 'slice' : 'source');
+    const file = c.file(item);
+    let name = path.basename(item.path);
+    if (item.kind === 'source') {
+      const [ext] = storedExtensions(file);
+      if (ext) name = matchExtension(name, 'source' + ext);
+    }
+    res.download(file, name, { dotfiles: 'allow' });
+  });
+  app.get('/api/releases/:id/slices.zip', async (req, res) => {
+    const row = c.release(req, req.params.id, 'slice');
+    let slices = row.items.filter((i) => i.kind === 'slice');
+    if (req.query.ids) {
+      const ids = String(req.query.ids).split(',').map(Number);
+      slices = slices.filter((i) => ids.includes(i.id));
+      if (!slices.length || slices.length !== new Set(ids).size)
+        reject(400, '请选择当前版本的切图');
+    }
+    if (!slices.length) reject(404, '当前交付没有切图');
+    res.attachment('GameUI-V' + row.number + '-slices.zip');
+    const zip = new Zip((error, data, last) => {
+      if (error) {
+        res.destroy(error);
+        return;
+      }
+      res.write(data);
+      if (last) res.end();
+    });
+    for (const item of slices) {
+      const entry = new ZipPassThrough(item.path);
+      zip.add(entry);
+      for await (const chunk of fs.createReadStream(c.file(item))) {
+        if (res.destroyed) return;
+        entry.push(chunk);
+      }
+      entry.push(new Uint8Array(), true);
+    }
+    zip.end();
+  });
+  app.get('/api/releases/:id/assets/:aid/history', (req, res) => {
+    const row = c.release(req, req.params.id),
+      item = itemFor(row, req.params.aid),
+      { role } = c.document(req, row.doc);
+    const rows = s.all(
+      c.select +
+        `WHERE r.doc=? ${capabilities[role].includes('upload') ? '' : 'AND r.confirmed IS NOT NULL'} ORDER BY r.number DESC`,
+      row.doc
+    );
+    const history = [];
+    const seen = new Set();
+    for (const r of rows) {
+      const i = JSON.parse(r.items).find((i) => i.id === item.id);
+      if (!i || seen.has(i.version)) continue;
+      seen.add(i.version);
+      const v = s.one(
+        'SELECT v.number,v.created,v.note,u.name author FROM versions v JOIN users u ON u.id=v.author WHERE v.id=?',
+        i.version
+      );
+      history.push({ ...v, release: r.id, releaseNumber: r.number, path: i.path });
+    }
+    res.json(history);
+  });
+}

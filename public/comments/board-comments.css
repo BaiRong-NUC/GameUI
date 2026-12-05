@@ -1,0 +1,50 @@
+.pin {
+  position: absolute;
+  pointer-events: auto;
+  transform: translate(-50%, -50%);
+  border: 2px solid white;
+  background: #c56627;
+  color: white;
+  border-radius: 50%;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 3px;
+  text-align: center;
+  font: 600 12px/16px sans-serif;
+}
+.pin:hover,
+.pin[aria-current='true'] {
+  background: #843c14;
+  border-color: white;
+  box-shadow: 0 0 0 2px #843c14;
+}
+.comment-row {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-block: 6px;
+}
+.comment-row .error {
+  flex-basis: 100%;
+}
+.comment-preview {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  justify-content: flex-start;
+  text-align: left;
+  font-size: 12px;
+  padding: 7px 9px;
+  scroll-margin-block: 10px;
+}
+.comment-preview[aria-current='true'] {
+  border-color: var(--forest);
+  background: #e5f1de;
+  box-shadow: inset 3px 0 var(--forest);
+}
+.comment-row .danger-action {
+  padding: 7px 4px;
+  font-size: 12px;
+}

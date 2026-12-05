@@ -1,0 +1,33 @@
+.account-picker {
+  margin-bottom: 14px;
+}
+.account-picker summary {
+  cursor: pointer;
+  color: var(--forest);
+  font-weight: 600;
+}
+.member-row,
+.member-edit,
+.invite-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.member-identity {
+  flex: 1 1 90px;
+  min-width: 0;
+  display: grid;
+  overflow-wrap: anywhere;
+}
+.member-row .danger-action {
+  margin-inline-start: auto;
+}
+.invites-title {
+  margin-top: 20px;
+}
+@media (max-width: 480px) {
+  .member-identity {
+    flex-basis: 100%;
+  }
+}

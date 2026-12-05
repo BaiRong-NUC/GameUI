@@ -1,0 +1,66 @@
+.auth-wrap {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(300px, 1fr) minmax(320px, 1fr);
+}
+.auth-poster {
+  position: relative;
+  overflow: hidden;
+  background: #193429;
+  color: white;
+  padding: clamp(30px, 6vw, 95px);
+  display: flex;
+  flex-direction: column;
+}
+.auth-poster h1 {
+  font-size: clamp(48px, 7vw, 104px);
+  white-space: pre-line;
+  line-height: 1.12;
+  letter-spacing: -0.07em;
+  margin: clamp(50px, 12vh, 160px) 0 20px;
+}
+.auth-poster p {
+  color: #bfd0bd;
+}
+.auth-illustration {
+  flex: 1;
+  margin: 18px -6% -8% 0;
+  background: url('./expedition-terrain.webp') right bottom / contain no-repeat;
+  pointer-events: none;
+}
+.auth-panel {
+  margin: auto;
+  width: min(365px, 85%);
+}
+.auth-panel h2 {
+  font-size: 28px;
+  margin-bottom: 8px;
+}
+.auth-panel form {
+  margin: 28px 0 18px;
+}
+.auth-panel input {
+  padding: 12px !important;
+}
+@media (max-width: 600px) {
+  .auth-wrap {
+    grid-template-columns: 1fr;
+  }
+  .auth-poster {
+    min-height: 180px;
+    padding: 24px;
+  }
+  .auth-poster h1 {
+    font-size: 30px;
+    margin: 20px 0 5px;
+    white-space: normal;
+  }
+  .auth-illustration {
+    position: absolute;
+    inset: 132px 24px 8px;
+    margin: 0;
+  }
+  .auth-panel {
+    margin: 30px auto;
+  }
+}

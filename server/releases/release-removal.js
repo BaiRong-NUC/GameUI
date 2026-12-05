@@ -1,0 +1,123 @@
+import fs from 'node:fs';
+import { digest, reject } from '../infra/storage.js';
+
+function impact(s, c, req) {
+  if (!req.user.admin) reject(403, '只有工作台管理员可以删除交付版本');
+  const row = c.release(req, req.params.id);
+  const { doc } = c.document(req, row.doc);
+  const history = s.all(
+    'SELECT id,number,confirmed FROM releases WHERE doc=? ORDER BY number',
+    doc.id
+  );
+  const others = history.filter((r) => r.id !== row.id);
+  const previous = others.findLast((r) => r.number < row.number && r.confirmed);
+  const affected = [];
+  if (row.confirmed) {
+    for (const later of others.filter((r) => r.number > row.number)) {
+      affected.push(later.number);
+      if (later.confirmed) break;
+    }
+  }
+  const comments = s.one(
+    'SELECT count(*) AS n,max(id) AS newest FROM comments WHERE release=?',
+    row.id
+  );
+  const review = {
+    id: row.id,
+    number: row.number,
+    doc: doc.id,
+    file: doc.name,
+    confirmed: !!row.confirmed,
+    comments: comments.n,
+    latestAfter: others.at(-1)?.number ?? null,
+    comparisonBaseAfter: previous?.number ?? null,
+    affected
+  };
+  return { row, review, token: digest(JSON.stringify([review, comments.newest])) };
+}
+
+// Only resources mentioned by the deleted snapshot are candidates. JSON snapshots can
+// share a version or pack across releases. Check all remaining snapshots before retiring either.
+function retireResources(s, items) {
+  const snapshot = JSON.stringify(items);
+  const versions = s.all(
+    `SELECT v.*,p.hash preview FROM versions v
+    LEFT JOIN source_previews p ON p.version=v.id WHERE v.id IN (
+      SELECT i.value->>'version' FROM json_each(?) i EXCEPT
+      SELECT i.value->>'version' FROM releases r,json_each(r.items) i)`,
+    snapshot
+  );
+  const packs = s.all(
+    `SELECT * FROM board_packs WHERE id IN (
+    SELECT p.value->>'id' FROM json_each(?) i,json_each(i.value,'$.packs') p EXCEPT
+    SELECT p.value->>'id' FROM releases r,json_each(r.items) i,json_each(i.value,'$.packs') p)`,
+    snapshot
+  );
+  const queue = (hash) =>
+    s.run('INSERT OR IGNORE INTO pending_blob_removals(hash) VALUES(?)', hash);
+  for (const v of versions) {
+    queue(v.hash);
+    if (v.preview) queue(v.preview);
+    s.retireNumber('versions', v.id);
+    s.retireNumber(`asset:${v.asset}`, v.number);
+    s.run('DELETE FROM source_previews WHERE version=?', v.id);
+    s.run('DELETE FROM versions WHERE id=?', v.id);
+  }
+  for (const pack of packs) {
+    for (const file of JSON.parse(pack.files)) queue(file.hash);
+    s.retireNumber('packs', pack.id);
+    s.run('DELETE FROM board_packs WHERE id=?', pack.id);
+  }
+}
+
+function collect(s) {
+  try {
+    if (!s.one('SELECT 1 FROM pending_blob_removals LIMIT 1')) return false;
+    // A separate post-commit writer transaction excludes every s.save() producer while
+    // checking references and unlinking. A crash leaves the queue safe to replay.
+    return s.transaction(() => {
+      s.run(`DELETE FROM pending_blob_removals WHERE hash IN (
+        SELECT hash FROM versions UNION ALL SELECT hash FROM source_previews UNION ALL
+        SELECT f.value->>'hash' FROM board_packs b,json_each(b.files) f)`);
+      let pending = false;
+      for (const { hash } of s.all('SELECT hash FROM pending_blob_removals')) {
+        try {
+          fs.unlinkSync(s.blob(hash));
+        } catch (err) {
+          if (err.code !== 'ENOENT') {
+            pending = true;
+            continue;
+          }
+        }
+        s.run('DELETE FROM pending_blob_removals WHERE hash=?', hash);
+      }
+      return pending;
+    });
+  } catch (err) {
+    console.error('交付文件回收等待重试', err);
+    return true;
+  }
+}
+
+export function installReleaseRemoval(app, s, c) {
+  s.run('CREATE TABLE IF NOT EXISTS pending_blob_removals(hash TEXT PRIMARY KEY)');
+  collect(s);
+  app.get('/api/releases/:id/removal', (req, res) => {
+    const { review, token } = s.transaction(() => impact(s, c, req));
+    res.json({ ...review, token });
+  });
+  app.delete('/api/releases/:id', (req, res) => {
+    s.transaction(() => {
+      const { row, token } = impact(s, c, req);
+      if (!req.body?.token || req.body.token !== token)
+        reject(409, '删除影响已变化，请重新核对后确认');
+      s.retireNumber('releases', row.id);
+      s.retireNumber(`doc:${row.doc}`, row.number);
+      s.run('DELETE FROM comments WHERE release=?', row.id);
+      s.run('DELETE FROM initial_imports WHERE release=?', row.id);
+      s.run('DELETE FROM releases WHERE id=?', row.id);
+      retireResources(s, row.items);
+    });
+    res.json({ ok: true, cleanupPending: collect(s) });
+  });
+}
