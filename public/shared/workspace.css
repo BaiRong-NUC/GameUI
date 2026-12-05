@@ -37,14 +37,6 @@
   flex-wrap: wrap;
   gap: 4px 6px;
 }
-.profile-admin {
-  padding: 2px 6px;
-  border-radius: 5px;
-  color: #d2efd9;
-  background: #355447;
-  font-size: 11px;
-  white-space: nowrap;
-}
 .project-bar {
   min-height: 65px;
   height: auto;

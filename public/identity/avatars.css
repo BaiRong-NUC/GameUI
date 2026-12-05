@@ -72,8 +72,8 @@
   text-align: center;
   color: var(--muted);
 }
-.person-line .lead-badge,
-.person-line .admin-badge,
+:is(.person-line, .profile-identity) .lead-badge,
+:is(.person-line, .profile-identity) .admin-badge,
 .member-identity .lead-badge {
   width: fit-content;
   color: var(--forest);
@@ -81,8 +81,9 @@
   border-radius: 6px;
   padding: 2px 7px;
   font-weight: 600;
+  white-space: nowrap;
 }
-.person-line .admin-badge {
+:is(.person-line, .profile-identity) .admin-badge {
   color: #594989;
   background: #eeeafa;
 }

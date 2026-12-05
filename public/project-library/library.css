@@ -108,7 +108,7 @@
 .library-card .project-choice {
   align-self: flex-start;
 }
-.project-pin {
+.project-more {
   position: absolute;
   right: 8px;
   top: 11px;
@@ -117,21 +117,55 @@
   border: 0;
   background: transparent;
   color: var(--forest);
-  font-size: 1.4rem;
+  padding: 0;
+  letter-spacing: 2px;
+  font-size: 13px;
+}
+.project-more:hover,
+.project-more:focus-visible {
+  background: #dfebe2;
+}
+.project-actions {
+  position: fixed;
+  inset: auto;
+  top: anchor(bottom);
+  right: anchor(right);
+  position-try-fallbacks: flip-block;
+  margin: 3px 0;
+  min-width: 112px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: white;
+  box-shadow: 0 5px 18px #172e2324;
+}
+.project-actions button {
+  display: block;
+  width: 100%;
+  border: 0;
+  text-align: left;
+  padding: 7px 12px;
+  background: transparent;
+}
+.project-actions button:hover,
+.project-actions button:focus-visible {
+  background: #eef4ef;
+}
+.project-favorite {
+  position: absolute;
+  left: 58px;
+  top: 21px;
+  color: #946317;
+  pointer-events: none;
 }
 .library-empty {
   grid-column: 1/-1;
   padding: 40px 20px;
   text-align: center;
 }
-.library-card .project-remove {
-  position: absolute;
-  top: 11px;
-  right: 54px;
-  background: transparent;
-  border: 0;
+.project-actions .project-remove {
+  border-top: 1px solid var(--line);
   color: #913f38;
-  font-size: 12px;
 }
 .project-removal-actions {
   display: flex;
@@ -167,7 +201,7 @@ button.project-delete-confirm {
   outline-offset: 2px;
 }
 @media (max-width: 600px) {
-  .project-pin {
+  .project-more {
     width: 44px;
     height: 44px;
   }

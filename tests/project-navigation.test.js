@@ -163,7 +163,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await search.press('Enter');
   await heading(page, docs[2]);
   assert.equal(
-    await page.locator('.account-bar').getByText('项目管理员', { exact: true }).count(),
+    await page.locator('.account-bar .lead-badge, .account-bar .admin-badge').count(),
     0
   );
   assert.equal(
@@ -183,6 +183,9 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   assert.equal(await search.inputValue(), '外传');
   assert.equal(await page.evaluate(() => document.activeElement.textContent), names[2]);
   await click(page, '清空搜索');
+  await click(page, '项目操作 ' + labels[1]);
+  await click(page, '收藏 ' + labels[1]);
+  await click(page, '项目操作 ' + labels[1]);
   await click(page, '置顶 ' + labels[1]);
   await sort.selectOption('recent');
   await page.reload();
@@ -190,6 +193,8 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await rootPage.goto('/');
   await heading(rootPage, '项目库');
   await click(rootPage, labels[0]);
+  await rootPage.locator('.account-bar .admin-badge', { hasText: '管理员' }).waitFor();
+  await rootPage.locator('.account-bar .lead-badge', { hasText: '负责人' }).waitFor();
   await rootPage
     .getByRole('button', { name: docs[0], exact: true })
     .getByText('创建人 · 林舟')
@@ -203,10 +208,22 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await page.reload();
   await heading(page, '项目库');
   assert.equal(await rootPage.getByLabel('项目排序').inputValue(), 'name');
-  assert.equal(await rootPage.getByRole('button', { name: /^取消置顶/ }).count(), 0);
+  await click(rootPage, '项目操作 ' + labels[1]);
+  assert.deepEqual(
+    await rootPage.locator('.project-actions:popover-open button').allTextContents(),
+    ['收藏', '置顶', '删除']
+  );
+  await rootPage.keyboard.press('Escape');
   assert.equal(await sort.inputValue(), 'recent');
   assert.deepEqual(await choices.allTextContents(), [labels[1], labels[2], labels[0]]);
+  await click(page, '项目操作 ' + labels[1]);
+  assert.deepEqual(await page.locator('.project-actions:popover-open button').allTextContents(), [
+    '取消收藏',
+    '取消置顶'
+  ]);
   await click(page, '取消置顶 ' + labels[1]);
+  await click(page, '项目操作 ' + labels[1]);
+  await click(page, '取消收藏 ' + labels[1]);
   await sort.selectOption('name');
   for (const [size, width, height] of [
     ['desktop', 1440, 900],
@@ -224,6 +241,12 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
     await shot(page, size + '-library');
   }
   await page.setViewportSize({ width: 1440, height: 900 });
+  await click(page, '项目操作 ' + labels[0]);
+  assert.deepEqual(await page.locator('.project-actions:popover-open button').allTextContents(), [
+    '收藏',
+    '置顶'
+  ]);
+  await page.keyboard.press('Escape');
   await click(page, labels[0]);
   await page.locator('.project-header-meta .people-trigger').click();
   for (const name of ['沈青', '林舟'])
@@ -243,7 +266,8 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await click(page, labels[0]);
   await heading(page, extra[1]);
   const pane = page.locator('.file-pane:visible');
-  await page.locator('.account-bar').getByText('项目管理员', { exact: true }).waitFor();
+  await page.locator('.account-bar .lead-badge', { hasText: '负责人' }).waitFor();
+  assert.equal(await page.locator('.account-bar .admin-badge').count(), 0);
   await pane
     .getByRole('button', { name: docs[0], exact: true })
     .getByText('创建人 · 林舟')

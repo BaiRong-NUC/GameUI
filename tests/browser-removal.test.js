@@ -323,7 +323,10 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   await root.getByRole('button', { name: /查看项目成员/ }).click();
   await dialog.locator('.admin-badge', { hasText: '管理员' }).waitFor();
   await click(root, '关闭');
-  const deleteProject = () => click(root, '删除项目 浏览器隔离项目');
+  const deleteProject = async () => {
+    await click(root, '项目操作 浏览器隔离项目');
+    await click(root, '删除项目 浏览器隔离项目');
+  };
   await deleteProject();
   await click(root, '继续删除');
   const permanently = dialog.getByRole('button', { name: '永久删除项目' });

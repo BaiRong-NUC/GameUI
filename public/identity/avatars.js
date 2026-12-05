@@ -18,6 +18,13 @@ function sortedPeople(project) {
   );
 }
 
+export function roleBadges(isAdmin, isLead) {
+  const badges = [];
+  if (isAdmin) badges.push(el('small', '管理员', 'admin-badge'));
+  if (isLead) badges.push(el('small', '负责人', 'lead-badge'));
+  return badges;
+}
+
 export function openProjectPeople(project, onLeadChanged, title = '项目成员') {
   const people = sortedPeople(project);
   const leads = new Set(project.leads.map((person) => person.id));
@@ -32,8 +39,7 @@ export function openProjectPeople(project, onLeadChanged, title = '项目成员'
   const entries = people.map((person) => {
     const entry = el(onLeadChanged ? 'label' : 'div', null, 'person-line');
     const roles = el('span', null, 'person-roles');
-    if (person.admin || person.role === 'owner') roles.append(el('small', '管理员', 'admin-badge'));
-    if (leads.has(person.id)) roles.append(el('small', '负责人', 'lead-badge'));
+    roles.append(...roleBadges(person.admin || person.role === 'owner', leads.has(person.id)));
     if (!roles.childElementCount) roles.append(el('small', roleName[person.role]));
     entry.append(avatar(person), el('strong', person.name), roles);
     if (onLeadChanged) {

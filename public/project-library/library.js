@@ -17,6 +17,7 @@ function preferences(userId) {
   const data = {
     sort: saved?.sort === 'recent' ? 'recent' : 'name',
     pinned: ids(saved?.pinned),
+    favorites: ids(saved?.favorites),
     recent: ids(saved?.recent)
   };
   function save() {
@@ -125,29 +126,52 @@ export function projectLibrary(user, refresh, choose, create) {
       const owner = el('p', ownerLabel(p), 'library-owner');
       owner.id = `library-owner-${p.id}`;
       choice.setAttribute('aria-describedby', owner.id);
-      const isPinned = pinned.has(p.id);
-      const pin = button(
-        isPinned ? '★' : '☆',
-        async () => {
+      const menu = el('div', null, 'project-actions');
+      menu.popover = 'auto';
+      menu.id = `project-actions-${p.id}`;
+      const more = el('button', '•••', 'project-more');
+      more.type = 'button';
+      more.setAttribute('popovertarget', menu.id);
+      more.title = `项目操作 ${name}`;
+      more.setAttribute('aria-label', more.title);
+      function preferenceAction(key, label, active) {
+        const action = active ? `取消${label}` : label;
+        const toggle = button(action, async () => {
+          menu.hidePopover();
           if (!(await stillVisible(p.id))) return;
-          data.pinned = isPinned ? data.pinned.filter((id) => id !== p.id) : [...data.pinned, p.id];
+          data[key] = active ? data[key].filter((id) => id !== p.id) : [...data[key], p.id];
           save();
           draw();
-          list.querySelector(`[data-pin="${p.id}"]`)?.focus();
-        },
-        'project-pin'
+          list.querySelector(`[popovertarget="${menu.id}"]`)?.focus();
+        });
+        toggle.setAttribute('aria-label', `${action} ${name}`);
+        return toggle;
+      }
+      const favorite = data.favorites.includes(p.id);
+      menu.append(
+        preferenceAction('favorites', '收藏', favorite),
+        preferenceAction('pinned', '置顶', pinned.has(p.id))
       );
-      pin.dataset.pin = p.id;
-      pin.title = `${isPinned ? '取消置顶' : '置顶'} ${name}`;
-      pin.setAttribute('aria-label', pin.title);
-      pin.setAttribute('aria-pressed', String(isPinned));
       const team = el('div', null, 'library-team');
       team.append(owner, projectPeople(p, user.admin ? refresh : undefined));
-      card.append(choice, team, pin);
+      card.append(choice, team, more, menu);
+      if (favorite) {
+        const mark = el('span', '★', 'project-favorite');
+        mark.title = '已收藏';
+        mark.setAttribute('aria-label', mark.title);
+        card.append(mark);
+      }
       if (user.admin) {
-        const remove = button('删除', () => reviewProjectRemoval(p, refresh), 'project-remove');
+        const remove = button(
+          '删除',
+          () => {
+            menu.hidePopover();
+            return reviewProjectRemoval(p, refresh);
+          },
+          'project-remove'
+        );
         remove.setAttribute('aria-label', `删除项目 ${name}`);
-        card.append(remove);
+        menu.append(remove);
       }
       list.append(card);
     }
@@ -211,7 +235,7 @@ export function projectLibrary(user, refresh, choose, create) {
       nameCounts.clear();
       for (const p of list) nameCounts.set(p.name, (nameCounts.get(p.name) || 0) + 1);
       const allowed = new Set(list.map((p) => p.id));
-      for (const field of ['recent', 'pinned'])
+      for (const field of ['recent', 'pinned', 'favorites'])
         data[field] = data[field].filter((id) => allowed.has(id));
       save();
       draw();

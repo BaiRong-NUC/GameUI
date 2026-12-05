@@ -21,8 +21,11 @@ async function checkProjectAccess({ admin, member, click, chooseProject, shot })
   const choices = member.locator('.project-choice');
   await choices.first().waitFor();
   assert.deepEqual(await choices.allTextContents(), ['项目 A', '项目 B']);
+  await click(member, '项目操作 项目 B');
   await click(member, '置顶 项目 B');
+  await click(member, '项目操作 项目 B');
   await member.getByRole('button', { name: '取消置顶 项目 B' }).waitFor();
+  await member.keyboard.press('Escape');
   await member.getByLabel('项目排序').selectOption('recent');
   assert.deepEqual(await choices.allTextContents(), ['项目 B', '项目 A']);
   await shot(member, '11-pinned-projects');

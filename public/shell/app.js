@@ -26,7 +26,7 @@ import { importDelivery } from '../imports/import-delivery.js';
 import { auth } from '../identity/login.js';
 import { projectFiles } from '../project-files/files.js';
 import { timeline } from '../releases/timeline.js';
-import { avatar, projectPeople } from '../identity/avatars.js';
+import { avatar, projectPeople, roleBadges } from '../identity/avatars.js';
 import { canRemoveRelease, removeReleaseButton } from '../releases/release-removal.js';
 
 const root = $('#app'),
@@ -262,20 +262,13 @@ async function loadDocs(result, retryMissingRelease = true) {
 function profile(project) {
   const footer = el('footer', null, 'account-bar');
   const identity = el('span', null, 'profile-identity');
+  const isAdmin = user.admin || project?.role === 'owner';
+  const isLead = project?.leads.some((person) => person.id === user.id);
+  const role = roleName[project?.role] ?? (projects.length ? '工作台成员' : '暂无项目');
   identity.append(
-    el(
-      'span',
-      `${user.name} · ${roleName[project?.role] ?? (user.admin ? '管理员' : projects.length ? '工作台成员' : '暂无项目')}`
-    )
+    el('span', isAdmin ? user.name : `${user.name} · ${role}`),
+    ...roleBadges(isAdmin, isLead)
   );
-  if (
-    project &&
-    !user.admin &&
-    project.role !== 'owner' &&
-    project.permissions.includes('invite')
-  ) {
-    identity.append(el('small', '项目管理员', 'profile-admin'));
-  }
   footer.append(
     avatar(user),
     identity,
