@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { chromium } from 'playwright-core';
+import { checkBrowserCorrections } from './browser-corrections.js';
 import { unzipSync } from 'fflate';
 import { fixture } from './fixture.js';
 import { service } from './service.js';
@@ -58,7 +59,7 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
   const artist = await join('designer', '美术验收'),
     dev = await join('developer', '研发验收');
   async function publish(zip, note, first) {
-    await click(artist, first ? '导入 PS 交付' : '导入新版');
+    await click(artist, first ? '新增设计文件' : '为此文件导入新版');
     let uploadPath = zip;
     if (!first) {
       uploadPath = path.join(dir, 'PS导出文件夹');
@@ -79,7 +80,15 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
     await artist.getByText('● 草稿待确认').waitFor();
     await click(artist, '确认交付');
     await artist.getByRole('dialog').getByText('相对上次确认交付').waitFor();
-    if (!first) await artist.screenshot({ path: path.join(dir, 'publish.png') });
+    if (!first) {
+      await artist.waitForFunction(() => {
+        const imgs = [...document.querySelectorAll('.confirm-pair img')];
+        return imgs.length === 2 && imgs.every((i) => i.complete && i.naturalWidth);
+      });
+      await artist.getByText('交付 V1 · 素材 V1', { exact: true }).waitFor();
+      await artist.getByText('交付 V2 · 素材 V2', { exact: true }).waitFor();
+      await artist.screenshot({ path: path.join(dir, 'publish.png') });
+    } else await artist.getByText('首次确认交付，全部素材列为新增。').waitFor();
     await click(artist, '确认并发布');
     await artist.getByText('● 已确认交付').waitFor();
   }
@@ -140,6 +149,7 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
   await click(dev, '交付记录');
   await dev.getByText('修改 1 项').click();
   await dev.screenshot({ path: path.join(dir, 'release.png') });
+  await checkBrowserCorrections({ admin, artist, dev, dir, click, files });
   assert.deepEqual(errors, []);
   console.log('浏览器验收截图和两张切图 ZIP：' + dir);
 });
