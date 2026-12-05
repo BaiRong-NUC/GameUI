@@ -135,4 +135,17 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
     await dev.getByLabel('当前项目').locator('option:checked').textContent(),
     '雾岭勘探 · 设计组'
   );
+  await click(admin, '关闭');
+  await admin.getByLabel('当前项目').selectOption({ label: '雾岭勘探 · 设计组' });
+  await click(admin, '成员管理');
+  admin.once('dialog', (d) => d.accept());
+  await admin
+    .locator('.history-line')
+    .filter({ hasText: '研发验收' })
+    .getByRole('button', { name: '移出项目' })
+    .click();
+  await admin.getByLabel('研发验收的项目角色').waitFor({ state: 'detached' });
+  await dev.reload();
+  await dev.getByRole('heading', { name: '暂无可访问的项目' }).waitFor();
+  await dev.getByText('研发验收 · 暂无项目').waitFor();
 }

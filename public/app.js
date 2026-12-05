@@ -211,7 +211,7 @@ function render() {
   const profile = el('footer');
   profile.append(
     el('b', user.name.slice(0, 1), 'avatar'),
-    el('span', `${user.name} · ${roleName[project?.role] ?? '管理员'}`),
+    el('span', `${user.name} · ${roleName[project?.role] ?? (user.admin ? '管理员' : '暂无项目')}`),
     button(
       '退出',
       async () => {
@@ -236,14 +236,19 @@ function render() {
     const empty = el('section', null, 'welcome');
     empty.append(
       el('span', project ? '设计文件' : '工作空间', 'eyebrow'),
-      el('h1', project ? '项目还没有可查看的交付' : '创建第一个项目'),
+      el(
+        'h1',
+        project ? '项目还没有可查看的交付' : user.admin ? '创建第一个项目' : '暂无可访问的项目'
+      ),
       el(
         'p',
         project
           ? perms.includes('upload')
             ? '导入 Photoshop 导出的画板、图层和切图，开始第一版交付。'
             : '确认后的设计交付会显示在这里。'
-          : '项目用于管理设计文件、版本和成员权限。',
+          : user.admin
+            ? '项目用于管理设计文件、版本和成员权限。'
+            : '请使用项目管理员发给你的邀请链接加入项目。',
         'muted'
       )
     );
