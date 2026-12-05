@@ -7,13 +7,16 @@ import test from 'node:test';
 import { chromium } from 'playwright-core';
 import { service } from './service.js';
 import { boardMoveFixture } from './scope-fixture.js';
+import { checkIntegratedDelivery } from './integrated-delivery.js';
 
-test('浏览器 · 工作台注册、分配已有账号与旧邀请', async (t) => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gameui-invite-ui-'));
-  const server = service(dir);
+test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中间版与共享图片取件', async (t) => {
+  const preview = process.env.GAMEUI_INTEGRATION_PREVIEW;
+  if (preview) await fs.mkdir(preview, { recursive: true });
+  const dir = await fs.mkdtemp(path.join(preview || os.tmpdir(), 'gameui-invite-ui-'));
+  const server = service(path.join(dir, 'data'));
   t.after(async () => {
     await server.stop();
-    await fs.rm(dir, { recursive: true, force: true });
+    if (!preview) await fs.rm(dir, { recursive: true, force: true });
   });
   await server.start();
   const browser = await chromium.launch(
@@ -29,7 +32,7 @@ test('浏览器 · 工作台注册、分配已有账号与旧邀请', async (t) 
     page.setDefaultTimeout(10000);
     return page;
   }
-  const evidence = process.env.GAMEUI_INVITE_EVIDENCE;
+  const evidence = process.env.GAMEUI_INVITE_EVIDENCE || (preview && path.join(dir, 'evidence'));
   if (evidence) await fs.mkdir(evidence, { recursive: true });
   const shot = async (page, name, mask = []) => {
     if (evidence)
@@ -40,6 +43,10 @@ test('浏览器 · 工作台注册、分配已有账号与旧邀请', async (t) 
       });
   };
   const password = randomUUID();
+  if (preview) {
+    await fs.writeFile(path.join(dir, 'preview-login.txt'), `root / 远山\n${password}\n`);
+    console.log(`联合验收临时目录 ${dir}`);
+  }
   const click = (page, name) => page.getByRole('button', { name, exact: true }).click();
   const heading = (page, name) => page.getByRole('heading', { name, exact: true }).waitFor();
   async function credentials(page, name, submit) {
@@ -50,7 +57,7 @@ test('浏览器 · 工作台注册、分配已有账号与旧邀请', async (t) 
   const admin = await page(),
     member = await page();
   await admin.goto(server.url);
-  await credentials(admin, '工作台管理员', '建立工作台');
+  await credentials(admin, 'root', '建立工作台');
   await click(admin, '邀请注册工作台');
   await click(admin, '生成注册链接');
   const link = admin.getByLabel('邀请链接');
@@ -96,7 +103,9 @@ test('浏览器 · 工作台注册、分配已有账号与旧邀请', async (t) 
   await shot(retry, '04-invite-used');
   await retry.close();
   async function chooseProject(page, name) {
-    await page.getByLabel('当前项目').selectOption({ label: name });
+    await click(page, '当前项目');
+    await page.getByLabel('搜索项目名称').fill(name);
+    await click(page, name);
     await page.getByText('设计工作台　 /　 ' + name, { exact: true }).waitFor();
   }
   async function findAccount() {
@@ -152,5 +161,6 @@ test('浏览器 · 工作台注册、分配已有账号与旧邀请', async (t) 
   await credentials(legacy, '项目邀请用户', '设置密码并加入');
   await legacy.getByText('项目邀请用户 · 研发', { exact: true }).waitFor();
   await shot(legacy, '10-project-invite');
+  await checkIntegratedDelivery({ admin, member, dir, click, chooseProject, shot });
   assert.deepEqual(errors, []);
 });

@@ -123,4 +123,13 @@ GAMEUI_DATA="$(mktemp -d)" GAMEUI_PORT=0 ./tool/gameui.sh start
 
 服务端和客户端都使用 `.js`。`package.json` 的 `type: module` 启用 ECMAScript 模块。Photoshop 的单文件脚本使用宿主要求的 `.jsx`。开发验收在单独的检出目录执行 `npm ci --include=dev --include=optional`、`npm run format:check` 和 `npm test`。真实浏览器验收用 `npm run test:browser`，可通过 `GAMEUI_BROWSER` 指定 Chromium 可执行文件。
 
+要保留一次 Edge 联合验收的样例，可在 PowerShell 执行以下命令。测试会在指定目录下新建独立子目录，并在结束时输出其位置。
+
+```powershell
+$env:GAMEUI_INTEGRATION_PREVIEW = Join-Path $PWD '.test-runs\integration'
+node --test tests/workspace-invites.browser.test.js
+```
+
+子目录中的 `data` 是本次数据库，`preview-login.txt` 保存临时账号和密码。管理员 `root` 可管理项目与删除交付，`远山` 在项目 A 是研发，在项目 B 是访客。截图在 `evidence`，`V3-shared.png` 和 `V4-shared.png` 是删除 V2 后从素材库下载的两份文件，`download-sha256.json` 记录它们与 V2 原始切图的散列。要体验该状态，将 `GAMEUI_DATA` 指向这个 `data` 目录，设置 `GAMEUI_HOST=127.0.0.1` 和 `GAMEUI_PORT=0` 后运行 `npm start`，浏览器打开启动日志中的地址。
+
 [查看验收记录和已知差距](docs/验收.md)
