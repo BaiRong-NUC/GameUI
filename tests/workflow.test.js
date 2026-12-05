@@ -6,6 +6,7 @@ import { service } from './service.js';
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import { digest } from '../server/storage.js';
 import { checkCorrections } from './corrections.js';
+import { checkImportScope } from './import-scope.js';
 import { fixture } from './fixture.js';
 
 test('项目邀请 → PS 导入 → 按素材去重 → 确认交付 → 历史取件与重启', async (t) => {
@@ -80,6 +81,15 @@ test('项目邀请 → PS 导入 → 按素材去重 → 确认交付 → 历史
     return f;
   }
   const endpoint = `/projects/${pid}/import`;
+  async function reviewedImport(data) {
+    data.set('intent', 'review');
+    const { review } = await request('designer', endpoint, data);
+    data.delete('intent');
+    const scope = review.scope ?? 'full';
+    data.set('scope', scope);
+    data.set('reviewToken', review.choices[scope].token);
+    return request('designer', endpoint, data);
+  }
   await request('developer', endpoint, {}, 403);
   await request('viewer', endpoint, {}, 403);
   const first = await request('designer', endpoint, upload(files.v1, '首版画板与四张游戏切图'));
@@ -104,7 +114,7 @@ test('项目邀请 → PS 导入 → 按素材去重 → 确认交付 → 历史
   assert.ok(board.layers.some((l) => l.type === 'layer'));
   if (files.real) assert.ok(board.layers.some((l) => l.type === 'text'));
   await request('designer', `/releases/${rid}/confirm`, {});
-  const v2 = await request('designer', endpoint, upload(files.v2, '调整导航标记配色', rid, doc));
+  const v2 = await reviewedImport(upload(files.v2, '调整导航标记配色', rid, doc));
   const secondRow = await request('designer', `/releases/${v2.id}`);
   assert.deepEqual(
     secondRow.summary.changed.map((i) => i.id),
@@ -113,7 +123,7 @@ test('项目邀请 → PS 导入 → 按素材去重 → 确认交付 → 历史
   assert.equal(secondRow.summary.added.length + secondRow.summary.removed.length, 0);
   const nums = secondRow.items.filter((i) => i.kind === 'slice').map((i) => i.number);
   assert.deepEqual(nums.sort(), [1, 1, 1, 2]);
-  const reimport = await request('designer', endpoint, upload(files.v2, '重试', v2.id, doc));
+  const reimport = await reviewedImport(upload(files.v2, '重试', v2.id, doc));
   assert.equal(reimport.id, v2.id);
   assert.ok(reimport.duplicate);
   const selectedEntries = unzipSync(fs.readFileSync(files.v2));
@@ -219,11 +229,7 @@ test('项目邀请 → PS 导入 → 按素材去重 → 确认交付 → 历史
   entries[manifest] = strToU8(JSON.stringify(m));
   const delta = path.join(dir, '增删验收.zip');
   fs.writeFileSync(delta, zipSync(entries));
-  const changed = await request(
-    'designer',
-    endpoint,
-    upload(delta, '以新图层替换旧图层', replaced.id, doc)
-  );
+  const changed = await reviewedImport(upload(delta, '以新图层替换旧图层', replaced.id, doc));
   assert.equal(changed.summary.added.length, 1);
   assert.equal(changed.summary.removed.length, 1);
   await server.stop();
@@ -265,6 +271,7 @@ test('项目邀请 → PS 导入 → 按素材去重 → 确认交付 → 历史
     board,
     firstRow
   });
+  await checkImportScope({ request, endpoint, files, data });
   if (originalHash) assert.equal(digest(fs.readFileSync(files.original)), originalHash);
   console.log(
     JSON.stringify({
