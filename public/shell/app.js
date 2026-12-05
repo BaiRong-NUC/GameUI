@@ -15,7 +15,7 @@ import { roleName } from '../identity/roles.js';
 import { boardView } from '../boards/board.js';
 import { assetView, history } from '../assets/assets.js';
 import { compare } from '../releases/comparison.js';
-import { projectLibrary, ownerLabel } from '../project-library/library.js';
+import { projectLibrary } from '../project-library/library.js';
 import { memberSettings } from '../settings/members.js';
 import { confirmDelivery } from '../releases/confirm.js';
 import { boardPacks } from '../releases/packs.js';
@@ -122,7 +122,13 @@ async function refreshAccess() {
   const previous = projects.find((p) => p.id === state.project);
   if (!(await loadProjects())) return;
   const current = projects.find((p) => p.id === state.project);
-  if ((state.project && (!current || previous?.role !== current.role)) || state.page === 'settings')
+  if (
+    (state.project &&
+      (!current ||
+        previous?.role !== current.role ||
+        previous?.permissions.includes('invite') !== current.permissions.includes('invite'))) ||
+    state.page === 'settings'
+  )
     return applyLocation();
   if (state.page === 'project' || hadSettings !== !!(user.admin || managedProjects().length))
     render();
@@ -315,10 +321,7 @@ function render(compareFrom) {
   const header = el('header', null, 'topbar project-bar'),
     crumb = el('span', '设计工作台　 /　 ' + projectLabel, 'crumb');
   const headerMeta = el('div', null, 'project-header-meta');
-  headerMeta.append(
-    el('span', '项目' + ownerLabel(project), 'header-owner'),
-    projectPeople(project, user.admin ? refreshAccess : undefined)
-  );
+  headerMeta.append(projectPeople(project, user.admin ? refreshAccess : undefined));
   if (canManage) headerMeta.append(settingsButton());
   header.append(crumb, headerMeta);
   main.append(header);
@@ -393,7 +396,7 @@ function render(compareFrom) {
   if (
     !row.confirmed &&
     doc.canEdit &&
-    (user.admin || row.author === user.id) &&
+    (perms.includes('invite') || row.author === user.id) &&
     !doc.releases.some((release) => release.parentNumber === row.number)
   )
     actions.append(

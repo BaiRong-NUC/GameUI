@@ -28,8 +28,8 @@ function preferences(userId) {
   return { data, save };
 }
 
-export function ownerLabel(project) {
-  return '负责人 · ' + (project.lead?.name || '暂未指定');
+function ownerLabel(project) {
+  return '负责人 · ' + (project.leads.map((person) => person.name).join('、') || '暂未指定');
 }
 
 export function projectLibrary(user, refresh, choose, create) {

@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { chromium } from 'playwright-core';
 import { unzipSync, zipSync, strToU8, strFromU8 } from 'fflate';
@@ -163,7 +162,13 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await search.fill('外传');
   await search.press('Enter');
   await heading(page, docs[2]);
-  await page.getByText('项目负责人 · 暂未指定', { exact: true }).waitFor();
+  assert.equal(
+    await page
+      .locator('.project-header-meta')
+      .getByText(/负责人/)
+      .count(),
+    0
+  );
   await page.locator('.project-header-meta .people-trigger').click();
   await heading(page, '项目成员');
   assert.equal(await page.getByRole('button', { name: '保存负责人' }).count(), 0);
@@ -182,11 +187,11 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await heading(rootPage, '项目库');
   await click(rootPage, labels[0]);
   await rootPage.locator('.project-header-meta .people-trigger').click();
-  await rootPage.getByLabel('项目负责人', { exact: true }).selectOption({ label: '林舟' });
+  await rootPage.getByRole('checkbox', { name: '设 林舟 为项目负责人' }).check();
   await click(rootPage, '保存负责人');
-  await rootPage.getByText('项目负责人 · 林舟', { exact: true }).waitFor();
+  await rootPage.getByRole('dialog').waitFor({ state: 'hidden' });
   await click(rootPage, '返回项目库');
-  await rootPage.getByText('负责人 · 林舟', { exact: true }).waitFor();
+  await rootPage.getByText('负责人 · 沈青、林舟', { exact: true }).waitFor();
   await page.reload();
   await heading(page, '项目库');
   assert.equal(await rootPage.getByLabel('项目排序').inputValue(), 'name');
@@ -204,20 +209,27 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
     await search.press('ArrowDown');
     assert.equal(await page.evaluate(() => document.activeElement.textContent), labels[0]);
     assert.deepEqual(await page.locator('.library-owner').allTextContents(), [
-      '负责人 · 林舟',
+      '负责人 · 沈青、林舟',
       '负责人 · 沈青',
-      '负责人 · 暂未指定'
+      '负责人 · 沈青'
     ]);
     await shot(page, size + '-library');
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await click(page, labels[0]);
-  await page.getByText('项目负责人 · 林舟', { exact: true }).waitFor();
+  await page.locator('.project-header-meta .people-trigger').click();
+  for (const name of ['沈青', '林舟'])
+    await page
+      .locator('.person-line')
+      .filter({ has: page.getByText(name, { exact: true }) })
+      .getByText('负责人', { exact: true })
+      .waitFor();
+  await click(page, '关闭');
   await click(page, '返回项目库');
   await page.goBack();
-  await page.getByText('项目负责人 · 林舟').waitFor();
+  await page.locator('.project-header-meta .people-trigger').waitFor();
   await page.reload();
-  await page.getByText('项目负责人 · 林舟').waitFor();
+  await page.locator('.project-header-meta .people-trigger').waitFor();
   await page.goForward();
   await heading(page, '项目库');
   await click(page, labels[0]);
@@ -248,7 +260,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await post(admin, `/projects/${ids[0]}/groups`, { data: { name: '管理员目录' } });
   await page.reload();
   await pane.getByText('管理员目录', { exact: true }).waitFor();
-  assert.equal(await pane.getByRole('button', { name: '管理分组 管理员目录' }).count(), 0);
+  assert.equal(await pane.getByRole('button', { name: '管理分组 管理员目录' }).count(), 1);
   assert.equal(await pane.locator('.group-creator').filter({ hasText: '林舟' }).count(), 2);
   await click(page, '排序与筛选');
   await page.getByLabel('分组创建人').selectOption({ label: '林舟' });
@@ -455,19 +467,9 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await page.goto('/?project=' + ids[3]);
   await heading(page, '项目库');
   assert.equal(new URL(page.url()).searchParams.has('project'), false);
-  await page.goto('/?settings=members');
-  await heading(page, '项目库');
-  assert.equal(await page.locator('.member-settings').count(), 0);
   await page.goto('/?project=' + ids[1]);
   await heading(page, docs[1]);
   assert.equal(await page.getByRole('button', { name: '新建分组' }).count(), 0);
-  // Legacy non-root owners are provisioned outside the three assignable member roles.
-  const db = new DatabaseSync(path.join(dir, 'data', 'studio.sqlite'));
-  try {
-    db.prepare("UPDATE members SET role='owner' WHERE pid=? AND uid=?").run(ids[0], member.id);
-  } finally {
-    db.close();
-  }
   await page.reload();
   await click(page, '设置');
   await heading(page, '成员管理');
@@ -508,6 +510,38 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await click(rootPage, '确认移除');
   await account.waitFor({ state: 'detached' });
   assert.equal((await ctx.request.get('/api/projects')).status(), 401);
+  for (const name of ['Aria', 'Ava', 'Orion', 'River']) {
+    const registration = await browser.newContext({ baseURL: server.url });
+    const { token } = await post(admin, `/projects/${ids[3]}/invites`, {
+      data: { role: 'designer' }
+    });
+    await post(registration, `/invites/${token}/accept`, { data: { name, password } });
+    await registration.close();
+  }
+  await rootPage.goto('/?project=' + ids[3]);
+  const team = rootPage.getByRole('button', { name: '查看项目成员，共 5 人' });
+  await team.getByText('…', { exact: true }).waitFor();
+  await team.click();
+  const people = rootPage.locator('.people-list .person-line:visible');
+  assert.equal(await people.first().locator('strong').textContent(), '沈青');
+  const findPerson = rootPage.getByRole('searchbox', { name: '搜索成员姓名' });
+  await findPerson.fill('  ori  ');
+  assert.deepEqual(await people.locator('strong').allTextContents(), ['Orion']);
+  await people.getByRole('checkbox').check();
+  await findPerson.fill('xyz');
+  await rootPage.getByText('没有匹配的成员').waitFor();
+  await click(rootPage, '保存负责人');
+  await rootPage.getByRole('dialog').waitFor({ state: 'hidden' });
+  await rootPage.reload();
+  await team.click();
+  assert.deepEqual(await people.locator('strong').allTextContents(), [
+    '沈青',
+    'Orion',
+    'Aria',
+    'Ava',
+    'River'
+  ]);
+  assert.equal(await people.locator('.lead-badge').count(), 2);
   assert.deepEqual(errors, []);
   console.log(`项目库、成员与文件验收 ${server.url} ${dir}`);
 });

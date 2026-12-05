@@ -69,7 +69,10 @@
 }
 .library-owner {
   color: var(--muted);
-  overflow-wrap: anywhere;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .library-team {
   display: flex;

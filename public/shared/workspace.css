@@ -36,13 +36,8 @@
   padding-block: 10px;
   gap: 12px;
 }
-.project-bar .crumb,
-.header-owner {
+.project-bar .crumb {
   overflow-wrap: anywhere;
-}
-.header-owner {
-  color: var(--forest);
-  font-weight: 600;
 }
 .project-header-meta {
   justify-content: flex-end;

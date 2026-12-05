@@ -53,12 +53,51 @@
   color: var(--muted);
   font-size: 12px;
 }
+.people-trigger .people-more {
+  background: #eaf1ec;
+  color: var(--forest);
+}
+.people-search {
+  width: 100%;
+  margin-bottom: 10px;
+  background: var(--paper);
+}
+.people-list {
+  max-height: min(52dvh, 390px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.people-empty {
+  padding: 18px;
+  text-align: center;
+  color: var(--muted);
+}
+.person-line .lead-badge {
+  color: var(--forest);
+  background: #e7f1e9;
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-weight: 600;
+}
+.person-line:last-of-type {
+  border-bottom: 0;
+}
 .person-line {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 10px 0;
   border-bottom: 1px solid var(--line);
+}
+.person-line input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  flex: none;
+  accent-color: var(--forest);
+}
+label.person-line {
+  cursor: pointer;
 }
 .person-line strong {
   overflow-wrap: anywhere;

@@ -1,4 +1,4 @@
-import { api, button, close, el, field, form, modal, notice, select } from '../shared/ui.js';
+import { api, button, close, el, form, input, modal, notice } from '../shared/ui.js';
 import { roleName } from './roles.js';
 
 export function avatar(person) {
@@ -10,49 +10,80 @@ export function avatar(person) {
 }
 
 export function projectPeople(project, onLeadChanged) {
+  const leads = new Set(project.leads.map((person) => person.id));
+  const priority = (person) =>
+    person.admin ? 0 : person.role === 'owner' ? 1 : leads.has(person.id) ? 2 : 3;
   const people = [...project.members].sort(
-    (a, b) => Number(b.id === project.lead?.id) - Number(a.id === project.lead?.id)
+    (a, b) => priority(a) - priority(b) || a.name.localeCompare(b.name, 'zh-CN') || a.id - b.id
   );
   const trigger = button(
     '',
     () => {
       const list = modal('项目成员');
-      for (const person of people) {
-        const entry = el('div', null, 'person-line');
+      const search = input('memberSearch', 'search');
+      search.placeholder = '搜索成员姓名';
+      search.setAttribute('aria-label', search.placeholder);
+      search.className = 'people-search';
+      const roster = el('div', null, 'people-list');
+      const empty = el('p', '没有匹配的成员', 'people-empty');
+      empty.setAttribute('role', 'status');
+      const entries = people.map((person) => {
+        const entry = el(onLeadChanged ? 'label' : 'div', null, 'person-line');
         entry.append(
           avatar(person),
           el('strong', person.name),
-          el('small', (person.id === project.lead?.id ? '负责人 · ' : '') + roleName[person.role])
+          el(
+            'small',
+            leads.has(person.id) ? '负责人' : roleName[person.role],
+            leads.has(person.id) ? 'lead-badge' : ''
+          )
         );
-        list.append(entry);
+        if (onLeadChanged) {
+          const check = input('lead', 'checkbox', String(person.id));
+          check.checked = leads.has(person.id);
+          check.setAttribute('aria-label', `设 ${person.name} 为项目负责人`);
+          entry.append(check);
+        }
+        return entry;
+      });
+      if (!people.length) {
+        list.append(el('p', '本项目暂无成员', 'muted'));
+        return;
       }
-      if (!people.length) list.append(el('p', '本项目暂无成员', 'muted'));
-      if (onLeadChanged && people.length) {
-        const lead = select(
-          [['', '暂未指定'], ...people.map((person) => [person.id, person.name])],
-          project.lead?.id ?? ''
-        );
-        lead.setAttribute('aria-label', '项目负责人');
-        form(list, '保存负责人', async () => {
-          const uid = lead.value ? Number(lead.value) : null;
-          await api(`/projects/${project.id}/lead`, { uid }, 'PATCH');
+      roster.append(...entries, empty);
+      empty.hidden = true;
+      search.oninput = () => {
+        const query = search.value.trim().toLocaleLowerCase();
+        let visible = 0;
+        entries.forEach((entry, i) => {
+          entry.hidden = !people[i].name.toLocaleLowerCase().includes(query);
+          if (!entry.hidden) visible++;
+        });
+        empty.hidden = visible > 0;
+        roster.scrollTop = 0;
+      };
+      list.append(search);
+      if (onLeadChanged) {
+        form(list, '保存负责人', async (values) => {
+          const uids = values.getAll('lead').map(Number);
+          await api(`/projects/${project.id}/lead`, { uids, previous: [...leads] }, 'PATCH');
           close();
           await onLeadChanged();
-          notice(
-            uid === null
-              ? '已清除项目负责人'
-              : `项目负责人已更新为 ${lead.selectedOptions[0].textContent}`
-          );
-        })(field('项目负责人', lead));
-      }
+          notice('项目负责人已更新');
+        })(el('p', '可勾选多位负责人。全部取消后由工作台管理员接任。', 'muted'), roster);
+      } else list.append(roster);
+      search.focus();
     },
     'people-trigger'
   );
   trigger.setAttribute('aria-label', `查看项目成员，共 ${people.length} 人`);
   trigger.setAttribute('aria-haspopup', 'dialog');
   for (const person of people.slice(0, 4)) trigger.append(avatar(person));
-  trigger.append(
-    el('span', people.length > 4 ? `+${people.length - 4}` : `${people.length} 人`, 'people-count')
-  );
+  if (people.length > 4) {
+    const more = el('span', '…', 'person-avatar people-more');
+    more.setAttribute('aria-hidden', 'true');
+    trigger.append(more);
+  }
+  trigger.append(el('span', `${people.length} 人`, 'people-count'));
   return trigger;
 }

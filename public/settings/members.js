@@ -83,10 +83,12 @@ export function memberSettings(user, projects, initialId, projectLabel, refreshP
         }
         for (const m of account.projects) {
           const row = el('div', null, 'account-project');
-          const lead = catalogue.find((p) => p.id === m.id)?.lead;
+          const isLead = catalogue
+            .find((p) => p.id === m.id)
+            ?.leads.some((person) => person.id === account.id);
           row.append(
             el('span', projectLabel(m)),
-            el('span', (lead?.id === account.id ? '负责' : '参与') + ' · ' + roleName[m.role])
+            el('span', (isLead ? '负责' : '参与') + ' · ' + roleName[m.role])
           );
           if (!account.admin) {
             const role = select(
