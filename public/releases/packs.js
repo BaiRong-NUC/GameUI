@@ -1,16 +1,5 @@
-import {
-  $,
-  api,
-  el,
-  notice,
-  button,
-  link,
-  input,
-  field,
-  modal,
-  close,
-  form
-} from '../shared/ui.js';
+import { api, el, notice, button, link, input, field, modal, close, form } from '../shared/ui.js';
+import { filePicker } from '../imports/file-picker.js';
 
 export function boardPacks(parent, row, board, permissions, canAttach, reload) {
   const base = `/releases/${row.id}/boards/${board.id}/packs`;
@@ -20,21 +9,35 @@ export function boardPacks(parent, row, board, permissions, canAttach, reload) {
         const body = modal('挂接普通切图包'),
           name = input('name'),
           file = input('file', 'file');
-        body.append(
-          el(
-            'p',
-            `基于交付 V${row.number} · ${board.name} V${board.number}。同名包更新后形成新草稿。`
-          )
-        );
+        const context = el('div', null, 'pack-context');
+        context.append(el('strong', board.name), el('small', `交付 V${row.number}`));
+        body.append(context);
         name.required = file.required = true;
+        name.placeholder = '例如：导航图标';
         file.accept = '.zip';
-        form(body, '保存切图包草稿', async (data) => {
-          data.set('revision', row.revision);
-          const result = await api(base, data);
-          close();
-          await reload(result);
-          notice(result.duplicate ? '切图包内容相同' : '切图包已保存为草稿');
-        })(field('切图包名称', name), field('普通切图 ZIP', file));
+        let suggestedName = '';
+        file.addEventListener('change', () => {
+          const next = (file.files[0]?.name ?? '').replace(/\.zip$/i, '');
+          if (!name.value.trim() || name.value === suggestedName) name.value = next;
+          suggestedName = next;
+          body.querySelector('.error').textContent = '';
+        });
+        form(
+          body,
+          '保存切图包草稿',
+          async (data) => {
+            data.set('revision', row.revision);
+            const result = await api(base, data);
+            close();
+            await reload(result);
+            notice(result.duplicate ? '切图包内容相同' : '切图包已保存为草稿');
+          },
+          '正在检查切图包…'
+        )(
+          filePicker(file, 'pack').label,
+          field('切图包名称', name),
+          el('small', '保存后生成交付草稿，确认交付后研发可下载。同名包会在新版中替换。', 'muted')
+        );
       })
     );
   if (!permissions.includes('slice')) return;

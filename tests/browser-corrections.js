@@ -46,8 +46,10 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
   fs.writeFileSync(packFile, zipSync({ '资源/sample.png': archive[file] }));
   await click(artist, '画板检查');
   await click(artist, '挂接普通切图包');
-  await artist.getByLabel('切图包名称').fill('界面控件');
   await artist.getByLabel('普通切图 ZIP').setInputFiles(packFile);
+  await artist.getByText('普通切图包.zip', { exact: true }).waitFor();
+  assert.equal(await artist.getByLabel('切图包名称').inputValue(), '普通切图包');
+  await artist.getByLabel('切图包名称').fill('界面控件');
   await click(artist, '保存切图包草稿');
   await click(artist, '确认交付');
   await click(artist, '确认并发布');
