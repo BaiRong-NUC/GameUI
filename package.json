@@ -1,0 +1,27 @@
+{
+  "name": "gameui-studio",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server/main.js",
+    "test": "node --test tests/workflow.test.js",
+    "test:browser": "node --test tests/browser.test.js",
+    "format": "prettier --write server public tests package.json",
+    "format:check": "prettier --check server public tests package.json"
+  },
+  "dependencies": {
+    "ag-psd": "^34.2.3",
+    "express": "^5.1.0",
+    "fflate": "^0.8.2",
+    "multer": "^2.0.2",
+    "sharp": "^0.35.6"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.2",
+    "prettier": "3.10.2"
+  }
+}

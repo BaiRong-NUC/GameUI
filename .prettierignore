@@ -1,0 +1,8 @@
+Example/
+Test/
+data/
+.test-runs/
+node_modules/
+public/vendor/
+public/photoshop/
+package-lock.json

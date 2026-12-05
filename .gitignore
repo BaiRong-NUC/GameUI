@@ -1,1 +1,6 @@
 Example/
+Test/
+node_modules/
+data/
+.test-runs/
+*.log
