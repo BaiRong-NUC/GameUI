@@ -142,6 +142,14 @@ export async function checkCorrections({
   );
   assert.match(downloaded.headers.get('content-disposition'), /\.jpg/);
   assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()), jpeg);
+  const oldFile = await artist(
+    `/releases/${packed.id}/assets/${source.id}/file`,
+    undefined,
+    200,
+    'response'
+  );
+  assert.match(oldFile.headers.get('content-disposition'), /\.png/);
+  assert.deepEqual(Buffer.from(await oldFile.arrayBuffer()), bytes);
   const newBoard = new FormData();
   newBoard.set('base', next.id);
   newBoard.set('note', '更换画板');
