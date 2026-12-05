@@ -1,7 +1,7 @@
 import { signature } from '../identity/signature.js';
 import { actionMenu } from '../shared/action-menu.js';
 import { actionDialog, dialogForm } from '../shared/action-dialog.js';
-import { api, button, close, el, field, form, input, modal, select } from '../shared/ui.js';
+import { api, button, close, el, field, form, input, modal, notice, select } from '../shared/ui.js';
 
 export function projectFiles(project, openFile, addFile, reload) {
   const base = `/projects/${project.id}`;
@@ -242,7 +242,10 @@ export function projectFiles(project, openFile, addFile, reload) {
               '删除分组',
               '确认删除分组',
               [el('p', `删除「${group.name}」后，其中的文件将移至未分组。`)],
-              () => api(`${base}/groups/${group.id}`, null, 'DELETE')
+              async () => {
+                await api(`${base}/groups/${group.id}`, null, 'DELETE');
+                notice(`已删除分组 ${group.name}`);
+              }
             );
           },
           'danger-action'
@@ -292,6 +295,7 @@ export function projectFiles(project, openFile, addFile, reload) {
       async () => {
         await api(route, { token: review.token }, 'DELETE');
         if (body.closest('dialog[open]')) close();
+        notice(`已删除设计文件 ${doc.name}`);
         await reload();
       },
       true

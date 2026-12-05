@@ -219,7 +219,7 @@ dialog::backdrop {
   position: fixed;
   bottom: 25px;
   left: 50%;
-  translate: -50%;
+  translate: -50% 5px;
   background: #f8faf9;
   color: var(--ink);
   border: 1px solid var(--line);
@@ -232,9 +232,18 @@ dialog::backdrop {
   opacity: 0;
   pointer-events: none;
   z-index: 1000;
+  transition:
+    opacity 250ms ease-out,
+    translate 250ms ease-out;
 }
 #toast.on {
   opacity: 1;
+  translate: -50% 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  #toast {
+    transition: none;
+  }
 }
 @media (max-width: 800px) {
   .brand strong {

@@ -134,6 +134,7 @@ export function memberList(pid, data, reload, projectName = '当前项目') {
       el('span', '到期 ' + time(invite.expires)),
       button('撤销邀请', async () => {
         await api(`${base}/invites/${invite.id}`, null, 'DELETE');
+        notice(`已撤销邀请 #${invite.id}`);
         await reload();
       })
     );

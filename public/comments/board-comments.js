@@ -1,5 +1,5 @@
 import { signature } from '../identity/signature.js';
-import { api, el, button, select } from '../shared/ui.js';
+import { api, el, button, notice, select } from '../shared/ui.js';
 import { actionMenu } from '../shared/action-menu.js';
 
 export function commentAuthorColor(userId) {
@@ -69,6 +69,7 @@ export function boardComments({
     trigger.setAttribute('aria-label', `正在删除第 ${number} 条评论`);
     try {
       await api(`${endpoint}/${c.id}`, null, 'DELETE');
+      notice(`已删除第 ${number} 条标注评论`);
       deleted.add(c.id);
       if (!list.isConnected) return;
       const index = [...list.children].findIndex((row) => row.dataset.commentId === String(c.id));
