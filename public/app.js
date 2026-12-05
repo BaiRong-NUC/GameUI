@@ -43,7 +43,7 @@ async function boot() {
       invitation = await api('/invites/' + t);
     } catch (e) {
       notice(e.message);
-      location.hash = '';
+      window.history.replaceState(null, '', location.pathname + location.search);
       return boot();
     }
     return auth(session, invitation);
@@ -89,7 +89,7 @@ function auth(session, invitation) {
         board: null,
         tab: 'board'
       });
-      location.hash = '';
+      window.history.replaceState(null, '', location.pathname + location.search);
     } else await api(session.setup ? '/setup' : '/login', data);
     await boot();
   };
@@ -355,6 +355,8 @@ function render() {
     body.append(log);
   }
 }
-boot().catch((e) => {
-  root.replaceChildren(el('p', e.message, 'empty'));
-});
+function openWorkspace() {
+  boot().catch((e) => root.replaceChildren(el('p', e.message, 'empty')));
+}
+window.addEventListener('hashchange', openWorkspace);
+openWorkspace();
