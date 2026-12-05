@@ -31,15 +31,11 @@ export function openProjectPeople(project, onLeadChanged, title = '项目成员'
   empty.setAttribute('role', 'status');
   const entries = people.map((person) => {
     const entry = el(onLeadChanged ? 'label' : 'div', null, 'person-line');
-    entry.append(
-      avatar(person),
-      el('strong', person.name),
-      el(
-        'small',
-        leads.has(person.id) ? '负责人' : roleName[person.role],
-        leads.has(person.id) ? 'lead-badge' : ''
-      )
-    );
+    const roles = el('span', null, 'person-roles');
+    if (person.admin || person.role === 'owner') roles.append(el('small', '管理员', 'admin-badge'));
+    if (leads.has(person.id)) roles.append(el('small', '负责人', 'lead-badge'));
+    if (!roles.childElementCount) roles.append(el('small', roleName[person.role]));
+    entry.append(avatar(person), el('strong', person.name), roles);
     if (onLeadChanged) {
       const check = input('lead', 'checkbox', String(person.id));
       check.checked = leads.has(person.id);

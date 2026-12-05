@@ -124,6 +124,26 @@
   padding: 40px 20px;
   text-align: center;
 }
+.library-card .project-remove {
+  position: absolute;
+  top: 11px;
+  right: 54px;
+  background: transparent;
+  border: 0;
+  color: #913f38;
+  font-size: 12px;
+}
+.project-removal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+button.project-delete-confirm {
+  color: white;
+  background: #973b36;
+  border-color: #973b36;
+}
 .library-empty p {
   margin-top: 8px;
 }

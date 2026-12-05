@@ -109,16 +109,25 @@ export function collect(s) {
   }
 }
 
+function removeRelease(s, row) {
+  s.retireNumber('releases', row.id);
+  s.run('DELETE FROM comments WHERE release=?', row.id);
+  s.run('DELETE FROM initial_imports WHERE release=?', row.id);
+  s.run('DELETE FROM releases WHERE id=?', row.id);
+  retireResources(s, row.items);
+}
+
+export function removeDocument(s, id) {
+  for (const row of s.all('SELECT id,items FROM releases WHERE doc=?', id))
+    removeRelease(s, { id: row.id, items: JSON.parse(row.items) });
+  s.run('DELETE FROM assets WHERE doc=?', id);
+  s.retireNumber('documents', id);
+  s.run('DELETE FROM documents WHERE id=?', id);
+}
+
 export function installReleaseRemoval(app, s, c) {
   s.run('CREATE TABLE IF NOT EXISTS pending_blob_removals(hash TEXT PRIMARY KEY)');
   collect(s);
-  function removeRelease(row) {
-    s.retireNumber('releases', row.id);
-    s.run('DELETE FROM comments WHERE release=?', row.id);
-    s.run('DELETE FROM initial_imports WHERE release=?', row.id);
-    s.run('DELETE FROM releases WHERE id=?', row.id);
-    retireResources(s, row.items);
-  }
   function documentImpact(req) {
     const { doc, role } = c.document(req, req.params.did, 'upload');
     if (!canManageDesign(role, req.user.id, doc.creatorId))
@@ -147,14 +156,7 @@ export function installReleaseRemoval(app, s, c) {
     s.transaction(() => {
       const review = documentImpact(req);
       if (req.body?.token !== review.token) reject(409, '文件已变化，请重新核对删除范围');
-      const versions = s.all('SELECT id FROM releases WHERE doc=?', review.id);
-      for (const { id } of versions) {
-        const row = s.one('SELECT id,doc,number,items FROM releases WHERE id=?', id);
-        removeRelease({ ...row, items: JSON.parse(row.items) });
-      }
-      s.run('DELETE FROM assets WHERE doc=?', review.id);
-      s.retireNumber('documents', review.id);
-      s.run('DELETE FROM documents WHERE id=?', review.id);
+      removeDocument(s, review.id);
     });
     res.json({ ok: true, cleanupPending: collect(s) });
   });
@@ -167,7 +169,7 @@ export function installReleaseRemoval(app, s, c) {
       const { row, token } = impact(s, c, req);
       if (!req.body?.token || req.body.token !== token)
         reject(409, '删除影响已变化，请重新核对后确认');
-      removeRelease(row);
+      removeRelease(s, row);
     });
     res.json({ ok: true, cleanupPending: collect(s) });
   });

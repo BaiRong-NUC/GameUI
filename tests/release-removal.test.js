@@ -435,6 +435,45 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
     assert.equal((await remove(second.id, (await review(second.id)).token)).status, 200);
     assert.deepEqual(await ok(route), usage);
   });
+  await t.test('整项目删除检查管理员、名称和范围，保全其他项目共用的文件', async () => {
+    const name = '待删除的设计项目';
+    const p = await project(name),
+      route = `/projects/${p}`;
+    const first = await upload(p, red);
+    await confirm(first.id);
+    const exclusive = await image('#b1a064');
+    const draft = await upload(p, exclusive, first.doc, first.id);
+    const group = await ok(route + '/groups', 'POST', { name: '场景' });
+    await ok(route + '/groups', 'POST', { name: '室内', parentId: group.id });
+    const invite = await ok(route + '/invites', 'POST', { role: 'designer' });
+    await ok(
+      `/invites/${invite.token}/accept`,
+      'POST',
+      { name: '删除测试负责人', password },
+      'lead'
+    );
+    const { user } = await ok('/session', 'GET', undefined, 'lead');
+    await ok(route + '/lead', 'PATCH', { uids: [user.id] });
+    const { token } = await ok(route + '/removal');
+    assert.equal((await send(route + '/removal', 'GET', undefined, 'lead')).status, 403);
+    assert.equal((await send(route, 'DELETE', { token, name }, 'lead')).status, 403);
+    assert.equal((await send(route, 'DELETE', { name })).status, 409);
+    assert.equal((await send(route, 'DELETE', { token, name: '错误名称' })).status, 400);
+    await addComment(draft.id);
+    assert.equal((await send(route, 'DELETE', { token, name })).status, 409);
+    const current = await ok(route + '/removal');
+    assert.deepEqual(
+      [current.groups, current.documents, current.versions, current.comments],
+      [2, 1, 2, 1]
+    );
+    await ok(route, 'DELETE', { token: current.token, name });
+    assert.equal((await send(`/releases/${draft.id}`)).status, 404);
+    assert.equal((await send(route)).status, 404);
+    assert.equal(exists(exclusive), false);
+    assert.ok(exists(red));
+    assert.ok((await project(name)) > p);
+    assert.equal((await send(route, 'DELETE', { token: current.token, name })).status, 404);
+  });
   await t.test('大 PSD 局部修改复用旧源稿分块，删除底本后仍可取回完整字节', async () => {
     const width = 1024,
       height = 768;

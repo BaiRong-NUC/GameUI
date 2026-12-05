@@ -73,6 +73,7 @@
   color: var(--muted);
 }
 .person-line .lead-badge,
+.person-line .admin-badge,
 .member-identity .lead-badge {
   width: fit-content;
   color: var(--forest);
@@ -80,6 +81,16 @@
   border-radius: 6px;
   padding: 2px 7px;
   font-weight: 600;
+}
+.person-line .admin-badge {
+  color: #594989;
+  background: #eeeafa;
+}
+.person-roles {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+  align-items: center;
 }
 .person-line:last-of-type {
   border-bottom: 0;
@@ -106,7 +117,6 @@ label.person-line {
 }
 .person-line small {
   color: var(--muted);
-  margin-left: auto;
   white-space: nowrap;
 }
 .project-header-meta {

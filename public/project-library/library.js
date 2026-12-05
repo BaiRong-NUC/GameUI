@@ -1,5 +1,6 @@
 import { button, el, input, select } from '../shared/ui.js';
 import { projectPeople } from '../identity/avatars.js';
+import { reviewProjectRemoval } from './project-removal.js';
 
 const byName = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
 
@@ -143,6 +144,11 @@ export function projectLibrary(user, refresh, choose, create) {
       const team = el('div', null, 'library-team');
       team.append(owner, projectPeople(p, user.admin ? refresh : undefined));
       card.append(choice, team, pin);
+      if (user.admin) {
+        const remove = button('删除', () => reviewProjectRemoval(p, refresh), 'project-remove');
+        remove.setAttribute('aria-label', `删除项目 ${name}`);
+        card.append(remove);
+      }
       list.append(card);
     }
   }
