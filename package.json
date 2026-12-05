@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "start": "node server/main.js",
-    "test": "node --test tests/workflow.test.js tests/unity-layer-dedup.test.js tests/import-board-move.test.js",
-    "test:browser": "node --test tests/browser.test.js",
+    "test": "node --test tests/workflow.test.js tests/unity-layer-dedup.test.js tests/import-board-move.test.js tests/workspace-invites.test.js",
+    "test:browser": "node --test tests/browser.test.js tests/workspace-invites.browser.test.js",
     "format": "prettier --write server public tests package.json",
     "format:check": "prettier --check server public tests package.json"
   },

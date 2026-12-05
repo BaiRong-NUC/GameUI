@@ -344,6 +344,14 @@ form {
 form .error:empty {
   display: none;
 }
+.account-picker {
+  margin-bottom: 14px;
+}
+.account-picker summary {
+  cursor: pointer;
+  color: var(--forest);
+  font-weight: 600;
+}
 .error {
   color: #9e422d;
 }
