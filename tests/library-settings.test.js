@@ -233,7 +233,7 @@ test('项目库、设置与旧库迁移', async (t) => {
     assert.deepEqual(g, { id: g.id, pid: a, name: '大厅', creatorId: designer });
     await post('designer', groups, { name: ' 大厅 ' }, 409);
     await post('designer', groups, { name: '    ' }, 400);
-    await patch('designer', `${groups}/${h.id}`, { name: '大厅' }, 409);
+    await patch('designer', `${groups}/${h.id}`, { name: '大厅' }, 403);
     assert.deepEqual(await patch('designer', `${groups}/${g.id}`, { name: '主大厅' }), {
       ...g,
       name: '主大厅'
@@ -251,7 +251,7 @@ test('项目库、设置与旧库迁移', async (t) => {
     await patch('root', move(A, z.doc), { groupId: foreign.id }, 404);
     await patch('root', move(A, z.doc), {}, 400);
     for (const groupId of [g.id, h.id, null, g.id]) {
-      assert.deepEqual(await patch('designer', move(A, z.doc), { groupId }), { ok: true });
+      assert.deepEqual(await patch('root', move(A, z.doc), { groupId }), { ok: true });
       assert.equal((await get('viewer', A + '/documents?q=zulu'))[0].groupId, groupId);
     }
     await del('root', A + '/members/' + viewer);
@@ -287,13 +287,43 @@ test('项目库、设置与旧库迁移', async (t) => {
       false
     );
     await del('otherArtist', `${groups}/${group.id}`, 403);
+    const snapshot = await get('otherArtist', `/releases/${first.id}`);
+    const board = snapshot.items.find((i) => i.kind === 'board');
+    await post('otherArtist', `/releases/${first.id}/confirm`, {}, 403);
+    await post(
+      'otherArtist',
+      `/releases/${first.id}/comments`,
+      { board: board.id, x: 0, y: 0, body: '这里可以评论' },
+      201
+    );
     await confirm(first);
+    const source = snapshot.items.find((i) => i.kind === 'source');
+    assert.deepEqual(
+      await get('otherArtist', `/releases/${first.id}/assets/${source.id}/file`),
+      original
+    );
+    await post(
+      'otherArtist',
+      `/documents/${first.doc}/assets/${board.id}`,
+      { base: first.id, name: '禁止改名', note: '改名' },
+      403
+    );
+    await post('otherArtist', `/releases/${first.id}/boards/${board.id}/packs`, {}, 403);
     form.delete('groupName');
+    form.set('groupId', group.id);
+    form.set('source', new Blob([updated]), '新文件.png');
+    await post('otherArtist', A + '/import', form, 403);
+    form.delete('groupId');
     form.set('doc', first.doc);
     form.set('base', first.id);
     form.set('source', new Blob([updated]), '分组归属.png');
-    await post('otherArtist', A + '/import', form);
-    await patch('otherArtist', move(A, first.doc), { groupId: h.id });
+    await post('otherArtist', A + '/import', form, 403);
+    await post('designer', A + '/import', form);
+    await patch('otherArtist', move(A, first.doc), { groupId: null }, 403);
+    await patch('designer', move(A, first.doc), { groupId: h.id }, 403);
+    await patch('root', move(A, first.doc), { groupId: h.id });
+    await get('designer', route + '/removal', 403);
+    await patch('root', move(A, first.doc), { groupId: null });
     const review = await get('designer', route + '/removal');
     assert.equal(review.versions, 2);
     await get('otherArtist', route + '/removal', 403);
@@ -322,7 +352,9 @@ test('项目库、设置与旧库迁移', async (t) => {
     assert.deepEqual(await get('designer', resource + '/history'), oldHistory);
     assert.deepEqual(await get('designer', resource + '/file'), before);
     assert.deepEqual(await get('designer', `/releases/${z2.id}/assets/${source.id}/file`), moved);
-    assert.deepEqual(await get('root', foreignGroups), [{ ...foreign, canDelete: true }]);
+    assert.deepEqual(await get('root', foreignGroups), [
+      { ...foreign, creatorName: 'root', canDelete: true }
+    ]);
     await get('viewer', resource + '/file', 403);
     await del('designer', `${groups}/${g.id}`, 404);
   });

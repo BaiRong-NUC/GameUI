@@ -211,7 +211,7 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   await root.getByRole('heading', { name: '项目还没有可查看的交付' }).waitFor();
   assert.equal((await root.request.get(`/api/releases/${sourceId}`)).status(), 404);
   assert.equal((await root.request.get(`/api/releases/${imported.id}`)).status(), 404);
-  const v1 = await upload('pink');
+  const v1 = await upload('pink', null, null, artist.request);
   assert.ok(v1.doc > first.doc);
   await confirm(v1.id);
   const v2 = await upload('blue', v1);

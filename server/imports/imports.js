@@ -134,6 +134,7 @@ export function installImports(app, s, c, access) {
       const existing = req.body.doc ? c.document(req, req.body.doc, 'upload').doc : null;
       if (existing && existing.pid !== Number(pid)) reject(404, '目标文件不在当前项目');
       function currentBase() {
+        if (existing) c.document(req, existing.id, 'upload');
         const prior = existing
           ? c.editingBase(existing.id, req.body.base, req.body.head, req.body.revision)
           : null;
@@ -192,8 +193,10 @@ export function installImports(app, s, c, access) {
         reject(400, '独立设计文件无需选择画板范围');
       const fingerprint = existing ? null : deliveryDigest(parsed, source);
       const result = s.transaction(() => {
-        access(req, pid, 'upload');
+        const role = access(req, pid, 'upload');
+        let targetGroup;
         if (!existing) {
+          if (req.body.groupId) targetGroup = importGroup(s, pid, req.body, req.user.id, role);
           const match = s.one(
             'SELECT doc,release FROM initial_imports WHERE pid=? AND digest=?',
             pid,
@@ -208,6 +211,7 @@ export function installImports(app, s, c, access) {
               reject(409, '此设计文件已在其他分组，请在文件列表中移动它');
             return { doc: match.doc, id: match.release, duplicate: true };
           }
+          if (!req.body.groupId) targetGroup = importGroup(s, pid, req.body, req.user.id, role);
         }
         const doc =
           existing?.id ??
@@ -216,7 +220,7 @@ export function installImports(app, s, c, access) {
             s.nextNumber('documents', s.one('SELECT max(id) AS n FROM documents').n),
             pid,
             parsed.document,
-            importGroup(s, pid, req.body, req.user.id),
+            targetGroup,
             req.user.id
           );
         const prior = currentBase();

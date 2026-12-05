@@ -185,7 +185,10 @@ function applyLocation() {
         await loadDocs();
         return !loadError && state.doc === id;
       },
-      () => importDelivery(project, null, loadDocs, undefined, { groups }),
+      () =>
+        importDelivery(project, null, loadDocs, undefined, {
+          groups: groups.filter((g) => g.canDelete)
+        }),
       loadDocs
     );
   }
@@ -351,7 +354,10 @@ function render(compareFrom) {
       empty.append(
         button(
           '新增设计文件',
-          () => importDelivery(project, null, loadDocs, undefined, { groups }),
+          () =>
+            importDelivery(project, null, loadDocs, undefined, {
+              groups: groups.filter((g) => g.canDelete)
+            }),
           'primary'
         )
       );
@@ -366,7 +372,7 @@ function render(compareFrom) {
   content.append(heading);
   if (!row) {
     content.append(el('p', '此设计文件暂无交付版本。', 'empty'));
-    if (perms.includes('upload'))
+    if (doc.canEdit)
       actions.append(button('为此文件导入新版', () => importDelivery(project, doc, loadDocs)));
     return;
   }
@@ -381,11 +387,11 @@ function render(compareFrom) {
   });
   actions.append(version);
   const pending = doc.releases.find((release) => !release.confirmed);
-  const canCreate = perms.includes('upload') && !pending;
+  const canCreate = doc.canEdit && !pending;
   const latest = doc.releases[0];
   if (
     !row.confirmed &&
-    perms.includes('upload') &&
+    doc.canEdit &&
     (user.admin || row.author === user.id) &&
     !doc.releases.some((release) => release.parentNumber === row.number)
   )
@@ -408,9 +414,9 @@ function render(compareFrom) {
     actions.append(
       button(`返回最新版 V${latest.number}`, () => loadDocs({ doc: doc.id, id: latest.id }))
     );
-  if (!row.confirmed && canRemoveRelease(user, row))
+  if (doc.canEdit && !row.confirmed && canRemoveRelease(user, row))
     actions.append(removeReleaseButton(row, loadDocs, `删除 V${row.number} 草稿`));
-  if (perms.includes('confirm') && row.id === pending?.id)
+  if (doc.canEdit && perms.includes('confirm') && row.id === pending?.id)
     actions.append(button('确认交付', () => confirmDelivery(row, loadDocs), 'primary'));
   if (row.confirmed && perms.includes('slice') && row.items.some((item) => item.kind === 'slice'))
     actions.append(

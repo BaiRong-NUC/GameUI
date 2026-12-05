@@ -16,7 +16,7 @@ export function timeline(body, doc, row, user, selectRelease, loadDocs) {
         'muted'
       )
     );
-    if (canRemoveRelease(user, r)) line.append(removeReleaseButton(r, loadDocs));
+    if (doc.canEdit && canRemoveRelease(user, r)) line.append(removeReleaseButton(r, loadDocs));
     log.append(line);
   }
   body.append(log);

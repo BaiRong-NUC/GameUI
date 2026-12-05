@@ -1,4 +1,4 @@
-import { canDeleteDesign } from '../documents/documents.js';
+import { canManageDesign } from '../documents/documents.js';
 import fs from 'node:fs';
 import { digest, reject } from '../infra/storage.js';
 
@@ -6,7 +6,7 @@ function impact(s, c, req) {
   const row = c.release(req, req.params.id);
   if (!req.user.admin && (row.confirmed || row.author !== req.user.id))
     reject(403, '只能删除自己创建的未发布草稿');
-  const { doc } = c.document(req, row.doc);
+  const { doc } = c.document(req, row.doc, 'upload');
   const history = s.all(
     'SELECT id,number,confirmed,parentNumber FROM releases WHERE doc=? ORDER BY number',
     doc.id
@@ -122,7 +122,7 @@ export function installReleaseRemoval(app, s, c) {
   }
   function documentImpact(req) {
     const { doc, role } = c.document(req, req.params.did, 'upload');
-    if (!canDeleteDesign(role, req.user.id, doc.creatorId))
+    if (!canManageDesign(role, req.user.id, doc.creatorId))
       reject(403, '只有管理员或创建设计文件的美术可以删除');
     const releases = s.all(
       'SELECT id,number,confirmed,revision FROM releases WHERE doc=? ORDER BY number',

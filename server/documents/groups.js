@@ -1,5 +1,5 @@
 import { reject, text } from '../infra/storage.js';
-import { canDeleteDesign } from './documents.js';
+import { canManageDesign, documentAccess } from './documents.js';
 
 function groupName(s, pid, value, id = 0) {
   const name = text(value, '分组名称');
@@ -17,56 +17,53 @@ export function createGroup(s, pid, name, creatorId) {
   );
 }
 
-export function importGroup(s, pid, { groupId, groupName }, creatorId) {
+function writableGroup(s, pid, id, role, userId) {
+  const group = s.one('SELECT * FROM document_groups WHERE pid=? AND id=?', pid, id);
+  if (!group) reject(404, '本项目没有此分组');
+  if (!canManageDesign(role, userId, group.creatorId))
+    reject(403, '只有管理员或分组创建人可以修改此分组');
+  return group;
+}
+
+export function importGroup(s, pid, { groupId, groupName }, creatorId, role) {
   if (groupId && groupName) reject(400, '请选择一个目标分组');
   if (groupName !== undefined) return createGroup(s, pid, groupName, creatorId);
   if (!groupId) return null;
-  const group = s.one('SELECT id FROM document_groups WHERE pid=? AND id=?', pid, groupId);
-  if (!group) reject(404, '目标分组已移除或不属于此项目');
-  return group.id;
+  return writableGroup(s, pid, groupId, role, creatorId).id;
 }
 
 export function installDocumentGroups(app, s, access) {
   const base = '/api/projects/:pid/groups';
-  const group = (pid, id) => {
-    const row = s.one(
-      'SELECT id,pid,name,creatorId FROM document_groups WHERE pid=? AND id=?',
-      pid,
-      id
-    );
-    if (!row) reject(404, '本项目没有此分组');
-    return row;
-  };
+  const document = documentAccess(s, access);
   app.get(base, (req, res) => {
     const { pid } = req.params;
     const role = access(req, pid);
     res.json(
       s
-        .all('SELECT * FROM document_groups WHERE pid=? ORDER BY name,id', pid)
-        .map((g) => ({ ...g, canDelete: canDeleteDesign(role, req.user.id, g.creatorId) }))
+        .all(
+          'SELECT g.*,u.name AS creatorName FROM document_groups g LEFT JOIN users u ON u.id=g.creatorId WHERE g.pid=? ORDER BY g.name,g.id',
+          pid
+        )
+        .map((g) => ({ ...g, canDelete: canManageDesign(role, req.user.id, g.creatorId) }))
     );
   });
   app.post(base, (req, res) => {
     const { pid } = req.params;
     const row = s.transaction(() => {
-      access(req, pid, 'upload');
+      const role = access(req, pid, 'upload');
       const id = createGroup(s, pid, req.body?.name, req.user.id);
-      return group(pid, id);
+      return writableGroup(s, pid, id, role, req.user.id);
     });
     res.status(201).json(row);
   });
   app.patch(base + '/:gid', (req, res) => {
     const { pid, gid } = req.params;
     const row = s.transaction(() => {
-      access(req, pid, 'upload');
-      group(pid, gid);
-      s.run(
-        'UPDATE document_groups SET name=? WHERE pid=? AND id=?',
-        groupName(s, pid, req.body?.name, gid),
-        pid,
-        gid
-      );
-      return group(pid, gid);
+      const role = access(req, pid, 'upload');
+      const group = writableGroup(s, pid, gid, role, req.user.id);
+      const name = groupName(s, pid, req.body?.name, gid);
+      s.run('UPDATE document_groups SET name=? WHERE pid=? AND id=?', name, pid, gid);
+      return { ...group, name };
     });
     res.json(row);
   });
@@ -74,8 +71,7 @@ export function installDocumentGroups(app, s, access) {
     const { pid, gid } = req.params;
     s.transaction(() => {
       const role = access(req, pid, 'upload');
-      if (!canDeleteDesign(role, req.user.id, group(pid, gid).creatorId))
-        reject(403, '只有管理员或创建此分组的美术可以删除');
+      writableGroup(s, pid, gid, role, req.user.id);
       s.run('DELETE FROM document_groups WHERE pid=? AND id=?', pid, gid);
     });
     res.json({ ok: true });
@@ -84,10 +80,12 @@ export function installDocumentGroups(app, s, access) {
     const { pid, did } = req.params;
     const groupId = req.body?.groupId;
     s.transaction(() => {
-      access(req, pid, 'upload');
+      const role = access(req, pid, 'upload');
+      const { doc } = document(req, did, 'upload');
+      if (doc.pid !== Number(pid)) reject(404, '本项目没有此设计文件');
       if (groupId !== null) {
         if (!Number.isSafeInteger(groupId) || groupId < 1) reject(400, '分组无效');
-        group(pid, groupId);
+        writableGroup(s, pid, groupId, role, req.user.id);
       }
       if (!s.run('UPDATE documents SET groupId=? WHERE pid=? AND id=?', groupId, pid, did).changes)
         reject(404, '本项目没有此设计文件');
