@@ -4,10 +4,7 @@ import { invite } from './invite.js';
 import { inviteToWorkspace } from './workspace-invites.js';
 import { memberList } from './roster.js';
 
-export function memberSettings(user, projects, initialId, visible) {
-  const nameCounts = new Map();
-  for (const p of visible) nameCounts.set(p.name, (nameCounts.get(p.name) || 0) + 1);
-  const projectLabel = (p) => (nameCounts.get(p.name) > 1 ? `${p.name} · #${p.id}` : p.name);
+export function memberSettings(user, projects, initialId, projectLabel) {
   const panel = el('section', null, 'member-settings');
   const heading = el('header', null, 'settings-heading');
   const title = el('div');

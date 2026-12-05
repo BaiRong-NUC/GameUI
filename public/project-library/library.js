@@ -33,6 +33,10 @@ export function ownerLabel(project) {
 
 export function projectLibrary(user, refresh, choose, create) {
   const { data, save } = preferences(user.id);
+  const nameCounts = new Map();
+  function projectLabel(project) {
+    return nameCounts.get(project.name) > 1 ? `${project.name} · #${project.id}` : project.name;
+  }
   let projects = [],
     lastId;
   const panel = el('section', null, 'project-library'),
@@ -83,8 +87,6 @@ export function projectLibrary(user, refresh, choose, create) {
           byName.compare(a.name, b.name) ||
           a.id - b.id
       );
-    const names = new Map();
-    for (const p of projects) names.set(p.name, (names.get(p.name) || 0) + 1);
     count.textContent = `${matches.length} 个项目`;
     list.replaceChildren();
     if (!matches.length) {
@@ -104,7 +106,7 @@ export function projectLibrary(user, refresh, choose, create) {
       list.append(empty);
     }
     for (const p of matches) {
-      const name = names.get(p.name) > 1 ? `${p.name} · #${p.id}` : p.name;
+      const name = projectLabel(p);
       const card = el('article', null, 'library-card');
       const choice = button(
         name,
@@ -174,6 +176,7 @@ export function projectLibrary(user, refresh, choose, create) {
   };
   return {
     panel,
+    projectLabel,
     snapshot,
     restore(snapshot) {
       if (snapshot?.userId === user.id) {
@@ -196,6 +199,8 @@ export function projectLibrary(user, refresh, choose, create) {
     update(list) {
       if (projects === list) return;
       projects = list;
+      nameCounts.clear();
+      for (const p of list) nameCounts.set(p.name, (nameCounts.get(p.name) || 0) + 1);
       const allowed = new Set(list.map((p) => p.id));
       for (const field of ['recent', 'pinned'])
         data[field] = data[field].filter((id) => allowed.has(id));
