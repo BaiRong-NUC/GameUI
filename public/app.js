@@ -237,7 +237,8 @@ function applyLocation() {
   row = null;
   loadError = '';
   loadingDocs = page === 'project';
-  if (page === 'settings') settings = memberSettings(user, managedProjects(), pid, projects);
+  if (page === 'settings')
+    settings = memberSettings(user, managedProjects(), pid, navigation.projectLabel);
   if (page === 'project') {
     navigation.visit(pid);
     files = projectFiles(
@@ -346,7 +347,8 @@ function render() {
     main = el('div', null, 'workspace');
   root.append(app);
   app.append(side, main);
-  const name = el('h2', project.name, 'project-rail-title');
+  const projectLabel = navigation.projectLabel(project);
+  const name = el('h2', projectLabel, 'project-rail-title');
   name.setAttribute('aria-label', '当前项目');
   const host = el('div', null, 'file-host');
   side.append(
@@ -358,7 +360,7 @@ function render() {
   );
   files.mount(host, loadingDocs ? null : docs, groups, doc);
   const header = el('header', null, 'topbar project-bar'),
-    crumb = el('span', '设计工作台　 /　 ' + project.name, 'crumb');
+    crumb = el('span', '设计工作台　 /　 ' + projectLabel, 'crumb');
   const headerMeta = el('div', null, 'project-header-meta');
   headerMeta.append(el('span', '项目' + ownerLabel(project), 'header-owner'));
   if (canManage) headerMeta.append(settingsButton());

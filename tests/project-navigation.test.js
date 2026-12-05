@@ -117,6 +117,40 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
     );
     await p.screenshot({ path: path.join(dir, name + '.png') });
   };
+  async function verifyProjectLabel(p, id, expected, documentName, singleVisible = false) {
+    for (const [size, width, height] of [
+      ['desktop', 1440, 900],
+      ['narrow', 360, 800]
+    ]) {
+      await p.setViewportSize({ width, height });
+      await p.goto('/');
+      const card = p.locator(`.project-choice[data-project="${id}"]`);
+      await card.waitFor();
+      const label = await card.innerText();
+      assert.equal(label, expected);
+      if (singleVisible) assert.equal(await p.locator('.project-choice').count(), 1);
+      const prefix = `${size}-${singleVisible ? 'single' : 'duplicates'}-${id}`;
+      await shot(p, prefix + '-library');
+      await card.click();
+      for (const entry of ['card', 'reload', 'direct']) {
+        if (entry === 'reload') await p.reload();
+        if (entry === 'direct') {
+          await p.goto('/');
+          await p.goto('/?project=' + id);
+        }
+        await heading(p, documentName);
+        assert.equal(new URL(p.url()).searchParams.get('project'), String(id));
+        const rail = p.locator('.project-rail-title'),
+          crumb = p.locator('.project-bar .crumb');
+        assert.equal(await rail.textContent(), label);
+        assert.equal(await rail.isVisible(), size === 'desktop');
+        assert.ok(await crumb.isVisible());
+        assert.equal((await crumb.innerText()).replace(/^设计工作台\s*\/\s*/, ''), label);
+        await shot(p, `${prefix}-${entry}`);
+      }
+      t.diagnostic(`${prefix} 卡片、刷新和直达均显示「${label}」，文件为「${documentName}」`);
+    }
+  }
   await page.goto('/');
   await heading(page, '项目库');
   assert.deepEqual(await choices.allTextContents(), labels.slice(0, 3));
@@ -405,6 +439,17 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await click(page, labels[0]);
   await heading(page, '暂无可访问的项目');
   assert.equal(await choices.count(), 0);
+  await verifyProjectLabel(rootPage, ids[0], labels[0], extra[1]);
+  await verifyProjectLabel(rootPage, ids[1], labels[1], docs[1]);
+  const { token } = await post(admin, `/projects/${ids[1]}/invites`, { data: { role: 'viewer' } });
+  await post(zero, `/invites/${token}/accept`, { data: {} });
+  const singlePage = await zero.newPage();
+  singlePage.on('pageerror', (e) => errors.push(e.message));
+  await verifyProjectLabel(singlePage, ids[1], names[1], docs[1], true);
+  await singlePage.goto('/?project=' + ids[0]);
+  await heading(singlePage, '项目库');
+  assert.equal(new URL(singlePage.url()).searchParams.has('project'), false);
+  assert.deepEqual(await singlePage.locator('.project-choice').allTextContents(), [names[1]]);
   assert.deepEqual(errors, []);
   console.log(`项目库、成员与文件验收 ${server.url} ${dir}`);
 });
