@@ -186,6 +186,10 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await rootPage.goto('/');
   await heading(rootPage, '项目库');
   await click(rootPage, labels[0]);
+  await rootPage
+    .getByRole('button', { name: docs[0], exact: true })
+    .getByText('创建人 · 林舟')
+    .waitFor();
   await rootPage.locator('.project-header-meta .people-trigger').click();
   await rootPage.getByRole('checkbox', { name: '设 林舟 为项目负责人' }).check();
   await click(rootPage, '保存负责人');
@@ -235,6 +239,10 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await click(page, labels[0]);
   await heading(page, extra[1]);
   const pane = page.locator('.file-pane:visible');
+  await pane
+    .getByRole('button', { name: docs[0], exact: true })
+    .getByText('创建人 · 林舟')
+    .waitFor();
   async function group(name) {
     await click(page, '新建分组');
     await page.getByLabel('分组名称').fill(name);

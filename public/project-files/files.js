@@ -3,6 +3,7 @@ import { api, button, close, el, field, form, input, modal, select } from '../sh
 export function projectFiles(project, openFile, addFile, reload) {
   const base = `/projects/${project.id}`;
   const canEdit = project.permissions.includes('upload');
+  const showFileCreator = project.permissions.includes('invite');
   const pane = el('section', null, 'file-pane');
   const heading = el('div', null, 'file-pane-heading');
   const title = el('h2', '设计文件');
@@ -325,6 +326,8 @@ export function projectFiles(project, openFile, addFile, reload) {
           choice.setAttribute('aria-description', choice.title);
           choice.append(el('span', d.name, 'file-name'));
           if (d.creatorNumber) choice.append(el('small', ` #${d.creatorNumber}`, 'file-id'));
+          if (showFileCreator)
+            choice.append(el('small', `创建人 · ${d.creatorName ?? '未知'}`, 'file-creator'));
           if (d.id === current) choice.setAttribute('aria-current', 'page');
           row.append(choice);
           if (d.canEdit) {
