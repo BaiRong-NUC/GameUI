@@ -377,18 +377,10 @@
 .group-actions {
   width: min(184px, 92vw);
 }
-.file-pane button:has(+ .group-composer) {
-  anchor-name: --group-trigger;
-}
 .group-composer {
-  position-anchor: --group-trigger;
-  --composer-width: min(300px, calc(100vw - 16px));
   position: fixed;
   inset: auto;
-  left: clamp(8px, calc(anchor(right) + 10px), calc(100vw - var(--composer-width) - 8px));
-  top: anchor(top);
-  position-try-fallbacks: flip-block;
-  width: var(--composer-width);
+  width: min(300px, calc(100vw - 16px));
   max-height: calc(100dvh - 16px);
   margin: 0;
   overflow: auto;
@@ -431,16 +423,6 @@
 .file-pane .group-composer :focus-visible {
   outline: 2px solid #79a98b;
   outline-offset: 1px;
-}
-@media (max-width: 600px) {
-  .group-composer {
-    top: calc(anchor(bottom) + 6px);
-    left: clamp(
-      8px,
-      calc(anchor(right) - var(--composer-width)),
-      calc(100vw - var(--composer-width) - 8px)
-    );
-  }
 }
 .group-actions p {
   padding: 6px 9px;

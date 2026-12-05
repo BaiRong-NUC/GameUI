@@ -67,7 +67,7 @@ export function projectFiles(project, openFile, addFile, reload) {
     current,
     ticket = 0,
     destroyed = false;
-  let host;
+  let host, composerEvents;
   function openDrawer() {
     drawer.append(pane);
     document.body.append(drawer);
@@ -172,11 +172,40 @@ export function projectFiles(project, openFile, addFile, reload) {
     save.after(actions);
     actions.append(cancel, save);
     anchor.after(pop);
+    function position() {
+      const rect = anchor.getBoundingClientRect();
+      const gap = 8;
+      const maxLeft = document.documentElement.clientWidth - pop.offsetWidth - gap;
+      const maxTop = window.innerHeight - pop.offsetHeight - gap;
+      const beside = pane.getBoundingClientRect().right + gap;
+      let left = beside;
+      let top = rect.top;
+      if (beside > maxLeft) {
+        left = rect.right - pop.offsetWidth;
+        top = rect.bottom + gap;
+        if (top > maxTop) top = rect.top - pop.offsetHeight - gap;
+      }
+      pop.style.left = `${Math.max(gap, Math.min(left, maxLeft))}px`;
+      pop.style.top = `${Math.max(gap, Math.min(top, maxTop))}px`;
+    }
+    composerEvents?.abort();
+    const events = new AbortController();
+    composerEvents = events;
     pop.addEventListener('toggle', () => {
-      if (!pop.matches(':popover-open')) pop.remove();
+      if (!pop.matches(':popover-open')) {
+        events.abort();
+        pop.remove();
+      }
     });
     pop.showPopover({ source: anchor });
-    name.focus();
+    position();
+    window.addEventListener('resize', position, { signal: events.signal });
+    window.addEventListener('scroll', position, {
+      capture: true,
+      passive: true,
+      signal: events.signal
+    });
+    name.focus({ preventScroll: true });
   }
   function renameGroup(group) {
     const name = input('name', 'text', group.name);
@@ -445,6 +474,7 @@ export function projectFiles(project, openFile, addFile, reload) {
     },
     destroy() {
       destroyed = true;
+      composerEvents?.abort();
       ticket++;
       narrow.removeEventListener('change', resize);
       host = null;

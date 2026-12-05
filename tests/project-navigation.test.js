@@ -336,8 +336,10 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
     const popup = page.getByRole('dialog', { name: '新建分组' });
     const anchor = await pane.getByRole('button', { name: '新建分组', exact: true }).boundingBox();
     const bounds = await popup.boundingBox();
+    const railBounds = await pane.boundingBox();
     assert.ok(
-      Math.abs(bounds.x - anchor.x - anchor.width) < 16 && Math.abs(bounds.y - anchor.y) < 2,
+      Math.abs(bounds.x - railBounds.x - railBounds.width - 8) < 2 &&
+        Math.abs(bounds.y - anchor.y) < 2,
       JSON.stringify({ bounds, anchor })
     );
     assert.ok(
@@ -455,6 +457,10 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await shot(page, 'narrow-files');
   await click(page, '新建分组');
   const mobilePopup = await page.getByRole('dialog', { name: '新建分组' }).boundingBox();
+  const mobileAnchor = await pane
+    .getByRole('button', { name: '新建分组', exact: true })
+    .boundingBox();
+  assert.ok(Math.abs(mobilePopup.y - mobileAnchor.y - mobileAnchor.height - 8) < 2);
   assert.ok(mobilePopup.x >= 0 && mobilePopup.x + mobilePopup.width <= 360);
   await click(page, '取消');
   await page.keyboard.press('Escape');
