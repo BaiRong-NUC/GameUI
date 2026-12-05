@@ -2,6 +2,11 @@ import { signature } from '../identity/signature.js';
 import { api, el, button, select } from '../shared/ui.js';
 import { actionMenu } from '../shared/action-menu.js';
 
+export function commentAuthorColor(userId) {
+  // A golden-angle step spreads consecutive account IDs around the colour wheel.
+  return `oklch(48% 0.13 ${(300 + (userId - 1) * 137.508) % 360})`;
+}
+
 export function boardComments({
   release,
   board,
@@ -107,8 +112,7 @@ export function boardComments({
     comments.forEach((c, index) => {
       if (!visible(c)) return;
       const number = index + 1;
-      // A golden-angle step spreads consecutive account IDs around the colour wheel.
-      const color = `oklch(48% 0.13 ${(300 + (c.uid - 1) * 137.508) % 360})`;
+      const color = commentAuthorColor(c.uid);
       const preview = button('', () => activate(c, preview, color, false), 'comment-preview');
       preview.style.setProperty('--comment-color', color);
       const name = signature(c.author, c.authorRemoved);

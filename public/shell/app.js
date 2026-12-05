@@ -544,7 +544,7 @@ function render() {
     const boards = row.items.filter((i) => i.kind === 'board'),
       board = boards.find((i) => i.id === state.board) ?? boards[0];
     state.board = board?.id;
-    cleanup = boardView(body, row, perms, board, (id) => {
+    cleanup = boardView(body, row, perms, board, user.id, (id) => {
       state.board = id;
       render();
     });

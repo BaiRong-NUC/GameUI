@@ -161,7 +161,13 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
   await dev.mouse.move(box.x + box.width * 0.18, box.y + box.height * 0.4);
   await dev.mouse.down();
   await dev.mouse.move(box.x + box.width * 0.26, box.y + box.height * 0.5, { steps: 4 });
+  const draft = dev.locator('.draft-mark');
+  const draftColor = await draft.evaluate((node) => getComputedStyle(node).borderTopColor);
+  const markerColor = (locator) =>
+    locator.evaluate((node) => getComputedStyle(node, '::before').backgroundColor);
+  assert.equal(await markerColor(draft), draftColor);
   await dev.mouse.up();
+  assert.equal(await markerColor(dev.locator('.annotation-heading strong')), draftColor);
   await dev.getByPlaceholder('写下这处标注的说明').fill('核对地图导航标记');
   await dev.getByRole('heading', { name: '标注评论' }).click();
   assert.equal(await dev.locator('.draft-mark, .annotation-form, .pin').count(), 0);
@@ -169,6 +175,10 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
   assert.equal(await dev.getByLabel('标注说明').inputValue(), '核对地图导航标记');
   await click(dev, '保存标注');
   await dev.getByRole('button', { name: /核对地图导航标记/ }).waitFor();
+  assert.equal(
+    await dev.locator('.pin').evaluate((node) => getComputedStyle(node).backgroundColor),
+    draftColor
+  );
   await dev.getByRole('tab', { name: '图层检查' }).click();
   await layer.click();
   await dev.screenshot({ path: path.join(dir, 'board.png') });

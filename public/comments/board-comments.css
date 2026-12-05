@@ -1,7 +1,7 @@
 ﻿.pin,
 .comment-number,
 .annotation-heading strong::before {
-  background: var(--comment-color, #a86c0d);
+  background: var(--comment-color);
   color: white;
   border-radius: 50% 50% 50% 3px;
 }
@@ -137,8 +137,8 @@
   padding: 4px 7px;
 }
 .layer-box.annotation {
-  background: color-mix(in srgb, var(--comment-color, #daa039) 14%, transparent);
-  border-color: var(--comment-color, #daa039);
+  background: color-mix(in srgb, var(--comment-color) 14%, transparent);
+  border-color: var(--comment-color);
 }
 .draft-mark::before {
   content: '+';
@@ -149,7 +149,7 @@
   height: 17px;
   border-radius: 50%;
   border: 1px solid white;
-  background: #a86c0d;
+  background: var(--comment-color);
   color: white;
   font: 600 14px/16px sans-serif;
   text-align: center;

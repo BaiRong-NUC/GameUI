@@ -1,11 +1,11 @@
 import { api, el, notice, button, select, image, link } from '../shared/ui.js';
 import { assetUrl } from '../assets/asset-info.js';
 import { createCanvasView } from './canvas-view.js';
-import { boardComments } from '../comments/board-comments.js';
+import { boardComments, commentAuthorColor } from '../comments/board-comments.js';
 import { boardPacks } from '../releases/packs.js';
 import { layerInspector } from './layer-inspector.js';
 
-export function boardView(parent, row, permissions, board, changeBoard) {
+export function boardView(parent, row, permissions, board, currentUserId, changeBoard) {
   const boards = row.items.filter((i) => i.kind === 'board');
   if (!board) return () => {};
   const grid = el('div', null, 'board-grid'),
@@ -26,6 +26,7 @@ export function boardView(parent, row, permissions, board, changeBoard) {
   surface.append(image(assetUrl(row.id, board.id), board.name), overlay, pins);
   viewport.append(surface);
   main.append(bar, viewport);
+  grid.style.setProperty('--comment-color', commentAuthorColor(currentUserId));
   grid.append(main, side);
   parent.append(grid);
   let mode = 'inspect',
