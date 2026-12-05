@@ -1,19 +1,39 @@
 import { reject, text } from '../infra/storage.js';
 import { canManageDesign, documentAccess } from './documents.js';
 
-function groupName(s, pid, value, id = 0) {
+export const groupTree = `WITH RECURSIVE tree(id,rootCreator,path) AS (
+  SELECT id,creatorId,name FROM document_groups WHERE pid=? AND parentId IS NULL
+  UNION ALL SELECT g.id,t.rootCreator,t.path || ' / ' || g.name FROM document_groups g JOIN tree t ON g.parentId=t.id
+)`;
+
+function groupName(s, pid, value, parentId, id = 0) {
   const name = text(value, '分组名称');
-  if (s.one('SELECT id FROM document_groups WHERE pid=? AND name=? AND id<>?', pid, name, id))
-    reject(409, '本项目已有同名分组');
+  if (
+    s.one(
+      'SELECT id FROM document_groups WHERE pid=? AND parentId IS ? AND name=? AND id<>?',
+      pid,
+      parentId,
+      name,
+      id
+    )
+  )
+    reject(409, '同一目录下已有同名分组');
   return name;
 }
 
-export function createGroup(s, pid, name, creatorId) {
+function createGroup(s, pid, name, creatorId, parentId = null) {
+  if (parentId !== null) {
+    if (!Number.isSafeInteger(parentId) || parentId < 1) reject(400, '父分组无效');
+    const parent = s.one(groupTree + ' SELECT rootCreator FROM tree WHERE id=?', pid, parentId);
+    if (!parent) reject(404, '本项目没有此父分组');
+    if (parent.rootCreator !== creatorId) reject(403, '只有顶层分组创建人可以新建子分组');
+  }
   return s.insert(
-    'INSERT INTO document_groups(pid,name,creatorId) VALUES(?,?,?)',
+    'INSERT INTO document_groups(pid,name,creatorId,parentId) VALUES(?,?,?,?)',
     pid,
-    groupName(s, pid, name),
-    creatorId
+    groupName(s, pid, name, parentId),
+    creatorId,
+    parentId
   );
 }
 
@@ -41,17 +61,22 @@ export function installDocumentGroups(app, s, access) {
     res.json(
       s
         .all(
-          'SELECT g.*,u.name AS creatorName FROM document_groups g LEFT JOIN users u ON u.id=g.creatorId WHERE g.pid=? ORDER BY g.name,g.id',
+          groupTree +
+            ' SELECT g.*,t.path,t.rootCreator,u.name AS creatorName FROM tree t JOIN document_groups g ON g.id=t.id LEFT JOIN users u ON u.id=g.creatorId ORDER BY g.name,g.id',
           pid
         )
-        .map((g) => ({ ...g, canDelete: canManageDesign(role, req.user.id, g.creatorId) }))
+        .map(({ rootCreator, ...g }) => ({
+          ...g,
+          canCreateChild: ['designer', 'owner'].includes(role) && rootCreator === req.user.id,
+          canDelete: canManageDesign(role, req.user.id, g.creatorId)
+        }))
     );
   });
   app.post(base, (req, res) => {
     const { pid } = req.params;
     const row = s.transaction(() => {
       const role = access(req, pid, 'upload');
-      const id = createGroup(s, pid, req.body?.name, req.user.id);
+      const id = createGroup(s, pid, req.body?.name, req.user.id, req.body?.parentId);
       return writableGroup(s, pid, id, role, req.user.id);
     });
     res.status(201).json(row);
@@ -61,7 +86,7 @@ export function installDocumentGroups(app, s, access) {
     const row = s.transaction(() => {
       const role = access(req, pid, 'upload');
       const group = writableGroup(s, pid, gid, role, req.user.id);
-      const name = groupName(s, pid, req.body?.name, gid);
+      const name = groupName(s, pid, req.body?.name, group.parentId, gid);
       s.run('UPDATE document_groups SET name=? WHERE pid=? AND id=?', name, pid, gid);
       return { ...group, name };
     });
@@ -72,6 +97,8 @@ export function installDocumentGroups(app, s, access) {
     s.transaction(() => {
       const role = access(req, pid, 'upload');
       writableGroup(s, pid, gid, role, req.user.id);
+      if (s.one('SELECT id FROM document_groups WHERE parentId=?', gid))
+        reject(409, '请先处理此分组下的子分组');
       s.run('DELETE FROM document_groups WHERE pid=? AND id=?', pid, gid);
     });
     res.json({ ok: true });

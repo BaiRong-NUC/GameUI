@@ -6,7 +6,33 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { boardMoveFixture } from './scope-fixture.js';
+import { migrateNestedGroups } from '../server/infra/migrations/library.js';
 import { service } from './service.js';
+
+test('迁移旧分组保留文件位置、创建人和曾使用过的分组编号', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    db.exec(`PRAGMA foreign_keys=ON; CREATE TABLE projects(id INTEGER PRIMARY KEY); CREATE TABLE users(id INTEGER PRIMARY KEY);
+      CREATE TABLE document_groups(id INTEGER PRIMARY KEY AUTOINCREMENT,pid INTEGER REFERENCES projects,name TEXT COLLATE NOCASE,creatorId INTEGER REFERENCES users,UNIQUE(pid,name));
+      CREATE TABLE documents(id INTEGER PRIMARY KEY,groupId INTEGER REFERENCES document_groups ON DELETE SET NULL);
+      INSERT INTO users VALUES(2); INSERT INTO projects VALUES(1); INSERT INTO document_groups VALUES(4,1,'old',2),(8,1,'unused',2);
+      DELETE FROM document_groups WHERE id=8; INSERT INTO documents VALUES(6,4); BEGIN`);
+    migrateNestedGroups(db);
+    migrateNestedGroups(db);
+    db.exec('COMMIT');
+    assert.equal(db.prepare('SELECT groupId FROM documents WHERE id=6').get().groupId, 4);
+    assert.equal(db.prepare('SELECT creatorId FROM document_groups WHERE id=4').get().creatorId, 2);
+    assert.equal(
+      db
+        .prepare("INSERT INTO document_groups(pid,name,creatorId,parentId) VALUES(1,'old',2,4)")
+        .run().lastInsertRowid,
+      9
+    );
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+  } finally {
+    db.close();
+  }
+});
 
 test('项目库、设置与旧库迁移', async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gameui-library-'));
@@ -241,7 +267,7 @@ test('项目库、设置与旧库迁移', async (t) => {
   const h = await post('root', groups, { name: '战斗' }, 201);
   const foreign = await post('root', foreignGroups, { name: '大厅' }, 201);
   await t.test('共享分组、移动、名称校验与跨项目约束', async () => {
-    assert.deepEqual(g, { id: g.id, pid: a, name: '大厅', creatorId: designer });
+    assert.deepEqual(g, { id: g.id, pid: a, name: '大厅', creatorId: designer, parentId: null });
     await post('designer', groups, { name: ' 大厅 ' }, 409);
     await post('designer', groups, { name: '    ' }, 400);
     await patch('designer', `${groups}/${h.id}`, { name: '大厅' }, 403);
@@ -282,6 +308,35 @@ test('项目库、设置与旧库迁移', async (t) => {
     });
     await patch('root', A + '/lead', { uid: root });
     await patch('root', A + '/lead', { uid: null });
+  });
+  await t.test('仅顶层创建人能创建子分组，同级重名被拒绝，父目录可搜索后代文件', async () => {
+    const child = await post('designer', groups, { parentId: g.id, name: '子目录' }, 201);
+    const leaf = await post('designer', groups, { parentId: child.id, name: '详情' }, 201);
+    await post('designer', groups, { parentId: g.id, name: '子目录' }, 409);
+    const other = await post('root', groups, { parentId: h.id, name: '子目录' }, 201);
+    await post('root', groups, { parentId: child.id, name: '违规' }, 403);
+    await patch('root', A + '/lead', { uids: [viewer] });
+    await post('viewer', groups, { parentId: g.id, name: '违规' }, 403);
+    await patch('root', A + '/lead', { uids: [root] });
+    await post('root', groups, { parentId: foreign.id, name: '跨项目' }, 404);
+    const sub = (await get('designer', groups)).find((row) => row.id === leaf.id);
+    assert.equal(sub.path, '主大厅 / 子目录 / 详情');
+    assert.equal(sub.canCreateChild, true);
+    await patch('root', move(A, z.doc), { groupId: leaf.id });
+    assert.ok(
+      (await get('viewer', A + '/documents?q=' + encodeURIComponent('主大厅'))).some(
+        (row) => row.id === z.doc
+      )
+    );
+    await del('designer', `${groups}/${child.id}`, 409);
+    await del('designer', `${groups}/${leaf.id}`);
+    assert.equal(
+      (await get('root', A + '/documents')).find((row) => row.id === z.doc).groupId,
+      null
+    );
+    await patch('root', move(A, z.doc), { groupId: g.id });
+    await del('designer', `${groups}/${child.id}`);
+    await del('root', `${groups}/${other.id}`);
   });
   await t.test('两位美术独立拥有文件和分组，目录移动和后续交付不转移删除权', async () => {
     const otherArtist = await account('otherArtist');
@@ -382,7 +437,7 @@ test('项目库、设置与旧库迁移', async (t) => {
     assert.deepEqual(await get('designer', resource + '/file'), before);
     assert.deepEqual(await get('designer', `/releases/${z2.id}/assets/${source.id}/file`), moved);
     assert.deepEqual(await get('root', foreignGroups), [
-      { ...foreign, creatorName: 'root', canDelete: true }
+      { ...foreign, path: foreign.name, creatorName: 'root', canCreateChild: true, canDelete: true }
     ]);
     await get('viewer', resource + '/file', 403);
     await del('designer', `${groups}/${g.id}`, 404);

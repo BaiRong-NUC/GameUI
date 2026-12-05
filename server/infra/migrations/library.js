@@ -32,3 +32,21 @@ export function migrateDesignCreators(db) {
   )
     db.exec('ALTER TABLE document_groups ADD COLUMN creatorId INTEGER REFERENCES users(id)');
 }
+
+export function migrateNestedGroups(db) {
+  if (db.prepare("SELECT 1 FROM pragma_table_info('document_groups') WHERE name='parentId'").get())
+    return;
+  // Dropping the old table clears documents.groupId via ON DELETE SET NULL.
+  // Keep these links and the high-water mark inside the migration transaction.
+  db.exec(`CREATE TEMP TABLE previous_group_links AS SELECT id,groupId FROM documents WHERE groupId IS NOT NULL;
+    CREATE TABLE nested_groups(id INTEGER PRIMARY KEY AUTOINCREMENT, pid INTEGER NOT NULL REFERENCES projects,
+      name TEXT NOT NULL COLLATE NOCASE, creatorId INTEGER REFERENCES users(id), parentId INTEGER REFERENCES nested_groups(id));
+    INSERT INTO nested_groups(id,pid,name,creatorId) SELECT id,pid,name,creatorId FROM document_groups;
+    UPDATE sqlite_sequence SET seq=max(seq,coalesce((SELECT seq FROM sqlite_sequence WHERE name='document_groups'),0)) WHERE name='nested_groups';
+    DROP TABLE document_groups;
+    ALTER TABLE nested_groups RENAME TO document_groups;
+    CREATE UNIQUE INDEX sibling_group_names ON document_groups(pid,coalesce(parentId,0),name);
+    CREATE INDEX child_groups ON document_groups(parentId);
+    UPDATE documents SET groupId=l.groupId FROM previous_group_links l WHERE documents.id=l.id;
+    DROP TABLE previous_group_links`);
+}

@@ -2,6 +2,8 @@ import { capabilities } from '../identity/auth.js';
 import { reject } from '../infra/storage.js';
 import { canManageDesign, canEditDocument, documentSelect } from './documents.js';
 
+import { groupTree } from './groups.js';
+
 export function installDocumentList(app, s, c, access) {
   app.get('/api/projects/:pid/documents', (req, res) => {
     const { pid } = req.params;
@@ -12,8 +14,9 @@ export function installDocumentList(app, s, c, access) {
     if (sort !== undefined && !['name', 'updated'].includes(sort)) reject(400, '排序方式无效');
     const order = sort === 'name' ? 'd.name COLLATE NOCASE,d.id' : 'd.id DESC';
     const docs = s.all(
-      `${documentSelect} WHERE d.pid=? AND (instr(lower(d.name),lower(?))>0 OR
-       instr(lower(coalesce(g.name,'未分组')),lower(?))>0) ORDER BY ${order}`,
+      `${groupTree} ${documentSelect} LEFT JOIN tree t ON t.id=d.groupId WHERE d.pid=? AND (instr(lower(d.name),lower(?))>0 OR
+       instr(lower(coalesce(t.path,'未分组')),lower(?))>0) ORDER BY ${order}`,
+      pid,
       pid,
       q.trim(),
       q.trim()
