@@ -185,4 +185,35 @@ test('工作台邀请注册与跨项目成员管理', async (t) => {
     assert.deepEqual(await roles(), [[b, 'viewer']]);
     await request(403, 'new', releasePath);
   });
+  await t.test('工作台移除统一撤销项目、负责人和会话，保留历史署名', async () => {
+    const route = `/settings/members/${uid}`;
+    await request(201, 'manager', projectA + '/members', { uid, role: 'designer' });
+    await request(200, 'root', projectA + '/lead', { uid }, 'PATCH');
+    const { id } = await request(201, 'new', releasePath + '/comments', {
+      board: board.id,
+      body: '移除前的标注',
+      x: 0,
+      y: 0
+    });
+    await request(200, 'second', '/login', { name: account.name, password });
+    await request(401, 'anon', route, undefined, 'DELETE');
+    await request(403, 'manager', route, undefined, 'DELETE');
+    await request(403, 'root', `/settings/members/${root}`, undefined, 'DELETE');
+    await request(200, 'root', route, undefined, 'DELETE');
+    await request(404, 'root', route, undefined, 'DELETE');
+    for (const user of ['new', 'second']) await request(401, user, '/projects');
+    await request(401, 'new', '/login', { name: account.name, password });
+    await request(409, 'new', accept(await generate()), { name: account.name, password });
+    for (const project of [projectA, projectB]) {
+      const detail = await request(200, 'root', project);
+      assert.ok(!detail.members.some((m) => m.id === uid));
+      assert.notEqual(detail.lead?.id, uid);
+      assert.deepEqual(await request(200, 'root', project + search), []);
+      await request(404, 'root', project + '/members', { uid, role: 'viewer' });
+    }
+    const { members } = await request(200, 'root', '/settings/members');
+    assert.ok(!members.some((m) => m.id === uid));
+    const comments = await request(200, 'root', releasePath + '/comments');
+    assert.equal(comments.find((c) => c.id === id).author, account.name);
+  });
 });

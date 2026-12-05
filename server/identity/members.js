@@ -10,7 +10,7 @@ export function installMembers(app, store, access, roles) {
     const prefix = text(req.query.name, '账号名称');
     res.json(
       store.all(
-        `SELECT u.id,u.name FROM users u WHERE u.admin=0 AND instr(u.name,?)=1
+        `SELECT u.id,u.name FROM users u WHERE u.admin=0 AND u.removed=0 AND instr(u.name,?)=1
        AND NOT EXISTS (SELECT 1 FROM members m WHERE m.pid=? AND m.uid=u.id)
        ORDER BY u.name LIMIT 20`,
         prefix,
@@ -22,7 +22,7 @@ export function installMembers(app, store, access, roles) {
     const { uid, role } = req.body ?? {};
     if (!roles.includes(role)) reject(400, '角色无效');
     if (!Number.isSafeInteger(uid) || uid < 1) reject(400, '账号无效');
-    const account = store.one('SELECT id FROM users WHERE id=? AND admin=0', uid);
+    const account = store.one('SELECT id FROM users WHERE id=? AND admin=0 AND removed=0', uid);
     if (!account) reject(404, '未找到可添加的账号');
     const added = store.run(
       'INSERT INTO members(pid,uid,role) VALUES(?,?,?) ON CONFLICT(pid,uid) DO NOTHING',
