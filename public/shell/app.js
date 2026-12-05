@@ -432,7 +432,7 @@ function render(compareFrom) {
       button(`返回最新版 V${latest.number}`, () => loadDocs({ doc: doc.id, id: latest.id }))
     );
   if (doc.canEdit && perms.includes('confirm') && row.id === pending?.id)
-    actions.append(button('确认交付', () => confirmDelivery(row, loadDocs), 'primary'));
+    actions.append(button('确认交付', () => confirmDelivery(row, doc.name, loadDocs), 'primary'));
   if (doc.canEdit && !row.confirmed && canRemoveRelease(user, row)) {
     const more = el('button', '···', 'release-more');
     more.type = 'button';

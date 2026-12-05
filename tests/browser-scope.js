@@ -26,6 +26,7 @@ export async function checkScopeDialog({ page, click, dir, files }) {
     feedback = '核对画板更新范围'
   ) {
     await click(page, first ? '新增设计文件' : '为此文件导入新版');
+    await click(page, 'Photoshop 交付包');
     await page.getByLabel('交付格式').selectOption(mode);
     await page.getByLabel('PS 交付包', { exact: true }).setInputFiles(
       mode === 'folder'

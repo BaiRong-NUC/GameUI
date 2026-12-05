@@ -52,7 +52,17 @@ export function layerInspector(board, layers, selectLayer) {
       ['颜色', layer.color],
       ['路径', layer.path]
     ]) {
-      if (value) extra.append(el('dt', key), el('dd', value));
+      if (!value) continue;
+      const cell = el('dd', value);
+      if (key === '颜色' && CSS.supports('color', value)) {
+        const swatch = el('span', null, 'layer-color');
+        swatch.style.backgroundColor = value;
+        swatch.setAttribute('role', 'img');
+        swatch.setAttribute('aria-label', `颜色 ${value}`);
+        swatch.title = value;
+        cell.replaceChildren(swatch);
+      }
+      extra.append(el('dt', key), cell);
     }
     if (extra.childElementCount) details.append(extra);
   }

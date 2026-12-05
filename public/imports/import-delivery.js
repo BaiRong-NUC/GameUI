@@ -1,4 +1,16 @@
-import { api, el, notice, link, input, field, select, modal, close, form } from '../shared/ui.js';
+import {
+  api,
+  el,
+  notice,
+  button,
+  link,
+  input,
+  field,
+  select,
+  modal,
+  close,
+  form
+} from '../shared/ui.js';
 import { reviewImportScope } from './import-scope.js';
 import { filePicker } from './file-picker.js';
 import { zipSync } from '../vendor/fflate.js';
@@ -14,11 +26,19 @@ export function importDelivery(
     editDraft ? `编辑 V${base.number} 草稿` : doc ? '为此文件导入新版' : '新增设计文件'
   );
   const latest = doc?.releases[0];
-  const mode = select([
+  const packageFormat = select([
     ['zip', 'ZIP 压缩包'],
-    ['folder', '导出文件夹'],
-    ['image', '独立设计稿或图片（PSD / PSB / PNG / JPEG / WebP）']
+    ['folder', '导出文件夹']
   ]);
+  const packageField = field('交付格式', packageFormat);
+  const script = link('下载 Photoshop 导出脚本', '/photoshop/GameUI-Export.jsx', 'text-link');
+  const types = el('div', null, 'delivery-types');
+  types.setAttribute('role', 'group');
+  types.setAttribute('aria-label', '导入方式');
+  const design = button('设计稿或图片', () => chooseFormat('image'));
+  const pack = button('Photoshop 交付包', () => chooseFormat(packageFormat.value));
+  types.append(design, pack);
+  let format;
   const archive = input('archive', 'file'),
     source = input('source', 'file'),
     note = input('note', 'text', editDraft ? base.note : '');
@@ -29,41 +49,41 @@ export function importDelivery(
     sourceField = filePicker(source, 'source');
   note.required = true;
   note.maxLength = 1000;
-  mode.onchange = () => {
+  function chooseFormat(next) {
+    if (format === next) return;
+    format = next;
+    const standalone = format === 'image';
     archive.value = '';
-    archive.toggleAttribute('webkitdirectory', mode.value === 'folder');
-    archive.multiple = mode.value === 'folder';
-    archive.accept = mode.value === 'zip' ? '.zip' : mode.value === 'image' ? source.accept : '';
-    sourceField.label.hidden = mode.value === 'image';
-    archiveField.setKind(mode.value);
-    body.querySelector('button[type=submit]').textContent = editDraft
+    archive.toggleAttribute('webkitdirectory', format === 'folder');
+    archive.multiple = format === 'folder';
+    archive.accept = standalone ? source.accept : format === 'zip' ? '.zip' : '';
+    packageField.hidden = sourceField.label.hidden = script.hidden = standalone;
+    design.setAttribute('aria-pressed', String(standalone));
+    pack.setAttribute('aria-pressed', String(!standalone));
+    archiveField.setKind(format);
+    submit.textContent = editDraft
       ? `保存 V${base.number} 草稿`
-      : latest && mode.value !== 'image'
+      : latest && !standalone
         ? '检查导入范围'
         : '导入为草稿';
-  };
+  }
+  packageFormat.onchange = () => chooseFormat(packageFormat.value);
   const context = el('div', null, 'import-context');
   context.append(
-    el(
-      'strong',
-      doc
-        ? `${project.name} / ${doc.name} · ${base ? '交付 V' + base.number : '暂无交付版本'}`
-        : `目标项目 · ${project.name}`
-    ),
-    link('下载 Photoshop 导出脚本', '/photoshop/GameUI-Export.jsx', 'text-link')
+    el('strong', doc ? `${project.name} / ${doc.name}` : `目标项目 · ${project.name}`),
+    script
   );
-  body.append(
-    context,
-    el(
-      'p',
-      editDraft
-        ? `可直接修改版本说明，或上传改好的设计稿。保存到 V${base.number} 后可继续检查，再确认交付。`
-        : latest
-          ? `基于${latest.id === base.id ? '当前最新版' : '历史版本'} V${base.number}。导入交付包前先核对画板和切图的移除清单。旧包需自行选择更新范围。`
-          : '可直接选择 PSD 或 PSB，识别画板以及 -h-、-s- 标记的切图，也可导入 Photoshop 导出的交付包。',
-      'muted'
-    )
-  );
+  const fields = el('section', null, 'delivery-fields');
+  fields.append(context);
+  if (editDraft) fields.append(el('small', '可仅修改版本说明，或选择文件替换草稿。', 'muted'));
+  else if (base)
+    fields.append(
+      el(
+        'small',
+        `基于${base.id === latest.id ? '当前最新版' : '历史版本'} V${base.number}`,
+        'muted'
+      )
+    );
   const groupFields = [];
   const group = select([
     ['', '未分组'],
@@ -103,13 +123,12 @@ export function importDelivery(
     if (editDraft) {
       data.set('editDraft', '1');
       if (!archive.files.length) {
-        if (mode.value !== 'image' && source.files.length) throw Error('请同时选择对应的交付包');
+        if (format !== 'image' && source.files.length) throw Error('请同时选择对应的交付包');
         return saved(await api(url, data));
       }
     }
     if (!doc && group.value === 'new') data.set('groupName', name.value);
     else if (!doc && group.value) data.set('groupId', group.value);
-    const format = mode.value;
     if (format === 'folder') {
       const entries = Object.create(null);
       for (const f of archive.files)
@@ -123,7 +142,7 @@ export function importDelivery(
     if (latest && format !== 'image') {
       data.set('intent', 'review');
       const { review } = await api(url, data);
-      if (!mode.closest('dialog[open]')) return;
+      if (!types.closest('dialog[open]')) return;
       reviewImportScope(review, doc.name, async (scope, token) => {
         data.delete('intent');
         data.set('scope', scope);
@@ -131,22 +150,28 @@ export function importDelivery(
         await saved(await api(url, data));
       });
     } else await saved(await api(url, data));
-  })(
-    ...groupFields,
-    field('交付格式', mode),
+  })(fields);
+  fields.append(
+    types,
+    packageField,
     archiveField.label,
     sourceField.label,
+    ...groupFields,
     field('版本说明', note)
   );
-  if (editDraft) {
-    if (
-      base.items.some(
-        (i) =>
-          (i.kind === 'board' && i.key === 'image') ||
-          (i.kind === 'source' && i.hasPreview && /\.ps[db]$/i.test(i.name))
-      )
-    )
-      mode.value = 'image';
-    mode.onchange();
-  }
+  const formNode = fields.closest('form');
+  formNode.className = 'delivery-import';
+  const submit = formNode.querySelector('button[type=submit]');
+  fields.append(formNode.querySelector('.error'));
+  const footer = el('footer', null, 'delivery-footer');
+  footer.append(button('取消', close), submit);
+  formNode.append(footer);
+  const packageDraft =
+    editDraft &&
+    !base.items.some(
+      (i) =>
+        (i.kind === 'board' && i.key === 'image') ||
+        (i.kind === 'source' && i.hasPreview && /\.ps[db]$/i.test(i.name))
+    );
+  chooseFormat(packageDraft ? 'zip' : 'image');
 }

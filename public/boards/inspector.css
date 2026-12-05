@@ -212,6 +212,14 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+.layer-color {
+  display: inline-block;
+  vertical-align: middle;
+  width: 48px;
+  height: 16px;
+  border: 1px solid #18291e44;
+  border-radius: 4px;
+}
 .file-heading-title {
   display: flex;
   flex-wrap: wrap;

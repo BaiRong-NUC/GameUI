@@ -64,6 +64,7 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
   await click(admin, '返回项目');
   async function publish(zip, note, first) {
     await click(artist, first ? '新增设计文件' : '为此文件导入新版');
+    await click(artist, 'Photoshop 交付包');
     let uploadPath = zip;
     if (!first) {
       uploadPath = path.join(dir, 'PS导出文件夹');
@@ -94,7 +95,7 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
     }
     await artist.getByText('● 草稿待确认').waitFor();
     await click(artist, '确认交付');
-    await artist.getByRole('dialog').getByText('相对上次确认交付').waitFor();
+    await artist.getByRole('dialog').getByRole('heading', { name: '交付明细' }).waitFor();
     if (!first) {
       await artist.waitForFunction(() => {
         const imgs = [...document.querySelectorAll('.confirm-pair img')];
@@ -103,7 +104,7 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
       await artist.getByText('交付 V1 · 素材 V1', { exact: true }).waitFor();
       await artist.getByText('交付 V2 · 素材 V2', { exact: true }).waitFor();
       await artist.screenshot({ path: path.join(dir, 'publish.png') });
-    } else await artist.getByText('首次确认交付，全部素材列为新增。').waitFor();
+    } else await artist.getByText('首次交付').waitFor();
     await click(artist, '确认并发布');
     await artist.getByText('● 已确认交付').waitFor();
   }
@@ -121,6 +122,24 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
     before
   );
   await click(dev, '适配');
+  if (files.real) {
+    await dev
+      .getByRole('button', { name: /^文字 ·/ })
+      .first()
+      .click();
+    const swatch = dev.locator('.layer-extra').getByRole('img');
+    await swatch.waitFor();
+    const hex = await swatch.getAttribute('title');
+    assert.match(hex, /^#[0-9a-f]{6}$/i);
+    const rgb = hex
+      .slice(1)
+      .match(/../g)
+      .map((pair) => parseInt(pair, 16));
+    assert.equal(
+      await swatch.evaluate((node) => getComputedStyle(node).backgroundColor),
+      `rgb(${rgb.join(', ')})`
+    );
+  }
   const layer = dev
     .getByRole('button', { name: files.real ? '图层 · 指北针' : '图层 · 背景', exact: true })
     .first();

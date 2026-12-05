@@ -131,7 +131,6 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   await click(root, '确认删除');
   await root.getByText('此设计文件暂无交付版本。').waitFor();
   await click(root, '为此文件导入新版');
-  await root.getByLabel('交付格式').selectOption('image');
   await root.getByLabel('独立设计文件', { exact: true }).setInputFiles(await file('pink'));
   await root.getByLabel('版本说明').fill('删除后继续交付');
   await click(root, '导入为草稿');
@@ -149,7 +148,6 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   await root.locator('.asset-card').first().waitFor();
   assert.equal(await root.getByRole('button', { name: /复制.*为草稿/ }).count(), 0);
   await click(root, '基于 V1 导入新版');
-  await dialog.getByLabel('交付格式').selectOption('image');
   await dialog.getByLabel('独立设计文件', { exact: true }).setInputFiles(await file('coral'));
   await root.getByLabel('版本说明').fill('从粉色稿继续');
   await click(root, '导入为草稿');
@@ -302,7 +300,6 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
       .getByLabel('所属分组')
       .selectOption({ label: newGroup ? '＋ 新建分组' : '登录流程' });
     if (newGroup) await dialog.getByLabel('新分组名称').fill('登录流程');
-    await dialog.getByLabel('交付格式').selectOption('image');
     await dialog
       .getByLabel('独立设计文件', { exact: true })
       .setInputFiles({ ...(await file(color)), name: color + '.png' });

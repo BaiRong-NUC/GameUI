@@ -53,7 +53,6 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
       .getByRole('dialog')
       .getByText(/目标项目/)
       .waitFor();
-    await artist.getByLabel('交付格式').selectOption('image');
     await artist.getByLabel('独立设计文件').setInputFiles(files.source);
     await artist.getByLabel('版本说明').fill('独立 PSD 入库');
     await click(artist, '导入为草稿');

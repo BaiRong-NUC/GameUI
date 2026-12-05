@@ -1,6 +1,5 @@
-import { $, api, el, notice, button, modal, close, image } from '../shared/ui.js';
+import { api, el, notice, button, modal, close, image } from '../shared/ui.js';
 import { assetUrl } from '../assets/asset-info.js';
-import { summary } from './comparison.js';
 
 function thumbnails(before, after, id) {
   const pair = el('div', null, 'confirm-pair'),
@@ -47,22 +46,103 @@ function thumbnails(before, after, id) {
   }
   return pair;
 }
-export async function confirmDelivery(row, reload) {
+function reviewChanges(row, before) {
+  const review = el('section', null, 'delivery-review');
+  const choices = el('div', null, 'delivery-types');
+  choices.setAttribute('role', 'group');
+  choices.setAttribute('aria-label', '变更类型');
+  const list = el('div', null, 'review-list');
+  review.append(choices, el('h3', '交付明细'), list);
+  const statuses = { added: '新增', changed: '修改', removed: '移除' };
+  function render(status) {
+    list.replaceChildren();
+    for (const choice of choices.children)
+      choice.setAttribute('aria-pressed', String(choice.dataset.change === status));
+    const release = status === 'removed' ? before : row;
+    const ids = new Set(row.summary[status].map((item) => item.id));
+    if (!ids.size) {
+      list.append(el('p', `本次交付没有${statuses[status]}项。`, 'muted'));
+      return;
+    }
+    function asset(item) {
+      const entry = el('div', null, 'review-asset');
+      const line = el('div', null, 'review-item');
+      if (item.kind === 'source') line.append(el('small', '源稿', 'review-kind'));
+      else {
+        const thumb = image(assetUrl(release.id, item.id), '');
+        thumb.loading = 'lazy';
+        line.append(thumb);
+      }
+      line.append(el('span', item.name));
+      line.title = item.path;
+      entry.append(line);
+      if (status === 'changed') entry.append(thumbnails(before, row, item.id));
+      return entry;
+    }
+    const groups = new Map();
+    for (const item of release.items) {
+      if (!ids.has(item.id)) continue;
+      if (item.kind === 'source') list.append(asset(item));
+      if (item.kind !== 'slice') continue;
+      if (!groups.has(item.board)) groups.set(item.board, []);
+      groups.get(item.board).push(item);
+    }
+    let first = true;
+    for (const board of release.items.filter((i) => i.kind === 'board')) {
+      const slices = groups.get(board.key) ?? [];
+      const includesBoard = ids.has(board.id);
+      if (!includesBoard && !slices.length) continue;
+      const group = el('details', null, 'review-board');
+      const heading = el('summary');
+      heading.append(
+        el('strong', board.name),
+        el(
+          'small',
+          [includesBoard && '1 个画板', slices.length > 0 && `${slices.length} 张切图`]
+            .filter(Boolean)
+            .join(' · ')
+        )
+      );
+      group.append(heading);
+      if (includesBoard) group.append(asset(board));
+      for (const slice of slices.slice(0, 3)) group.append(asset(slice));
+      if (slices.length > 3) {
+        const more = el('details', null, 'review-more');
+        more.append(el('summary', `查看其余 ${slices.length - 3} 张`));
+        more.addEventListener('toggle', () => {
+          if (more.open && more.childElementCount === 1) more.append(...slices.slice(3).map(asset));
+        });
+        group.append(more);
+      }
+      group.open = first;
+      first = false;
+      list.append(group);
+    }
+  }
+  for (const [key, label] of Object.entries(statuses)) {
+    const count = row.summary[key].length;
+    const choice = button(`${label} ${count}`, () => render(key));
+    choice.dataset.change = key;
+    choices.append(choice);
+  }
+  render(Object.keys(statuses).find((key) => row.summary[key].length) ?? 'added');
+  return review;
+}
+
+export async function confirmDelivery(row, documentName, reload) {
   const before = row.comparisonBase ? await api('/releases/' + row.comparisonBase.id) : null;
   const body = modal(`确认交付 V${row.number}`);
-  body.append(
-    el(
-      'p',
-      before
-        ? `对照最近确认的交付 V${before.number}。发布后研发可查看交付 V${row.number}。`
-        : '首次确认交付，全部素材列为新增。'
-    )
+  const header = el('div', null, 'review-file');
+  header.append(
+    el('strong', documentName),
+    el('small', before ? `对照最近确认的交付 V${before.number}` : '首次交付', 'muted')
   );
-  summary(body, row);
-  for (const changed of row.summary.changed) {
-    body.append(el('h3', changed.name), thumbnails(before, row, changed.id));
-  }
-  body.append(
+  const review = reviewChanges(row, before);
+  review.prepend(header);
+  const footer = el('footer', null, 'delivery-footer');
+  body.append(review, footer);
+  footer.append(
+    button('取消', close),
     button(
       '确认并发布',
       async () => {
