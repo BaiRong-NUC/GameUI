@@ -10,6 +10,8 @@ import { installPacks } from './packs.js';
 import { installImports } from './imports.js';
 import { installReleases } from './releases.js';
 import { installReleaseRemoval } from './release-removal.js';
+import { installDocumentGroups } from './documents/groups.js';
+import { installDocumentList } from './documents/list.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const directory = path.resolve(process.env.GAMEUI_DATA || path.join(root, 'data'));
@@ -30,8 +32,10 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: '80kb' }));
 const access = installAuth(app, store),
   repository = catalog(store, access);
+installDocumentGroups(app, store, access);
+installDocumentList(app, store, repository, access);
 installImports(app, store, repository, access);
-installReleases(app, store, repository, access);
+installReleases(app, store, repository);
 installPacks(app, store, repository);
 installReleaseRemoval(app, store, repository);
 installUnity(app, store, repository);

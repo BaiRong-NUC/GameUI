@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
+import { migrateLibrary } from './infra/migrations/library.js';
 
 export const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 export function reject(status, message) {
@@ -83,6 +84,7 @@ export function openStore(directory) {
     }
   });
   const statement = (sql) => db.prepare(sql);
+  transaction(() => migrateLibrary(db));
   return {
     one: (sql, ...args) => statement(sql).get(...args),
     all: (sql, ...args) => statement(sql).all(...args),

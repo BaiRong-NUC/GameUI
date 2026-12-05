@@ -7,32 +7,13 @@ import { differences } from './catalog.js';
 import { matchExtension, storedExtensions } from './source-name.js';
 import { reject, text } from './storage.js';
 
-export function installReleases(app, s, c, access) {
+export function installReleases(app, s, c) {
   const previousConfirmed = (row) =>
     s.one(
       'SELECT id,number,items FROM releases WHERE doc=? AND number<? AND confirmed IS NOT NULL ORDER BY number DESC LIMIT 1',
       row.doc,
       row.number
     );
-  app.get('/api/projects/:pid/documents', (req, res) => {
-    const role = access(req, req.params.pid),
-      canEdit = capabilities[role].includes('upload');
-    const docs = s.all('SELECT * FROM documents WHERE pid=? ORDER BY id DESC', req.params.pid);
-    res.json(
-      docs
-        .map((doc) => ({
-          ...doc,
-          releases: s
-            .all(
-              c.select +
-                `WHERE r.doc=? ${canEdit ? '' : 'AND r.confirmed IS NOT NULL'} ORDER BY r.number DESC`,
-              doc.id
-            )
-            .map(c.describe)
-        }))
-        .filter((doc) => canEdit || doc.releases.length)
-    );
-  });
   app.get('/api/releases/:id', (req, res) => {
     const row = c.release(req, req.params.id);
     const prior = previousConfirmed(row);
