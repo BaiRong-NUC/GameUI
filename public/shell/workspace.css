@@ -76,6 +76,12 @@
   max-width: 1860px;
   margin: auto;
 }
+.content:has(> .file-heading) {
+  padding: 18px clamp(14px, 1.8vw, 32px) 20px;
+}
+html:has(.file-heading) {
+  scrollbar-gutter: stable;
+}
 .tabs {
   display: flex;
   align-items: center;

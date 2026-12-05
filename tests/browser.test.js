@@ -229,7 +229,19 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
   }
   await click(dev, '返回最新版 V2');
   await dev.getByText(/当前最新版 V2/).waitFor();
-  await click(dev, '交付记录');
+  await click(dev, '画板检查');
+  const headerPositions = () =>
+    dev.locator('.file-heading h1, .content > .tabs').evaluateAll((elements) =>
+      elements.map((element) => {
+        const { x, y } = element.getBoundingClientRect();
+        return [x, y + window.scrollY];
+      })
+    );
+  const boardPositions = await headerPositions();
+  for (const tab of ['素材库', '版本对比', '交付记录']) {
+    await click(dev, tab);
+    assert.deepEqual(await headerPositions(), boardPositions, `${tab}的文件标题和页签应与画板对齐`);
+  }
   await dev.getByText('修改 1 项').click();
   await dev.screenshot({ path: path.join(dir, 'release.png') });
   await checkBrowserCorrections({ admin, artist, dev, dir, click, files });

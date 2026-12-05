@@ -237,9 +237,6 @@
   align-items: center;
   margin-bottom: 12px;
 }
-.content:has(.board-grid) {
-  padding: 18px clamp(14px, 1.8vw, 32px) 20px;
-}
 .layer-inspector h3 {
   overflow-wrap: anywhere;
 }
