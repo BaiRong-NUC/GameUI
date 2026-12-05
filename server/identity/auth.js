@@ -1,4 +1,6 @@
-import { installProjects } from '../projects/projects.js';
+import { installMemberDirectory } from './member-directory.js';
+import { installProjectLibrary } from '../projects/library.js';
+import { installProjectCreation } from '../projects/projects.js';
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { digest, reject, text } from '../infra/storage.js';
 
@@ -165,7 +167,9 @@ export function installAuth(app, s) {
     if (!capabilities[role]?.includes(action)) reject(403, '当前角色没有此操作权限');
     return role;
   }
-  installProjects(app, s, capabilities);
+  installProjectLibrary(app, s, access, capabilities);
+  installMemberDirectory(app, s);
+  installProjectCreation(app, s);
   app.post('/api/projects/:pid/invites', (req, res) => {
     access(req, req.params.pid, 'invite');
     const role = req.body.role;

@@ -12,7 +12,8 @@ import { installReleases } from './releases/releases.js';
 import { installReleaseRemoval } from './releases/release-removal.js';
 import { installAssetDownloads } from './assets/downloads.js';
 import { installAssetUpdates } from './assets/update.js';
-import { installDocuments } from './documents/documents.js';
+import { installDocumentGroups } from './documents/groups.js';
+import { installDocumentList } from './documents/list.js';
 import { installComments } from './comments/comments.js';
 import { legacyPublicPaths } from './infra/legacy-public.js';
 
@@ -35,9 +36,10 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: '80kb' }));
 const access = installAuth(app, store),
   repository = catalog(store, access);
+installDocumentGroups(app, store, access);
+installDocumentList(app, store, repository, access);
 installImports(app, store, repository, access);
 installAssetUpdates(app, store, repository);
-installDocuments(app, store, repository, access);
 installReleases(app, store, repository);
 installAssetDownloads(app, store, repository);
 installComments(app, store, repository);
