@@ -5,6 +5,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { chromium } from 'playwright-core';
 import { checkBrowserCorrections } from './browser-corrections.js';
+import { checkCommentNavigation } from './browser-comment-navigation.js';
 import { checkScopeDialog } from './browser-scope.js';
 import { unzipSync } from 'fflate';
 import { fixture } from './fixture.js';
@@ -134,6 +135,7 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
   await dev.getByRole('button', { name: /核对地图导航标记/ }).waitFor();
   await layers.selectOption(await option.getAttribute('value'));
   await dev.screenshot({ path: path.join(dir, 'board.png') });
+  await checkCommentNavigation({ admin, artist, dev, dir, click });
   await click(dev, '版本对比');
   await dev.getByRole('heading', { name: /交付 V1/ }).waitFor();
   await dev.waitForFunction(

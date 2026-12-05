@@ -90,6 +90,7 @@ export function boardView(parent, row, permissions, board, changeBoard) {
       node.style[key] = v * 100 + '%';
   }
   function inspect() {
+    clearSelection();
     props.replaceChildren();
     overlay.replaceChildren();
     if (selected.value === '') return;
@@ -126,6 +127,7 @@ export function boardView(parent, row, permissions, board, changeBoard) {
   }
   surface.onpointerdown = (e) => {
     if (mode !== 'mark' || e.button !== 0 || view.isPanning()) return;
+    clearSelection();
     start = point(e);
     draft = el('i', null, 'layer-box annotation');
     overlay.replaceChildren(draft);
@@ -186,7 +188,7 @@ export function boardView(parent, row, permissions, board, changeBoard) {
     selected.value = hit ? String(hit.i) : '';
     inspect();
   };
-  const refresh = boardComments({
+  const { refresh, clearSelection } = boardComments({
     release: row.id,
     board,
     canComment: permissions.includes('comment'),
