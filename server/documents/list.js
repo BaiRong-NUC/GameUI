@@ -1,10 +1,12 @@
 import { capabilities } from '../identity/auth.js';
 import { reject } from '../infra/storage.js';
+import { canDeleteDesign } from './documents.js';
 
 export function installDocumentList(app, s, c, access) {
   app.get('/api/projects/:pid/documents', (req, res) => {
     const { pid } = req.params;
-    const canEdit = capabilities[access(req, pid)].includes('upload');
+    const role = access(req, pid);
+    const canEdit = capabilities[role].includes('upload');
     const { q = '', sort } = req.query;
     if (typeof q !== 'string') reject(400, '搜索词无效');
     if (sort !== undefined && !['name', 'updated'].includes(sort)) reject(400, '排序方式无效');
@@ -31,7 +33,12 @@ export function installDocumentList(app, s, c, access) {
         const time = release.confirmed > release.created ? release.confirmed : release.created;
         if (!updatedAt || time > updatedAt) updatedAt = time;
       }
-      visible.push({ ...doc, updatedAt, releases });
+      visible.push({
+        ...doc,
+        canDelete: canDeleteDesign(role, req.user.id, doc.creatorId),
+        updatedAt,
+        releases
+      });
     }
     if (sort === 'updated')
       visible.sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '') || b.id - a.id);

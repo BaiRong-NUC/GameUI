@@ -212,11 +212,12 @@ export function installImports(app, s, c, access) {
         const doc =
           existing?.id ??
           s.insert(
-            'INSERT INTO documents(id,pid,name,groupId) VALUES(?,?,?,?)',
+            'INSERT INTO documents(id,pid,name,groupId,creatorId) VALUES(?,?,?,?,?)',
             s.nextNumber('documents', s.one('SELECT max(id) AS n FROM documents').n),
             pid,
             parsed.document,
-            importGroup(s, pid, req.body)
+            importGroup(s, pid, req.body, req.user.id),
+            req.user.id
           );
         const prior = currentBase();
         if (editing) checkDraftAnnotations(s, prior.id, parsed);

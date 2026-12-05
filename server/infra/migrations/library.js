@@ -14,3 +14,13 @@ export function migrateLibrary(db) {
     ALTER TABLE documents ADD COLUMN groupId INTEGER REFERENCES document_groups ON DELETE SET NULL;
     CREATE INDEX documents_group ON documents(groupId);`);
 }
+
+export function migrateDesignCreators(db) {
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('documents') WHERE name='creatorId'").get())
+    db.exec(`ALTER TABLE documents ADD COLUMN creatorId INTEGER REFERENCES users(id);
+      UPDATE documents SET creatorId=(SELECT author FROM releases WHERE doc=documents.id AND number=1)`);
+  if (
+    !db.prepare("SELECT 1 FROM pragma_table_info('document_groups') WHERE name='creatorId'").get()
+  )
+    db.exec('ALTER TABLE document_groups ADD COLUMN creatorId INTEGER REFERENCES users(id)');
+}

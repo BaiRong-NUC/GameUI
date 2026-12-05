@@ -106,7 +106,7 @@ test('项目库、设置与旧库迁移', async (t) => {
     // service creates this schema directly when GAMEUI_BASELINE_DIR is supplied.
     if (!baseline)
       db.exec(`DROP TABLE project_leads; DROP INDEX documents_group;
-      ALTER TABLE documents DROP COLUMN groupId; DROP TABLE document_groups`);
+      ALTER TABLE documents DROP COLUMN creatorId; ALTER TABLE documents DROP COLUMN groupId; DROP TABLE document_groups`);
     assert.equal(
       db.prepare("SELECT count(*) n FROM sqlite_schema WHERE name='project_leads'").get().n,
       0
@@ -202,7 +202,7 @@ test('项目库、设置与旧库迁移', async (t) => {
       docs.map((d) => d.id),
       [secret.doc, alphaTwin.doc, alpha.doc, z.doc]
     );
-    assert.ok(docs.every((d) => d.groupId === null));
+    assert.ok(docs.every((d) => d.groupId === null && d.creatorId === root && !d.canDelete));
     const filtered = await get('viewer', A + '/documents?q=ALP&sort=name');
     assert.deepEqual(
       filtered.map((d) => d.id),
@@ -230,7 +230,7 @@ test('项目库、设置与旧库迁移', async (t) => {
   const h = await post('root', groups, { name: '战斗' }, 201);
   const foreign = await post('root', foreignGroups, { name: '大厅' }, 201);
   await t.test('共享分组、移动、名称校验与跨项目约束', async () => {
-    assert.deepEqual(g, { id: g.id, pid: a, name: '大厅' });
+    assert.deepEqual(g, { id: g.id, pid: a, name: '大厅', creatorId: designer });
     await post('designer', groups, { name: ' 大厅 ' }, 409);
     await post('designer', groups, { name: '    ' }, 400);
     await patch('designer', `${groups}/${h.id}`, { name: '大厅' }, 409);
@@ -244,6 +244,7 @@ test('项目库、设置与旧库迁移', async (t) => {
     await post('pending', foreignGroups, { name: '阻止' }, 403);
     await patch('viewer', move(A, z.doc), { groupId: g.id }, 403);
     await del('viewer', `${groups}/${g.id}`, 403);
+    await del('designer', `${groups}/${h.id}`, 403);
     await patch('root', `${groups}/${foreign.id}`, { name: '错配' }, 404);
     await del('root', `${groups}/${foreign.id}`, 404);
     await patch('root', move(A, other.doc), { groupId: g.id }, 404);
@@ -268,6 +269,46 @@ test('项目库、设置与旧库迁移', async (t) => {
     await patch('root', A + '/lead', { uid: root });
     await patch('root', A + '/lead', { uid: null });
   });
+  await t.test('两位美术独立拥有文件和分组，目录移动和后续交付不转移删除权', async () => {
+    const otherArtist = await account('otherArtist');
+    await post('root', A + '/members', { uid: otherArtist, role: 'designer' }, 201);
+    const form = new FormData();
+    form.set('format', 'image');
+    form.set('source', new Blob([original]), '分组归属.png');
+    form.set('note', '建档');
+    form.set('groupName', '导入时建组');
+    const first = await post('designer', A + '/import', form);
+    const route = `/documents/${first.doc}`;
+    const group = (await get('designer', groups)).find((g) => g.name === '导入时建组');
+    assert.equal(group.creatorId, designer);
+    assert.ok(group.canDelete);
+    assert.equal(
+      (await get('otherArtist', groups)).find((g) => g.id === group.id).canDelete,
+      false
+    );
+    await del('otherArtist', `${groups}/${group.id}`, 403);
+    await confirm(first);
+    form.delete('groupName');
+    form.set('doc', first.doc);
+    form.set('base', first.id);
+    form.set('source', new Blob([updated]), '分组归属.png');
+    await post('otherArtist', A + '/import', form);
+    await patch('otherArtist', move(A, first.doc), { groupId: h.id });
+    const review = await get('designer', route + '/removal');
+    assert.equal(review.versions, 2);
+    await get('otherArtist', route + '/removal', 403);
+    await api('otherArtist', 'DELETE', route, { token: review.token }, 403);
+    await patch('root', A + '/members/' + designer, { role: 'developer' });
+    await api('designer', 'DELETE', route, { token: review.token }, 403);
+    await patch('root', A + '/members/' + designer, { role: 'designer' });
+    await api('designer', 'DELETE', route, { token: review.token });
+    await del('root', `${groups}/${group.id}`);
+    // This account is the project administrator in B and a viewer in A.
+    const otherRoute = `/documents/${other.doc}`;
+    const otherReview = await get('viewer', otherRoute + '/removal');
+    await api('viewer', 'DELETE', otherRoute, { token: otherReview.token });
+    await get('viewer', `/documents/${z.doc}/removal`, 403);
+  });
   await server.stop();
   await server.start();
   t.diagnostic(`重启服务 ${server.url}`);
@@ -281,7 +322,7 @@ test('项目库、设置与旧库迁移', async (t) => {
     assert.deepEqual(await get('designer', resource + '/history'), oldHistory);
     assert.deepEqual(await get('designer', resource + '/file'), before);
     assert.deepEqual(await get('designer', `/releases/${z2.id}/assets/${source.id}/file`), moved);
-    assert.deepEqual(await get('root', foreignGroups), [foreign]);
+    assert.deepEqual(await get('root', foreignGroups), [{ ...foreign, canDelete: true }]);
     await get('viewer', resource + '/file', 403);
     await del('designer', `${groups}/${g.id}`, 404);
   });

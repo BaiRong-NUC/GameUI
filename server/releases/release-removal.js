@@ -1,3 +1,4 @@
+import { canDeleteDesign } from '../documents/documents.js';
 import fs from 'node:fs';
 import { digest, reject } from '../infra/storage.js';
 
@@ -120,8 +121,9 @@ export function installReleaseRemoval(app, s, c) {
     retireResources(s, row.items);
   }
   function documentImpact(req) {
-    if (!req.user.admin) reject(403, '只有工作台管理员可以删除设计文件');
-    const { doc } = c.document(req, req.params.did);
+    const { doc, role } = c.document(req, req.params.did, 'upload');
+    if (!canDeleteDesign(role, req.user.id, doc.creatorId))
+      reject(403, '只有管理员或创建设计文件的美术可以删除');
     const releases = s.all(
       'SELECT id,number,confirmed,revision FROM releases WHERE doc=? ORDER BY number',
       doc.id

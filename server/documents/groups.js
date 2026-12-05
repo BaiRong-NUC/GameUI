@@ -1,4 +1,5 @@
 import { reject, text } from '../infra/storage.js';
+import { canDeleteDesign } from './documents.js';
 
 function groupName(s, pid, value, id = 0) {
   const name = text(value, '分组名称');
@@ -7,17 +8,18 @@ function groupName(s, pid, value, id = 0) {
   return name;
 }
 
-export function createGroup(s, pid, name) {
+export function createGroup(s, pid, name, creatorId) {
   return s.insert(
-    'INSERT INTO document_groups(pid,name) VALUES(?,?)',
+    'INSERT INTO document_groups(pid,name,creatorId) VALUES(?,?,?)',
     pid,
-    groupName(s, pid, name)
+    groupName(s, pid, name),
+    creatorId
   );
 }
 
-export function importGroup(s, pid, { groupId, groupName }) {
+export function importGroup(s, pid, { groupId, groupName }, creatorId) {
   if (groupId && groupName) reject(400, '请选择一个目标分组');
-  if (groupName !== undefined) return createGroup(s, pid, groupName);
+  if (groupName !== undefined) return createGroup(s, pid, groupName, creatorId);
   if (!groupId) return null;
   const group = s.one('SELECT id FROM document_groups WHERE pid=? AND id=?', pid, groupId);
   if (!group) reject(404, '目标分组已移除或不属于此项目');
@@ -27,20 +29,28 @@ export function importGroup(s, pid, { groupId, groupName }) {
 export function installDocumentGroups(app, s, access) {
   const base = '/api/projects/:pid/groups';
   const group = (pid, id) => {
-    const row = s.one('SELECT id,pid,name FROM document_groups WHERE pid=? AND id=?', pid, id);
+    const row = s.one(
+      'SELECT id,pid,name,creatorId FROM document_groups WHERE pid=? AND id=?',
+      pid,
+      id
+    );
     if (!row) reject(404, '本项目没有此分组');
     return row;
   };
   app.get(base, (req, res) => {
     const { pid } = req.params;
-    access(req, pid);
-    res.json(s.all('SELECT id,pid,name FROM document_groups WHERE pid=? ORDER BY name,id', pid));
+    const role = access(req, pid);
+    res.json(
+      s
+        .all('SELECT * FROM document_groups WHERE pid=? ORDER BY name,id', pid)
+        .map((g) => ({ ...g, canDelete: canDeleteDesign(role, req.user.id, g.creatorId) }))
+    );
   });
   app.post(base, (req, res) => {
     const { pid } = req.params;
     const row = s.transaction(() => {
       access(req, pid, 'upload');
-      const id = createGroup(s, pid, req.body?.name);
+      const id = createGroup(s, pid, req.body?.name, req.user.id);
       return group(pid, id);
     });
     res.status(201).json(row);
@@ -63,9 +73,10 @@ export function installDocumentGroups(app, s, access) {
   app.delete(base + '/:gid', (req, res) => {
     const { pid, gid } = req.params;
     s.transaction(() => {
-      access(req, pid, 'upload');
-      if (!s.run('DELETE FROM document_groups WHERE pid=? AND id=?', pid, gid).changes)
-        reject(404, '本项目没有此分组');
+      const role = access(req, pid, 'upload');
+      if (!canDeleteDesign(role, req.user.id, group(pid, gid).creatorId))
+        reject(403, '只有管理员或创建此分组的美术可以删除');
+      s.run('DELETE FROM document_groups WHERE pid=? AND id=?', pid, gid);
     });
     res.json({ ok: true });
   });
