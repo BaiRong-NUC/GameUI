@@ -2,29 +2,51 @@
 
 美术按项目提交画板、源稿和切图，研发查看已确认的交付，核对图层尺寸和版本差异，再下载对应版本的文件。
 
-## Windows 启动
+## Linux 安装与启动
 
-1. 安装 64 位 Node.js 24 LTS 和随附的 npm。首次安装依赖需要访问 npm 仓库。本机实测 Node.js 24.19.0、npm 11.17.0。
-2. 双击根目录的 `Start-GameUI.cmd`，保持终端运行。启动器检查 Node 版本，首次调用 `npm ci --omit=dev`，随后启动服务。
-3. 浏览器打开 **http://127.0.0.1:3211/**。首次打开时由管理员建立账号并设置至少 10 个字符的密码。终端中按 Ctrl+C 可停止服务。
+在目标 Linux 主机安装 Node.js 24 LTS 或更高版本及随附 npm，通过 `node -v`、`npm -v` 确认当前部署账号能调用它们。启动脚本使用 Bash、GNU coreutils、grep、util-linux 的 `flock` 和 `/proc`。已在 Ubuntu 26.04 x86_64、Node.js 24.19.0、npm 11.17.0 验证。可通过发行版包管理器安装所需版本，或下载对应架构的 Linux 发行包并将其 `bin` 加入 `PATH`。[Node.js 下载](https://nodejs.org/en/download)
 
-也可以从 PowerShell 启动。开发和运行测试时要安装开发依赖。
+以同一个普通账号检出源码并管理进程。账号须可写项目中的 `node_modules/`、`.gameui-run/`、选定的数据及日志目录。首次启动会用锁文件执行 `npm ci --omit=dev --include=optional`，需要访问 npm 仓库或具备完整缓存。请在目标 Linux 主机安装依赖，以取得 sharp 对应平台的原生图像库。SQLite 随 Node.js 提供。
 
-```powershell
-Set-Location D:\WEB\GameUI
-npm.cmd ci
-npm.cmd start
+```bash
+cd '/srv/GameUI'             # 替换为实际检出目录
+./tool/gameui.sh start
+curl -fsS http://127.0.0.1:3211/api/session
+tail -f .gameui-run/gameui.log
 ```
 
-默认仅本机可连接。给同事使用时，先在本机创建管理员，再以公司内网地址启动。通过内网地址访问工作台后生成邀请链接，这样链接使用同事可到达的主机地址。
+`start` 在后台启动，输出 PID、实际监听地址、端口及日志位置。首次访问 **http://127.0.0.1:3211/** 建立管理员并设置至少 10 个字符的密码。从其他机器初次管理可使用 SSH 本地端口转发访问该回环地址。退出 `tail -f` 后服务继续运行。
 
-```powershell
-$env:GAMEUI_HOST = '0.0.0.0'
-$env:GAMEUI_PORT = '3211'
-npm.cmd start
+| 配置变量 | 默认值 | 用途 |
+| --- | --- | --- |
+| `GAMEUI_HOST` | `127.0.0.1` | 监听地址。可绑定服务器内网 IP，或用 `0.0.0.0` 监听所有 IPv4 网卡。成员使用实际服务器地址访问并生成邀请链接。 |
+| `GAMEUI_PORT` | `3211` | HTTP 端口。设 `0` 时由系统分配，`restart` 复用此次实际端口。 |
+| `GAMEUI_DATA` | 项目根目录下的 `data/` | SQLite 数据库与文件库。部署建议指定独立持久目录，便于更新源码和备份。 |
+| `GAMEUI_LOG` | `.gameui-run/gameui.log` | Node 服务的标准输出和错误追加到该文件；安装依赖的输出显示在当前终端。 |
+| `GAMEUI_HTTPS` | `0` | 使用 HTTPS 反向代理时设为 `1`，使会话 Cookie 仅通过 HTTPS 发送，并让代理保留原请求的 `Host`。 |
+
+生命周期命令可从任意工作目录用脚本绝对路径调用。数据和日志的相对路径从项目根目录解析。重复 `start` 会显示现有 PID。`stop` 对本目录登记的实例发送 `SIGTERM` 并等待当前请求结束；仍在处理请求时会提示稍后重试。`restart` 先停止旧实例，按上次成功启动的配置重启。要切换配置，请先 `stop` 再带新参数 `start`。例如管理员建好账号后，可使用同一数据目录开放内网访问：
+
+```bash
+app='/srv/GameUI'
+"$app/tool/gameui.sh" stop
+GAMEUI_HOST=0.0.0.0 GAMEUI_PORT=3211 GAMEUI_DATA="$app/data" \
+  "$app/tool/gameui.sh" start
+"$app/tool/gameui.sh" restart
 ```
 
-如有 HTTPS 反向代理，保留原请求的 `Host`，设置 `GAMEUI_HTTPS=1` 使会话 Cookie 仅通过 HTTPS 发送。
+### 更新服务
+
+用部署账号停止服务并备份当前数据目录，再进入原检出目录更新到团队发布的提交。以下示例使用部署分支的上游版本。完成后用 `restart` 读取上次的配置，包括自定义日志和持久目录。
+
+```bash
+cd '/srv/GameUI'
+./tool/gameui.sh stop
+# 在此备份整个 GAMEUI_DATA，见下方备份说明
+git pull --ff-only
+npm ci --omit=dev --include=optional
+./tool/gameui.sh restart
+```
 
 ## 从建项目到研发取件
 
@@ -68,24 +90,25 @@ npm.cmd start
 | `Example/` | 原有便携示例、其运行时和已有数据库，单独保存。 |
 | `arts/` | 用户私有的 PSD 和样例交付 ZIP。测试将其复制到自己的目录。 |
 | `.test-runs/` | 每次验收单独的数据库、包、下载结果和真实浏览器截图。 |
+| `.gameui-run/` | 当前检出目录的运行锁、进程标识、最近成功的启动配置与默认日志。 |
 | `server/` | 鉴权、存储、版本目录、PS 解析与交付接口。 |
 | `public/` | HTML、样式、浏览器 JavaScript、Photoshop 导出脚本和带许可证的 fflate 模块。 |
 | `tests/` | 服务端回归、真实浏览器验收及夹具。 |
 
 ### 隔离试用、备份与旧库兼容
 
-若只试用，可在已安装依赖的仓库根目录打开新的 PowerShell，单独指定数据目录和端口，从 `http://127.0.0.1:43219/` 建管理员开始试用。
+若只试用，请使用单独的源码检出目录，以便与正式实例各自管理进程和数据。以下命令使用新的临时数据目录，访问启动输出中的实际端口即可建管理员。
 
-```powershell
-$env:GAMEUI_DATA = Join-Path $PWD ('.test-runs/trial-' + [guid]::NewGuid())
-$env:GAMEUI_PORT = '43219'
-npm.cmd start
+```bash
+cd '/srv/GameUI-trial'
+GAMEUI_DATA="$(mktemp -d)" GAMEUI_PORT=0 ./tool/gameui.sh start
+./tool/gameui.sh stop   # 试用结束后运行
 ```
 
 升级 Studio 前先停止使用该数据目录的服务，备份整个 `GAMEUI_DATA`，包括 `studio.sqlite`、仍存在的 `-wal`、`-shm` 和 `blobs/`。恢复时指向整套备份的副本启动，检查项目、历史交付及文件下载。更新源码后须重新启动服务。新版在已有第一版 Studio 数据库中按需建立切图包表，原交付继续可读。
 
 旧便携版的 `hub.sqlite` 与 `files/` 属于旧应用，请随便携程序整套保留。新版可导入旧 PS 交付包、源稿和普通切图 ZIP。旧账号、成员、评论、人工画布排布、旧版本链及回收站由旧程序查看。单独克隆源码时需自行提供旧程序和私有素材。
 
-服务端和客户端都使用 `.js`。`package.json` 的 `type: module` 启用 ECMAScript 模块。Photoshop 的单文件脚本使用宿主要求的 `.jsx`。验证格式使用 `npm.cmd run format:check`。
+服务端和客户端都使用 `.js`。`package.json` 的 `type: module` 启用 ECMAScript 模块。Photoshop 的单文件脚本使用宿主要求的 `.jsx`。开发验收在单独的检出目录执行 `npm ci --include=dev --include=optional`、`npm run format:check` 和 `npm test`。真实浏览器验收用 `npm run test:browser`，可通过 `GAMEUI_BROWSER` 指定 Chromium 可执行文件。
 
 [查看验收记录和已知差距](docs/验收.md)
