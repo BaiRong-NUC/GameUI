@@ -220,20 +220,21 @@ dialog::backdrop {
   bottom: 25px;
   left: 50%;
   translate: -50%;
-  background: #1d3325;
-  color: white;
-  border-radius: 7px;
-  padding: 10px 18px;
-  max-width: 90vw;
+  background: #f8faf9;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 16px;
+  box-shadow: 0 4px 18px #17251d22;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  overflow-wrap: anywhere;
   opacity: 0;
   pointer-events: none;
   z-index: 1000;
 }
 #toast.on {
   opacity: 1;
-}
-dialog[open] ~ #toast {
-  z-index: 9999;
 }
 @media (max-width: 800px) {
   .brand strong {

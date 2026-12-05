@@ -1,9 +1,9 @@
 import { api, button, close, el, field, input, notice } from '../shared/ui.js';
-import { removalDialog } from '../shared/removal-dialog.js';
+import { actionDialog } from '../shared/action-dialog.js';
 
 export async function reviewProjectRemoval(project, refresh) {
   const path = `/projects/${project.id}`;
-  const body = removalDialog('核对项目删除范围');
+  const body = actionDialog('核对项目删除范围');
   const message = el('p', '正在核对项目内容…');
   body.append(message);
   let review;
@@ -33,13 +33,13 @@ export async function reviewProjectRemoval(project, refresh) {
     el('p', `删除后，${review.members} 位成员将失去项目访问权限，项目邀请也将失效。`, 'muted')
   );
   const cancel = button('取消', close);
-  const actions = el('div', null, 'removal-footer');
+  const actions = el('div', null, 'dialog-actions');
   actions.append(
     cancel,
     button(
       '继续删除',
       () => {
-        const final = removalDialog('确认永久删除项目');
+        const final = actionDialog('确认永久删除项目');
         const name = input('projectName');
         name.autocomplete = 'off';
         const remove = button(
@@ -63,9 +63,7 @@ export async function reviewProjectRemoval(project, refresh) {
             if (name.closest('dialog[open]')) close();
             await refresh();
             notice(
-              result.cleanupPending
-                ? '项目已删除，部分文件等待回收'
-                : `已删除项目「${review.name}」`
+              result.cleanupPending ? '项目已删除，部分文件等待回收' : `已删除项目 ${review.name}`
             );
           },
           'danger-confirm'
@@ -74,7 +72,7 @@ export async function reviewProjectRemoval(project, refresh) {
         name.oninput = () => {
           remove.disabled = name.value !== review.name;
         };
-        const buttons = el('div', null, 'removal-footer');
+        const buttons = el('div', null, 'dialog-actions');
         buttons.append(button('取消', close), remove);
         final.append(
           target,

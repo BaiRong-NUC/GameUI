@@ -74,19 +74,19 @@ button.danger-confirm {
 button.danger-confirm:hover {
   background: #922c32;
 }
-dialog:has(.removal-content) {
+dialog:has(.action-dialog-content) {
   width: min(428px, calc(100% - 24px));
   border-radius: 16px;
   padding: 0;
 }
-dialog:has(.removal-content) .dialog-head {
+dialog:has(.action-dialog-content) .dialog-head {
   padding: 20px 22px 0;
   margin-bottom: 14px;
 }
-dialog:has(.removal-content) .dialog-head h2 {
+dialog:has(.action-dialog-content) .dialog-head h2 {
   font-size: 18px;
 }
-dialog:has(.removal-content) .dialog-head button {
+dialog:has(.action-dialog-content) .dialog-head button {
   width: 30px;
   height: 30px;
   padding: 0;
@@ -94,17 +94,27 @@ dialog:has(.removal-content) .dialog-head button {
   background: var(--paper);
   color: var(--muted);
 }
-.removal-content {
+.action-dialog-content {
   display: grid;
   gap: 12px;
   padding: 0 22px;
   overflow-wrap: anywhere;
 }
-.removal-content > .muted {
+.action-dialog-content > .muted {
   font-size: 13px;
   line-height: 1.7;
 }
-.removal-footer {
+.action-dialog-content > form {
+  margin: 0;
+}
+.dialog-file-identity {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  background: var(--paper);
+  border-radius: 9px;
+}
+.dialog-actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
@@ -113,7 +123,7 @@ dialog:has(.removal-content) .dialog-head button {
   border-top: 1px solid var(--line);
   background: #f8faf9;
 }
-.removal-footer form {
+.dialog-actions form {
   width: 100%;
   display: flex;
   flex-wrap: wrap;
@@ -121,7 +131,7 @@ dialog:has(.removal-content) .dialog-head button {
   gap: 8px;
   margin: 0;
 }
-.removal-footer .error {
+.dialog-actions .error {
   order: -1;
   width: 100%;
 }

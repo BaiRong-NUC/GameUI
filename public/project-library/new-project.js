@@ -1,12 +1,14 @@
-import { api, input, field, modal, close, form } from '../shared/ui.js';
+import { actionDialog, dialogForm } from '../shared/action-dialog.js';
+import { api, input, field, close } from '../shared/ui.js';
 
 export function newProject(reload) {
-  const body = modal('新建项目'),
+  const body = actionDialog('新建项目'),
     name = input('name');
   name.required = true;
-  form(body, '创建项目', async (values) => {
+  dialogForm(body, [field('项目名称', name)], '创建项目', '正在创建…', async (values) => {
     const p = await api('/projects', Object.fromEntries(values));
-    close();
+    if (body.closest('dialog[open]')) close();
     await reload(p.id);
-  })(field('项目名称', name));
+  });
+  name.focus();
 }

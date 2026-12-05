@@ -1,5 +1,6 @@
 import { signature } from '../identity/signature.js';
 import { actionMenu } from '../shared/action-menu.js';
+import { actionDialog, dialogForm } from '../shared/action-dialog.js';
 import { api, button, close, el, field, form, input, modal, select } from '../shared/ui.js';
 
 export function projectFiles(project, openFile, addFile, reload) {
@@ -267,20 +268,34 @@ export function projectFiles(project, openFile, addFile, reload) {
     const route = `/documents/${doc.id}`;
     const review = await api(route + '/removal');
     if (destroyed) return;
-    change(
-      '删除设计文件',
-      '确认删除文件',
+    const body = actionDialog('删除设计文件');
+    const identity = el('div', null, 'dialog-file-identity');
+    identity.append(el('strong', doc.name));
+    const creator = signature(doc.creatorName, doc.creatorRemoved);
+    const details = [
+      doc.creatorPosition && `#${doc.creatorPosition}`,
+      creator && `创建人 ${creator}`
+    ].filter(Boolean);
+    if (details.length) identity.append(el('small', details.join(' · '), 'muted'));
+    dialogForm(
+      body,
       [
-        el('strong', documentLabel(doc)),
+        identity,
         el(
           'p',
           `将永久删除此文件、${review.versions} 个交付版本和 ${review.comments} 条标注。`,
           'muted'
         )
       ],
-      () => api(route, { token: review.token }, 'DELETE')
+      '确认删除文件',
+      '正在删除…',
+      async () => {
+        await api(route, { token: review.token }, 'DELETE');
+        if (body.closest('dialog[open]')) close();
+        await reload();
+      },
+      true
     );
-    document.querySelector('#dialog button[type=submit]').className = 'danger-confirm';
   }
   function documentLabel(doc) {
     return [

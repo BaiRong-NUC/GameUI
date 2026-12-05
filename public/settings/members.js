@@ -5,7 +5,7 @@ import { inviteToWorkspace } from './workspace-invites.js';
 import { memberList, projectRolePicker } from './roster.js';
 import { resetPassword } from './reset-password.js';
 import { managedProjectPicker } from './project-picker.js';
-import { removalDialog } from '../shared/removal-dialog.js';
+import { actionDialog } from '../shared/action-dialog.js';
 
 export function memberSettings(
   user,
@@ -46,10 +46,10 @@ export function memberSettings(
   search.oninput = filterAccounts;
   let directoryRequest = 0;
   function removeAccount(account) {
-    const body = removalDialog('移出工作台');
+    const body = actionDialog('移出工作台');
     const person = el('div', null, 'workspace-removal-person');
     person.append(avatar(account), el('strong', account.name));
-    const actions = el('div', null, 'removal-footer');
+    const actions = el('div', null, 'dialog-actions');
     body.append(
       person,
       el('p', '该成员将立即退出登录，并失去所有项目的访问和管理权限。'),
