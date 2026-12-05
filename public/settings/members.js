@@ -1,4 +1,5 @@
-import { api, button, el, field, handle, select } from '../shared/ui.js';
+import { api, button, el, field, handle, notice, select } from '../shared/ui.js';
+import { avatar } from '../identity/avatars.js';
 import { roleName } from '../identity/roles.js';
 import { invite } from './invite.js';
 import { inviteToWorkspace } from './workspace-invites.js';
@@ -14,27 +15,39 @@ export function memberSettings(user, projects, initialId, projectLabel) {
   panel.append(heading);
   const directory = el('section', null, 'settings-section');
   const accounts = el('div', null, 'account-list');
+  let directoryRequest = 0;
   async function loadAccounts() {
     if (!user.admin) return;
+    const ticket = ++directoryRequest;
     try {
       const [{ members: users }, catalogue] = await Promise.all([
         api('/settings/members'),
         api('/projects')
       ]);
+      if (ticket !== directoryRequest) return;
+      const opened = new Set(
+        [...accounts.querySelectorAll('details[open]')].map((d) => d.dataset.uid)
+      );
       accounts.replaceChildren();
-      const labels = el('div', null, 'directory-labels');
-      labels.append(el('span', '账号'), el('span', '所属项目'), el('span', '项目角色'));
-      accounts.append(labels);
       for (const account of users) {
-        const card = el('article', null, 'account-card'),
-          name = el('div', null, 'account-name');
-        name.append(el('b', account.name));
+        const card = el('details', null, 'account-card'),
+          name = el('summary', null, 'account-name');
+        card.dataset.uid = account.id;
+        card.open = opened.has(String(account.id));
+        name.append(avatar(account), el('b', account.name));
         if (account.admin) name.append(el('small', '工作台管理员'));
+        name.append(
+          el(
+            'span',
+            account.projects.length ? `${account.projects.length} 个项目` : '未加入项目',
+            'project-count'
+          )
+        );
         const list = el('div', null, 'account-projects');
         card.append(name, list);
         if (!account.projects.length) {
           const row = el('div', null, 'account-project muted');
-          row.append(el('span', '未加入项目'), el('span', '—'));
+          row.append(el('span', '暂无项目权限'));
           list.append(row);
         }
         for (const m of account.projects) {
@@ -44,11 +57,35 @@ export function memberSettings(user, projects, initialId, projectLabel) {
             el('span', projectLabel(m)),
             el('span', (lead?.id === account.id ? '负责' : '参与') + ' · ' + roleName[m.role])
           );
+          if (!account.admin) {
+            const role = select(
+              Object.entries(roleName).filter(([key]) => key !== 'owner' || m.role === key),
+              m.role
+            );
+            role.querySelector('[value=owner]')?.setAttribute('disabled', '');
+            role.setAttribute('aria-label', `${account.name} 在 ${projectLabel(m)} 的权限`);
+            const save = button('保存权限', async () => {
+              save.disabled = true;
+              try {
+                await api(`/projects/${m.id}/members/${account.id}`, { role: role.value }, 'PATCH');
+                await refresh();
+                notice(`${account.name} 的项目权限已保存`);
+              } finally {
+                save.disabled = role.value === m.role;
+              }
+            });
+            save.disabled = true;
+            role.onchange = () => {
+              save.disabled = role.value === m.role;
+            };
+            row.append(role, save);
+          }
           list.append(row);
         }
         accounts.append(card);
       }
     } catch (error) {
+      if (ticket !== directoryRequest) return;
       accounts.replaceChildren(
         el('p', error.message, 'error'),
         button('重新加载账号', loadAccounts)

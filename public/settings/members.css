@@ -50,48 +50,65 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.directory-labels,
-.account-card {
+.account-list {
   display: grid;
-  grid-template-columns: minmax(100px, 0.8fr) minmax(0, 2fr);
-  gap: 12px;
-  align-items: center;
-}
-.directory-labels {
-  grid-template-columns: minmax(100px, 0.8fr) minmax(0, 1.3fr) minmax(0, 0.7fr);
-  font-size: 13px;
-  background: var(--paper);
-  color: var(--muted);
-  padding: 9px 12px;
+  gap: 7px;
 }
 .account-card {
   min-width: 0;
   overflow-wrap: anywhere;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-  padding: 0 12px;
-  min-height: 48px;
+  border: 1px solid #dfe7e2;
+  border-radius: 10px;
+}
+.account-card[open] {
+  border-color: #a7c2b2;
 }
 .account-name {
-  margin: 0;
+  padding: 10px 14px;
+  cursor: pointer;
+  list-style: none;
 }
-.account-name b {
-  font-size: 15px;
+.account-name:hover {
+  background: #f2f7f4;
+  border-radius: 10px;
+}
+.account-name::-webkit-details-marker {
+  display: none;
+}
+.account-name .project-count {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+.account-name::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border: solid #73877a;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+.account-card[open] .account-name::after {
+  transform: rotate(45deg);
+}
+.account-projects {
+  background: #f7faf8;
+  border-radius: 0 0 10px 10px;
 }
 .account-project {
   display: grid;
-  gap: 12px;
-  padding-block: 4px;
-  border-top: 1px solid #edf0ea;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.7fr);
-  min-height: 48px;
   align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border-top: 1px solid #e1eae4;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
 }
-.account-project:first-child {
-  border-top: 0;
+.account-project > span:nth-child(2) {
+  color: var(--muted);
+  font-size: 12px;
 }
-.account-project span:last-child {
-  color: var(--forest);
+.account-project button {
+  font-size: 12px;
 }
 .settings-tools button:focus-visible {
   outline: 2px solid #427e52;
@@ -103,18 +120,8 @@
   .member-settings .history-line {
     flex-wrap: wrap;
   }
-  .directory-labels {
-    display: none;
-  }
-  .account-card {
-    display: block;
-    padding: 12px 0;
-  }
   .account-project {
-    min-height: 32px;
-  }
-  .account-project span:last-child {
-    text-align: right;
+    grid-template-columns: minmax(0, 1fr) auto;
   }
   .member-settings button,
   .member-settings select,
