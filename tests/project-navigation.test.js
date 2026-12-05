@@ -347,11 +347,16 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await parentToggle.click();
   assert.equal(await parentToggle.locator('small').innerText(), '1');
   await parentToggle.click();
+  await move(docs[0], '地图与导航');
+  await pane
+    .locator('.file-group > .nested-groups + .file-line')
+    .getByRole('button', { name: docs[0], exact: true })
+    .waitFor();
   await click(page, '管理分组 图标');
   await click(page, '删除分组');
   await click(page, '确认删除分组');
   await nested.waitFor({ state: 'detached' });
-  await pane.getByRole('button', { name: '地图与导航，0 个文件', exact: true }).waitFor();
+  await pane.getByRole('button', { name: '地图与导航，1 个文件', exact: true }).waitFor();
   await move(docs[0], '主线界面');
   await move(extra[0], '主线界面');
   await move(extra[1], '地图与导航');

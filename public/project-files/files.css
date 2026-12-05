@@ -187,7 +187,7 @@
   width: 13px;
   height: 10px;
   margin-right: 5px;
-  background: #b6cebe;
+  background: #e6c784;
   clip-path: polygon(0 3%, 40% 3%, 51% 18%, 100% 18%, 100% 100%, 0 100%);
 }
 .file-group-toggle small {
@@ -202,6 +202,22 @@
 .file-line .doc-link {
   font-size: 13px;
   text-align: start;
+  position: relative;
+  padding-inline-start: 24px;
+}
+.file-line .doc-link::before {
+  content: '';
+  position: absolute;
+  inset: 50% auto auto 5px;
+  transform: translateY(-50%);
+  width: 14px;
+  height: 16px;
+  background: #bdcfca;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 18' fill='none' stroke='black' stroke-width='1.4' stroke-linejoin='round'%3E%3Cpath d='M3 1.5h6l4 4V16H3zM9 1.5V6h4M5.5 9h5M5.5 12h4'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+.nested-groups + .file-line {
+  margin-block-start: 5px;
 }
 .file-id {
   font-size: 10px;

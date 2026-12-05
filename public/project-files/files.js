@@ -343,6 +343,9 @@ export function projectFiles(project, openFile, addFile, reload) {
         bar.append(manage, groupMenu(group, manage));
       }
       if (expanded) {
+        const nested = el('div', null, 'nested-groups');
+        for (const child of subgroups) drawGroup(child, nested);
+        if (nested.childElementCount) block.append(nested);
         for (const d of items) {
           const row = el('div', null, 'file-line' + (d.id === current ? ' current' : ''));
           const choice = button(
@@ -382,11 +385,8 @@ export function projectFiles(project, openFile, addFile, reload) {
           }
           block.append(row);
         }
-        if (subgroups.length) {
-          const nested = el('div', null, 'nested-groups');
-          for (const child of subgroups) drawGroup(child, nested);
-          block.append(nested);
-        } else if (!items.length) block.append(el('p', '暂无文件', 'group-empty'));
+        if (!items.length && !nested.childElementCount)
+          block.append(el('p', '暂无文件', 'group-empty'));
       }
       container.append(block);
     }
