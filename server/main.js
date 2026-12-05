@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { openStore } from './storage.js';
 import { installAuth } from './auth.js';
 import { catalog } from './catalog.js';
+import { installPacks } from './packs.js';
 import { installImports } from './imports.js';
 import { installReleases } from './releases.js';
 
@@ -28,6 +29,7 @@ const access = installAuth(app, store),
   repository = catalog(store, access);
 installImports(app, store, repository, access);
 installReleases(app, store, repository, access);
+installPacks(app, store, repository);
 app.use('/api', (req, res) => res.status(404).json({ error: '接口不存在' }));
 app.use(express.static(path.join(root, 'public'), { index: 'index.html' }));
 app.use((error, req, res, next) => {

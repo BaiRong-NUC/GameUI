@@ -89,6 +89,16 @@ function importedItems(s, c, doc, parsed, source, prior, user, note) {
       }
     }
   }
+  if (prior) {
+    const oldBoards = new Map(
+      JSON.parse(prior.items)
+        .filter((i) => i.kind === 'board' && i.packs)
+        .map((i) => [i.version, i.packs])
+    );
+    for (const item of items)
+      if (item.kind === 'board' && oldBoards.has(item.version))
+        item.packs = oldBoards.get(item.version);
+  }
   return items;
 }
 export function installImports(app, s, c, access) {
@@ -214,6 +224,7 @@ export function installImports(app, s, c, access) {
             updated,
             c.version(doc, item.kind, item.key, s.save(req.file.buffer), req.user.id, note)
           );
+        if (item.kind === 'board' && item.version !== updated.version) delete updated.packs;
         if (sourcePreview)
           s.run(
             'INSERT OR IGNORE INTO source_previews VALUES(?,?)',

@@ -18,6 +18,7 @@ import {
 } from './ui.js';
 import { newProject, invite, importDelivery, updateAsset } from './actions.js';
 import { members } from './members.js';
+import { boardPacks } from './packs.js';
 import { boardView } from './board.js';
 import { assetView, compare, summary, history } from './assets.js';
 
@@ -341,6 +342,7 @@ function render() {
       );
       if (perms.includes('upload') && row.id === doc.releases[0].id)
         thumb.append(button('更新画板', () => updateAsset(doc.id, row.id, board, loadDocs)));
+      boardPacks(thumb, row, board, perms, row.id === doc.releases[0].id, loadDocs);
       body.append(thumb);
     }
   }
