@@ -59,7 +59,7 @@ async function synthetic() {
   return zipSync(entries);
 }
 export async function fixture(dir) {
-  const original = process.env.GAMEUI_FIXTURE || 'Test/雾岭勘探/雾岭勘探-交付.zip',
+  const original = process.env.GAMEUI_FIXTURE || 'arts/雾岭勘探/雾岭勘探-交付.zip',
     psd = original.replace(/-交付\.zip$/i, '.psd');
   if (process.env.GAMEUI_FIXTURE && !fs.existsSync(original)) throw Error('指定的样例文件不存在');
   const real = fs.existsSync(original),
