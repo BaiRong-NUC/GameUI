@@ -27,6 +27,7 @@ import { projectFiles } from '../project-files/files.js';
 import { timeline } from '../releases/timeline.js';
 import { avatar, projectPeople } from '../identity/avatars.js';
 import { forkRelease } from '../releases/fork.js';
+import { canRemoveRelease, removeReleaseButton } from '../releases/release-removal.js';
 
 const root = $('#app'),
   state = {
@@ -389,6 +390,8 @@ function render(compareFrom) {
           loadDocs({ doc: doc.id, id: doc.releases[0].id })
         )
       );
+  if (!row.confirmed && canRemoveRelease(user, row))
+    actions.append(removeReleaseButton(row, loadDocs, `删除 V${row.number} 草稿`));
   if (!row.confirmed && perms.includes('confirm') && row.id === doc.releases[0].id)
     actions.append(button('确认交付', () => confirmDelivery(row, loadDocs), 'primary'));
   if (row.confirmed && perms.includes('slice') && row.items.some((item) => item.kind === 'slice'))

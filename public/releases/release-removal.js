@@ -1,8 +1,12 @@
 import { api, el, notice, button, modal, close } from '../shared/ui.js';
 
-export function removeReleaseButton(release, reload) {
+export function canRemoveRelease(user, release) {
+  return user.admin || (!release.confirmed && release.author === user.id);
+}
+
+export function removeReleaseButton(release, reload, label = `删除 V${release.number}`) {
   return button(
-    `删除 V${release.number}`,
+    label,
     async () => {
       const body = modal(`删除交付 V${release.number}`);
       const message = el('p', '正在核对删除范围…');
@@ -31,6 +35,13 @@ export function removeReleaseButton(release, reload) {
           el(
             'p',
             `${review.affected.map((n) => 'V' + n).join('、')} 的变更摘要将${review.comparisonBaseAfter ? `改为对照 V${review.comparisonBaseAfter}` : '以空白为底本'}。`
+          )
+        );
+      if (review.children.length)
+        body.append(
+          el(
+            'p',
+            `版本图中的 ${review.children.map((n) => `V${n}`).join('、')} 会保留，底本将显示为不可见。`
           )
         );
       body.append(

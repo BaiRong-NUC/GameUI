@@ -1,6 +1,6 @@
 import { el, button, time } from '../shared/ui.js';
 import { summary } from './comparison.js';
-import { removeReleaseButton } from './release-removal.js';
+import { canRemoveRelease, removeReleaseButton } from './release-removal.js';
 
 export function timeline(body, doc, row, user, selectRelease, loadDocs) {
   summary(body, row);
@@ -16,7 +16,7 @@ export function timeline(body, doc, row, user, selectRelease, loadDocs) {
         'muted'
       )
     );
-    if (user.admin) line.append(removeReleaseButton(r, loadDocs));
+    if (canRemoveRelease(user, r)) line.append(removeReleaseButton(r, loadDocs));
     log.append(line);
   }
   body.append(log);

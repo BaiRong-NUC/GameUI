@@ -182,7 +182,24 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   assert.equal(await node('V4，源自 V2').getAttribute('aria-current'), 'true');
   assert.equal(await root.getByLabel('左侧版本').inputValue(), String(v2.id));
   assert.equal(await root.getByLabel('右侧版本').inputValue(), String(v4.id));
+  await click(root, '删除 V4 草稿');
+  await dialog.getByText(/交付 V4（草稿）/).waitFor();
+  await dialog.getByText(/V5 会保留/).waitFor();
+  await click(root, '取消');
   await root.getByRole('link', { name: '查看 V4 画板' }).click();
   assert.equal(await selected.inputValue(), String(v4.id));
+  const own = await post(
+    `/releases/${v6.id}/fork`,
+    { head: v6.id, note: '作者撤回' },
+    artist.request
+  );
+  const ownPath = `/api/releases/${own.id}`;
+  await peer.goto(`/?project=${pid}&doc=${v1.doc}&tab=compare`);
+  await click(peer, '删除 V7 草稿');
+  await click(peer, '确认删除');
+  await peer.getByText(/当前最新版 V6/).waitFor();
+  assert.equal((await root.request.get(ownPath)).status(), 404);
+  assert.equal((await artist.request.get(`/api/releases/${v6.id}/removal`)).status(), 403);
+  assert.equal(await peer.getByRole('button', { name: '删除 V6 草稿' }).count(), 0);
   assert.deepEqual(errors, []);
 });

@@ -2,11 +2,12 @@ import fs from 'node:fs';
 import { digest, reject } from '../infra/storage.js';
 
 function impact(s, c, req) {
-  if (!req.user.admin) reject(403, '只有工作台管理员可以删除交付版本');
   const row = c.release(req, req.params.id);
+  if (!req.user.admin && (row.confirmed || row.author !== req.user.id))
+    reject(403, '只能删除自己创建的未发布草稿');
   const { doc } = c.document(req, row.doc);
   const history = s.all(
-    'SELECT id,number,confirmed FROM releases WHERE doc=? ORDER BY number',
+    'SELECT id,number,confirmed,parentNumber FROM releases WHERE doc=? ORDER BY number',
     doc.id
   );
   const others = history.filter((r) => r.id !== row.id);
@@ -30,6 +31,7 @@ function impact(s, c, req) {
     confirmed: !!row.confirmed,
     comments: comments.n,
     latestAfter: others.at(-1)?.number ?? null,
+    children: others.filter((r) => r.parentNumber === row.number).map((r) => r.number),
     comparisonBaseAfter: previous?.number ?? null,
     affected
   };
