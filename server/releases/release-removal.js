@@ -62,6 +62,11 @@ function retireResources(s, items) {
     s.retireNumber(`asset:${v.asset}`, v.number);
     s.run('DELETE FROM source_previews WHERE version=?', v.id);
     s.run('DELETE FROM versions WHERE id=?', v.id);
+    s.run(
+      'DELETE FROM source_manifests WHERE hash=? AND NOT EXISTS (SELECT 1 FROM versions WHERE hash=?)',
+      v.hash,
+      v.hash
+    );
   }
   for (const pack of packs) {
     for (const file of JSON.parse(pack.files)) queue(file.hash);
@@ -70,14 +75,16 @@ function retireResources(s, items) {
   }
 }
 
-function collect(s) {
+export function collect(s) {
   try {
     if (!s.one('SELECT 1 FROM pending_blob_removals LIMIT 1')) return false;
     // A separate post-commit writer transaction excludes every s.save() producer while
     // checking references and unlinking. A crash leaves the queue safe to replay.
     return s.transaction(() => {
       s.run(`DELETE FROM pending_blob_removals WHERE hash IN (
-        SELECT hash FROM versions UNION ALL SELECT hash FROM source_previews UNION ALL
+        SELECT v.hash FROM versions v JOIN assets a ON a.id=v.asset
+          WHERE a.kind<>'source' OR NOT EXISTS (SELECT 1 FROM source_manifests m WHERE m.hash=v.hash)
+        UNION ALL SELECT hash FROM source_previews UNION ALL
         SELECT f.value->>'hash' FROM board_packs b,json_each(b.files) f)`);
       let pending = false;
       for (const { hash } of s.all('SELECT hash FROM pending_blob_removals')) {

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { migrateLibrary } from './migrations/library.js';
+import { sourceChunks } from './source-chunks.js';
 
 export const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 export function reject(status, message) {
@@ -17,7 +18,8 @@ export function text(value, label, max = 120) {
 export function openStore(directory) {
   const blobs = path.join(directory, 'blobs');
   fs.mkdirSync(blobs, { recursive: true });
-  const db = new DatabaseSync(path.join(directory, 'studio.sqlite'));
+  const databaseFile = path.join(directory, 'studio.sqlite');
+  const db = new DatabaseSync(databaseFile);
   db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
     CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,name TEXT UNIQUE NOT NULL,hash TEXT NOT NULL,admin INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,uid INTEGER REFERENCES users,expires INTEGER);
@@ -44,7 +46,7 @@ export function openStore(directory) {
   upgrade(db, transaction);
   const statement = (sql) => db.prepare(sql);
   transaction(() => migrateLibrary(db));
-  return {
+  const store = {
     one: (sql, ...args) => statement(sql).get(...args),
     all: (sql, ...args) => statement(sql).all(...args),
     run: (sql, ...args) => statement(sql).run(...args),
@@ -78,4 +80,6 @@ export function openStore(directory) {
       return hash;
     }
   };
+  store.sources = sourceChunks(db, databaseFile, store);
+  return store;
 }
