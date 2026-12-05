@@ -1,0 +1,145 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { chromium } from 'playwright-core';
+import { unzipSync } from 'fflate';
+import { fixture } from './fixture.js';
+import { service } from './service.js';
+
+test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件', async (t) => {
+  const root = path.resolve('.test-runs');
+  fs.mkdirSync(root, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(root, 'browser-')),
+    files = await fixture(dir);
+  const server = service(path.join(dir, 'data'));
+  await server.start();
+  t.after(server.stop);
+  const browser = await chromium.launch(
+    process.env.GAMEUI_BROWSER
+      ? { executablePath: process.env.GAMEUI_BROWSER }
+      : { channel: 'msedge' }
+  );
+  t.after(() => browser.close());
+  const errors = [];
+  async function page() {
+    const context = await browser.newContext({
+        viewport: { width: 1480, height: 900 },
+        locale: 'zh-CN'
+      }),
+      p = await context.newPage();
+    p.setDefaultTimeout(10000);
+    p.on('pageerror', (e) => errors.push(e.message));
+    return p;
+  }
+  const click = (p, name) => p.getByRole('button', { name, exact: true }).click();
+  async function signup(p, url, name, save) {
+    await p.goto(url);
+    await p.getByLabel('账号', { exact: true }).fill(name);
+    await p.getByLabel('密码', { exact: true }).fill(randomUUID());
+    await click(p, save);
+  }
+  const admin = await page();
+  await signup(admin, server.url, '项目管理', '建立工作台');
+  await admin.getByRole('button', { name: '新建项目', exact: true }).click();
+  await admin.getByLabel('项目名称').fill('雾岭勘探 · 设计组');
+  await click(admin, '创建项目');
+  async function join(role, name) {
+    await click(admin, '邀请成员');
+    await admin.getByLabel('项目角色').selectOption(role);
+    await click(admin, '生成邀请链接');
+    const url = await admin.getByLabel('邀请链接').inputValue();
+    await click(admin, '关闭');
+    const p = await page();
+    await signup(p, url, name, '设置密码并加入');
+    return p;
+  }
+  const artist = await join('designer', '美术验收'),
+    dev = await join('developer', '研发验收');
+  async function publish(zip, note, first) {
+    await click(artist, first ? '导入 PS 交付' : '导入新版');
+    let uploadPath = zip;
+    if (!first) {
+      uploadPath = path.join(dir, 'PS导出文件夹');
+      for (const [name, bytes] of Object.entries(unzipSync(fs.readFileSync(zip)))) {
+        const target = path.resolve(uploadPath, name);
+        assert.ok(target.startsWith(uploadPath + path.sep));
+        if (name.endsWith('/')) continue;
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, bytes);
+      }
+      await artist.getByLabel('交付格式').selectOption('folder');
+    }
+    await artist.getByLabel('PS 交付包', { exact: true }).setInputFiles(uploadPath);
+    if (first && files.source)
+      await artist.getByLabel('关联源稿（可选）').setInputFiles(files.source);
+    await artist.getByLabel('版本说明').fill(note);
+    await click(artist, '导入为草稿');
+    await artist.getByText('● 草稿待确认').waitFor();
+    await click(artist, '确认交付');
+    await artist.getByRole('dialog').getByText('相对上次确认交付').waitFor();
+    if (!first) await artist.screenshot({ path: path.join(dir, 'publish.png') });
+    await click(artist, '确认并发布');
+    await artist.getByText('● 已确认交付').waitFor();
+  }
+  await publish(files.v1, '首版画板与四张游戏切图', true);
+  await publish(files.v2, '调整导航标记配色', false);
+  await dev.reload();
+  await dev.getByRole('heading', { name: '画板检查' }).waitFor();
+  assert.equal(await dev.getByRole('button', { name: '确认交付', exact: true }).count(), 0);
+  const surface = dev.locator('.surface'),
+    scale = dev.getByRole('slider', { name: '缩放' }),
+    before = Number(await scale.inputValue());
+  await surface.hover();
+  await dev.mouse.wheel(0, -110);
+  await dev.waitForFunction(
+    (v) => Number(document.querySelector('input[type=range]').value) > v,
+    before
+  );
+  await click(dev, '适配');
+  const layers = dev.getByLabel('选择图层');
+  const option = layers
+    .locator('option')
+    .filter({ hasText: files.real ? '图层 · 指北针' : '图层 · 背景' })
+    .first();
+  await layers.selectOption(await option.getAttribute('value'));
+  await dev.locator('.props dd').first().waitFor();
+  await click(dev, '标注');
+  const box = await surface.boundingBox();
+  await dev.mouse.move(box.x + box.width * 0.18, box.y + box.height * 0.4);
+  await dev.mouse.down();
+  await dev.mouse.move(box.x + box.width * 0.26, box.y + box.height * 0.5, { steps: 4 });
+  await dev.mouse.up();
+  await dev.getByPlaceholder('写下这处标注的说明').fill('核对地图导航标记');
+  await click(dev, '保存标注');
+  await dev.getByRole('button', { name: /核对地图导航标记/ }).waitFor();
+  await layers.selectOption(await option.getAttribute('value'));
+  await dev.screenshot({ path: path.join(dir, 'board.png') });
+  await click(dev, '版本对比');
+  await dev.getByRole('heading', { name: /交付 V1/ }).waitFor();
+  await dev.waitForFunction(
+    () =>
+      Array.from(document.querySelectorAll('.compare-preview img')).length === 2 &&
+      Array.from(document.querySelectorAll('.compare-preview img')).every(
+        (i) => i.complete && i.naturalWidth
+      )
+  );
+  await dev.screenshot({ path: path.join(dir, 'compare.png') });
+  await click(dev, '素材库');
+  await dev.getByRole('checkbox').first().check();
+  await dev.getByRole('checkbox').nth(1).check();
+  const [download] = await Promise.all([
+    dev.waitForEvent('download'),
+    dev.getByRole('link', { name: '下载所选 2 张' }).click()
+  ]);
+  const archive = path.join(dir, '研发取件.zip');
+  await download.saveAs(archive);
+  assert.equal(Object.keys(unzipSync(fs.readFileSync(archive))).length, 2);
+  await dev.screenshot({ path: path.join(dir, 'assets.png') });
+  await click(dev, '交付记录');
+  await dev.getByText('修改 1 项').click();
+  await dev.screenshot({ path: path.join(dir, 'release.png') });
+  assert.deepEqual(errors, []);
+  console.log('浏览器验收截图和两张切图 ZIP：' + dir);
+});
