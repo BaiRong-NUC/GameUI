@@ -143,6 +143,92 @@
 .file-host:empty {
   display: none;
 }
+.sidebar,
+.file-drawer {
+  background: linear-gradient(166deg, #203d35, #172e28 60%, #162a25);
+}
+.sidebar > button {
+  align-self: flex-start;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+.sidebar > button::before {
+  content: '‹' / '';
+  font-size: 19px;
+  line-height: 14px;
+}
+.sidebar .project-rail-title {
+  border-bottom: 1px solid #ffffff21;
+  padding: 2px 0 18px;
+  margin: 0 5px 10px;
+}
+.file-pane h2 {
+  font-size: 14px;
+  color: #e4efe8;
+}
+.file-pane input[type='search'],
+.file-tools select {
+  border: 1px solid #496257;
+  color: #edf5ef;
+  background: #29453b;
+  border-radius: 9px;
+}
+.file-pane input::placeholder {
+  color: #b8c9bf;
+}
+.file-tools select,
+.file-tools button {
+  font-size: 12px;
+}
+.file-group-head {
+  border: 0;
+}
+.file-group-toggle {
+  gap: 8px;
+}
+.file-group-toggle b {
+  font-size: 13px;
+}
+.file-group-toggle small {
+  background: #ffffff12;
+  border-radius: 5px;
+  padding-inline: 6px;
+}
+.file-line.current {
+  background: #36594a;
+  border-left-color: #b0dcb4;
+}
+.file-line .doc-link {
+  font-size: 13px;
+  text-align: start;
+}
+.file-id {
+  font-size: 10px;
+  color: #c6d8cd;
+}
+.file-pane .file-remove {
+  font-size: 11px;
+  color: #ddc7c4;
+}
+.file-pane .file-remove:hover {
+  background: #6d4342;
+  color: #fff;
+}
+.file-footer {
+  padding-block: 10px;
+  border-bottom: 1px solid #ffffff21;
+}
+.file-footer .rail-action {
+  width: 100%;
+  justify-content: center;
+  background: #dfefd9;
+  color: #214532;
+  border-radius: 9px;
+}
+.file-footer .rail-action:hover {
+  background: #c6e2c5;
+  color: #173823;
+}
 .file-drawer {
   background: var(--rail);
   color: #edf2ed;
