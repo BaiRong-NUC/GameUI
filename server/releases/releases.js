@@ -22,7 +22,7 @@ export function installReleases(app, s, c) {
       const row = c.release(req, req.params.id, 'confirm');
       if (row.confirmed) return;
       checkRevision(row, req.body?.revision);
-      if (c.latest(row.doc).id !== row.id) reject(409, '请确认最新草稿');
+      if (c.pendingDraft(row.doc)?.id !== row.id) reject(409, '请确认最新草稿');
       const expected =
         req.body?.comparisonBase === undefined
           ? s.one('SELECT base FROM draft_comparison_bases WHERE release=?', row.id)?.base

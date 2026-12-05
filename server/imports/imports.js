@@ -137,6 +137,7 @@ export function installImports(app, s, c, access) {
         const prior = existing
           ? c.editingBase(existing.id, req.body.base, req.body.head, req.body.revision)
           : null;
+        if (existing && !editing) c.requireNoDraft(existing.id);
         if (editing) {
           if (!prior || prior.confirmed) reject(409, '请选择未发布的草稿');
           if (prior.author !== req.user.id && !req.user.admin)
@@ -148,7 +149,7 @@ export function installImports(app, s, c, access) {
               prior.number
             )
           )
-            reject(409, '此草稿已有后续版本，请基于此版导入修改稿');
+            reject(409, '此草稿已有后续版本，无法原位编辑');
         }
         return prior;
       }

@@ -86,9 +86,12 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
     '共享.png': pink,
     '再次使用.png': orange
   });
+  await confirm(third.id);
   const fourth = await upload(pid, green, doc, third.id);
   const otherFirst = await upload(other, red);
+  await confirm(otherFirst.id);
   const otherPack = await attach(otherFirst, { '跨项目.png': pink });
+  await confirm(otherPack.id);
   const protectedSnapshot = await release(otherPack.id);
   const addComment = async (id) =>
     ok(`/releases/${id}/comments`, 'POST', {
@@ -101,6 +104,8 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
   await addComment(third.id);
   // Simulate opening a populated pre-removal database, including its initial-import mappings.
   await server.stop();
+  // The older schema allowed a pending draft to have a later draft.
+  db.prepare('UPDATE releases SET confirmed=NULL,confirmer=NULL WHERE id=?').run(third.id);
   db.exec('ALTER TABLE releases DROP COLUMN parentNumber');
   db.exec(
     'DROP TRIGGER remember_draft_base; DROP TABLE draft_comparison_bases; DROP TABLE retired_maxima; DROP TABLE pending_blob_removals'
@@ -108,6 +113,42 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
   await server.start();
   await otherServer.start();
   assert.equal((await release(third.id)).parentNumber, second.number);
+
+  await t.test('待确认草稿阻止从当前或历史版本再次导入、更新素材和挂包', async () => {
+    const row = await release(fourth.id);
+    const endpoint = `/projects/${pid}/import`;
+    for (const base of [fourth.id, second.id]) {
+      const form = new FormData();
+      form.set('doc', doc);
+      form.set('base', base);
+      form.set('head', fourth.id);
+      form.set('format', 'image');
+      form.set('note', '提交修改稿');
+      form.set('source', new Blob([orange]), '图鉴.png');
+      const response = await send(endpoint, 'POST', form);
+      assert.equal(response.status, 409);
+      assert.match((await response.json()).error, /V4 草稿待确认/);
+      const change = await send(`/documents/${doc}/assets/${board(row).id}`, 'POST', {
+        base,
+        head: fourth.id,
+        name: '修改画板名称',
+        note: '修改名称'
+      });
+      assert.equal(change.status, 409);
+      assert.match((await change.json()).error, /V4 草稿待确认/);
+    }
+    const pack = await send(
+      `/releases/${fourth.id}/boards/${board(row).id}/packs`,
+      'POST',
+      new FormData()
+    );
+    assert.equal(pack.status, 409);
+    assert.match((await pack.json()).error, /V4 草稿待确认/);
+    assert.equal(
+      db.prepare('SELECT count(*) AS count FROM releases WHERE doc=?').get(doc).count,
+      4
+    );
+  });
 
   await t.test('全局身份与项目角色独立，确认范围由服务端复核', async () => {
     const revision = () => db.prepare('PRAGMA data_version').get().data_version;
@@ -271,6 +312,18 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
     assert.ok(board(await release(attached.id)).packs[0].id > pack);
     assert.equal((await send(url)).status, 404);
   });
+  await t.test('旧库中已有更新的确认版时仍可处理遗留草稿', async () => {
+    const p = await project('旧版待确认草稿');
+    const old = await upload(p, red);
+    await confirm(old.id);
+    const latest = await upload(p, blue, old.doc, old.id);
+    await confirm(latest.id);
+    db.prepare('UPDATE releases SET confirmed=NULL,confirmer=NULL WHERE id=?').run(old.id);
+    await assert.rejects(upload(p, green, old.doc, latest.id), /V1 草稿待确认/);
+    await ok(`/releases/${old.id}/confirm`, 'POST', { comparisonBase: null });
+    assert.ok((await release(old.id)).confirmed);
+    assert.equal((await upload(p, green, old.doc, latest.id)).number, 3);
+  });
   await t.test('确认草稿同时校验显式底本和旧页面省略的底本', async () => {
     const projectId = await project('跨升级发布');
     async function rejectBase(id, body) {
@@ -306,8 +359,8 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
     assert.equal(reviewed, v1.id);
     await ok(`/releases/${v3.id}/confirm`, 'POST', { comparisonBase: reviewed });
     const v4 = await upload(projectId, red, v1.doc, v3.id);
-    const v5 = await upload(projectId, blue, v1.doc, v4.id);
-    await drop(v4.id); // Removing a draft leaves the old client's base valid.
+    await drop(v4.id);
+    const v5 = await upload(projectId, blue, v1.doc, v3.id);
     await confirm(v5.id);
     const v6 = await upload(projectId, green, v1.doc, v5.id);
     for (const id of [v5.id, v3.id, v1.id]) await drop(id);
@@ -318,7 +371,9 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
   await t.test('从旧版导入和修改素材使用选定快照，文件删除核对全部版本', async () => {
     const p = await project('历史底本');
     const first = await upload(p, red);
+    await confirm(first.id);
     const second = await upload(p, blue, first.doc, first.id);
+    await confirm(second.id);
     const original = await release(first.id);
     const route = `/documents/${first.doc}`;
     const removal = await ok(route + '/removal');
@@ -337,6 +392,7 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
     assert.equal((await release(second.id)).parentNumber, 1);
     assert.equal((await release(third.id)).parentNumber, 1);
     const edit = new FormData();
+    await confirm(third.id);
     edit.set('base', second.id);
     edit.set('head', third.id);
     edit.set('name', '蓝色画板');
@@ -399,6 +455,7 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
       digest(Buffer.from(await (await send(route(first.id))).arrayBuffer())),
       digest(before)
     );
+    await confirm(first.id);
     const second = await upload(p, after, first.doc, first.id, name);
     const added = stored() - firstSize;
     assert.ok(added > 0 && added < after.length / 4, `新增分块字节 ${added} / ${after.length}`);
@@ -420,6 +477,7 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
     assert.equal(part.status, 206);
     assert.deepEqual(Buffer.from(await part.arrayBuffer()), after.subarray(31000, 164001));
     const sizeBeforeReuse = stored();
+    await confirm(second.id);
     const restored = await upload(p, before, first.doc, second.id, name);
     assert.notEqual(restored.id, second.id);
     assert.equal(stored(), sizeBeforeReuse);

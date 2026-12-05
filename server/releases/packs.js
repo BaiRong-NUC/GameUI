@@ -24,6 +24,7 @@ export function installPacks(app, s, c) {
   function current(req) {
     const row = c.release(req, req.params.rid, 'upload');
     c.checkBase(row.doc, row.id);
+    c.requireNoDraft(row.doc);
     boardFrom(row, req.params.bid);
     return row;
   }

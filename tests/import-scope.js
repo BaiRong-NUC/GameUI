@@ -68,6 +68,7 @@ export async function checkImportScope({ request, endpoint, files, data }) {
   }
   assert.deepEqual(await counts(local.id), [2, 4]);
   await imported(single, { ...base, scope: 'full', reviewToken: review.choices.full.token }, 409);
+  await request('designer', `/releases/${local.id}/confirm`, {});
   const current = { doc: first.doc, base: local.id };
   const latest = await imported(single, { ...current, intent: 'review' });
   const full = await imported(single, {
@@ -85,10 +86,12 @@ export async function checkImportScope({ request, endpoint, files, data }) {
     assert.deepEqual(historical[s.path], unzipSync(dual)['slices/' + s.path]);
   const explicit = await imported(scopePackage(files.v1, { scope: 'full', title: '显式范围.psd' }));
   const declared = scopePackage(files.v2, { scope: 'selected', single: true });
+  await request('designer', `/releases/${explicit.id}/confirm`, {});
   const target = { doc: explicit.doc, base: explicit.id };
   await imported(declared, { ...target, scope: 'full' }, 400);
   const direct = await imported(declared, target);
   assert.deepEqual(await counts(direct.id), [2, 4]);
+  await request('designer', `/releases/${direct.id}/confirm`, {});
   const last = await imported(scopePackage(files.v2, { scope: 'full', single: true }), {
     ...target,
     base: direct.id

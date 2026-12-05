@@ -71,8 +71,8 @@ export async function checkCorrections({
   const route = boardRoute(packed.id) + '/packs/' + pkg.id;
   await dev(route, undefined, 403);
   await artist(boardRoute(rasterRow.id) + '/packs', pack(), 409);
-  assert.equal((await artist(boardRoute(packed.id) + '/packs', pack())).id, packed.id);
   await artist(`/releases/${packed.id}/confirm`, {});
+  assert.equal((await artist(boardRoute(packed.id) + '/packs', pack())).id, packed.id);
   await dev(boardRoute(rasterRow.id) + '/packs/' + pkg.id, undefined, 404);
   await request('viewer', route + '/download', undefined, 403);
   const entries = await dev(route),
@@ -152,6 +152,7 @@ export async function checkCorrections({
   );
   assert.match(oldFile.headers.get('content-disposition'), /\.png/);
   assert.deepEqual(Buffer.from(await oldFile.arrayBuffer()), bytes);
+  await artist(`/releases/${next.id}/confirm`, {});
   const unchanged = new FormData();
   unchanged.set('base', packed.id);
   unchanged.set('head', next.id);
@@ -183,6 +184,7 @@ export async function checkCorrections({
       b = row.items.find((i) => i.kind === 'board');
     assert.ok(b.width > 0 && b.height > 0);
     if (name === '雾岭勘探.psd') assert.ok(b.layers.length > 0);
+    await artist(`/releases/${uploaded.id}/confirm`, {});
     await checkSourcePath({ artist, root, row, bytes: input, data, name });
     assert.deepEqual(
       await artist(

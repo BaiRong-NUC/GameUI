@@ -54,6 +54,15 @@ export function catalog(s, access) {
     if (Number(base) !== (prior?.id || 0)) reject(409, '设计文件已有新草稿，请刷新后重新提交');
     return prior;
   }
+  const pendingDraft = (doc) =>
+    s.one(
+      'SELECT id,number FROM releases WHERE doc=? AND confirmed IS NULL ORDER BY number DESC LIMIT 1',
+      doc
+    );
+  function requireNoDraft(doc) {
+    const pending = pendingDraft(doc);
+    if (pending) reject(409, `V${pending.number} 草稿待确认，请先确认交付或删除草稿`);
+  }
   function editingBase(doc, base, expectedHead = base, revision) {
     const head = checkBase(doc, expectedHead);
     if (Number(base) === Number(expectedHead)) {
@@ -97,6 +106,8 @@ export function catalog(s, access) {
     version,
     hash,
     checkBase,
+    pendingDraft,
+    requireNoDraft,
     editingBase,
     draft,
     file

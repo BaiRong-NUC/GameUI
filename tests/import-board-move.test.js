@@ -141,6 +141,7 @@ test('局部导入保护包外画板的 PS 切图', async (t) => {
       return upload(bytes, { ...target, scope: review.scope, reviewToken: choice.token });
     }
     const dual = await reviewedSave(pack(['A', 'B'], 'A', moved, 'selected'), first.id);
+    await publish(dual.id);
     const oldChoice = { ...base, scope: 'selected', reviewToken: earlier.token };
     assert.match((await upload(bOnly, oldChoice, 409)).error, /刷新/);
     assert.match((await upload(bOnly, { ...oldChoice, base: dual.id }, 409)).error, /重新检查/);
@@ -152,13 +153,12 @@ test('局部导入保护包外画板的 PS 切图', async (t) => {
         .error,
       current.error
     );
-    await publish(dual.id);
     const sameBoard = pack(['A'], 'A', updated, 'selected'),
-      same = await reviewedSave(sameBoard, dual.id),
-      retry = await reviewedSave(sameBoard, same.id);
+      same = await reviewedSave(sameBoard, dual.id);
+    await publish(same.id);
+    const retry = await reviewedSave(sameBoard, same.id);
     assert.equal(retry.id, same.id);
     assert.equal(retry.duplicate, true);
-    await publish(same.id);
     const full = await reviewedSave(pack(['B'], 'B', original, 'full'), same.id);
     await publish(full.id);
     await snapshot(first.id, ['10', '11'], '11', original);

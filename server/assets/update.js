@@ -21,6 +21,7 @@ export function installAssetUpdates(app, s, c) {
         items = prior ? JSON.parse(prior.items) : [],
         index = items.findIndex((i) => i.id === Number(req.params.aid));
       if (index < 0) reject(404, '当前版本没有此素材');
+      c.requireNoDraft(doc);
       const item = items[index],
         note = text(req.body.note, '版本说明', 1000),
         updated = { ...item };
@@ -64,6 +65,7 @@ export function installAssetUpdates(app, s, c) {
       const result = s.transaction(() => {
         c.document(req, doc, 'upload');
         c.editingBase(doc, req.body.base, req.body.head, req.body.revision);
+        c.requireNoDraft(doc);
         if (req.file) {
           const hash =
             item.kind === 'source'
