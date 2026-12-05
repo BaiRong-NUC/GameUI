@@ -8,7 +8,8 @@ export async function api(url, data, method) {
   }
   const response = await fetch('/api' + url, options),
     result = await response.json();
-  if (!response.ok) throw Error(result.error || '请求失败');
+  if (!response.ok)
+    throw Object.assign(Error(result.error || '请求失败'), { status: response.status });
   return result;
 }
 export function el(tag, content, cls) {
