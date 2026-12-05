@@ -277,10 +277,16 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await page.getByLabel('目标分组').selectOption({ label: '地图与导航 / 图标' });
   await click(page, '保存位置');
   await nested.getByRole('button', { name: extra[1], exact: true }).waitFor();
+  const parentToggle = pane.getByRole('button', { name: '地图与导航，1 个文件', exact: true });
+  await nested.getByRole('button', { name: '图标，1 个文件', exact: true }).waitFor();
+  await parentToggle.click();
+  assert.equal(await parentToggle.locator('small').innerText(), '1');
+  await parentToggle.click();
   await click(page, '管理分组 图标');
   await click(page, '删除分组');
   await click(page, '确认删除分组');
   await nested.waitFor({ state: 'detached' });
+  await pane.getByRole('button', { name: '地图与导航，0 个文件', exact: true }).waitFor();
   await move(docs[0], '主线界面');
   await move(extra[0], '主线界面');
   await move(extra[1], '地图与导航');

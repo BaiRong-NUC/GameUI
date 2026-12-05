@@ -281,9 +281,19 @@ export function projectFiles(project, openFile, addFile, reload) {
       for (let node = group; node && !visible.has(node.id); node = groupsById.get(node.parentId))
         visible.add(node.id);
     }
+    const fileCounts = new Map();
+    for (const [groupId, items] of filesByGroup) {
+      if (!visible.has(groupId)) continue;
+      let id = groupId;
+      do {
+        fileCounts.set(id, (fileCounts.get(id) ?? 0) + items.length);
+        id = groupsById.get(id)?.parentId;
+      } while (id != null);
+    }
     function drawGroup(group, container) {
       if (!visible.has(group.id)) return;
       const items = filesByGroup.get(group.id) ?? [];
+      const count = fileCounts.get(group.id) ?? 0;
       const subgroups = group.id === null ? [] : (children.get(group.id) ?? []);
       const block = el('section', null, 'file-group'),
         bar = el('div', null, 'file-group-head');
@@ -301,7 +311,7 @@ export function projectFiles(project, openFile, addFile, reload) {
       );
       toggle.dataset.group = group.id;
       toggle.setAttribute('aria-expanded', String(expanded));
-      toggle.setAttribute('aria-label', group.name + '，' + items.length + ' 个文件');
+      toggle.setAttribute('aria-label', group.name + '，' + count + ' 个文件');
       toggle.append(el('span', expanded ? '▾' : '▸'), el('b', group.name));
       if (group.id !== null) {
         const author = el(
@@ -313,7 +323,7 @@ export function projectFiles(project, openFile, addFile, reload) {
         toggle.setAttribute('aria-description', author.title);
         toggle.append(author);
       }
-      toggle.append(el('small', String(items.length)));
+      toggle.append(el('small', String(count)));
       bar.append(toggle);
       block.append(bar);
       if (group.canDelete || group.canCreateChild) {
