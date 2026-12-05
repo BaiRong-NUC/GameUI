@@ -72,7 +72,7 @@ export function sourceChunks(db, databaseFile, store) {
   const known = db.prepare('SELECT 1 FROM source_chunks WHERE hash=?');
   const insert = db.prepare('INSERT INTO source_chunks VALUES(?,?)');
   const part = db.prepare('INSERT INTO source_parts VALUES(?,?,?)');
-  function index(hash, size, header, blocks) {
+  function index(hash, size, header, blocks, writes) {
     store.run(
       'INSERT INTO source_manifests VALUES(?,?,?)',
       hash,
@@ -82,7 +82,10 @@ export function sourceChunks(db, databaseFile, store) {
     let offset = 0;
     for (const block of blocks) {
       const key = createHash('sha256').update(block).digest('hex');
-      if (!known.get(key)) insert.run(key, block);
+      if (!known.get(key)) {
+        insert.run(key, block);
+        writes?.set('chunk:' + key, block.length);
+      }
       part.run(hash, offset, key);
       offset += block.length;
     }
@@ -113,12 +116,12 @@ export function sourceChunks(db, databaseFile, store) {
   }
   return {
     info: (hash) => find.get(hash),
-    save(bytes, previousVersion) {
-      if (bytes.toString('ascii', 0, 4) !== '8BPS') return store.save(bytes);
+    save(bytes, previousVersion, writes) {
+      if (bytes.toString('ascii', 0, 4) !== '8BPS') return store.save(bytes, writes);
       indexPrevious(previousVersion);
       const hash = createHash('sha256').update(bytes).digest('hex');
       if (!find.get(hash)) {
-        index(hash, bytes.length, bytes, chunks(bytes));
+        index(hash, bytes.length, bytes, chunks(bytes), writes);
         if (fs.existsSync(store.blob(hash)))
           store.run('INSERT OR IGNORE INTO pending_blob_removals VALUES(?)', hash);
       }

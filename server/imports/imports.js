@@ -5,6 +5,7 @@ import { upload } from './upload.js';
 import { runWorker } from '../infra/run-worker.js';
 import { sourceName } from './source-name.js';
 import { collect } from '../releases/release-removal.js';
+import { recordStorageWrites } from '../releases/storage-usage.js';
 import { reject, text, digest } from '../infra/storage.js';
 import { checkImportScope, outsideBoardMove, outsideBoards } from './import-scope.js';
 function deliveryDigest(parsed, source) {
@@ -17,7 +18,7 @@ function deliveryDigest(parsed, source) {
     JSON.stringify([parsed.document, parsed.scope, boards, source ? digest(source.buffer) : null])
   );
 }
-function importedItems(s, c, doc, parsed, source, prior, user, note, historical) {
+function importedItems(s, c, doc, parsed, source, prior, user, note, historical, writes) {
   const items = [],
     ids = new Set(),
     paths = new Set(),
@@ -35,8 +36,8 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical)
     ids.add(identity);
     const hash =
       kind === 'source'
-        ? s.sources.save(bytes, previous.find((i) => i.kind === 'source')?.version)
-        : s.save(bytes);
+        ? s.sources.save(bytes, previous.find((i) => i.kind === 'source')?.version, writes)
+        : s.save(bytes, writes);
     const old = baseItems?.get(identity);
     const version =
       old && s.one('SELECT hash FROM versions WHERE id=?', old.version)?.hash === hash
@@ -76,11 +77,12 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical)
       path: name,
       hasPreview: !!parsed.sourcePreview
     });
-    if (parsed.sourcePreview)
+    const version = items.at(-1).version;
+    if (parsed.sourcePreview && !s.one('SELECT 1 FROM source_previews WHERE version=?', version))
       s.run(
-        'INSERT OR IGNORE INTO source_previews VALUES(?,?)',
-        items.at(-1).version,
-        s.save(parsed.sourcePreview)
+        'INSERT INTO source_previews VALUES(?,?)',
+        version,
+        s.save(parsed.sourcePreview, writes)
       );
   } else if (prior) {
     const old = previous.find((i) => i.kind === 'source');
@@ -237,6 +239,7 @@ export function installImports(app, s, c, access) {
         if (editing) checkDraftAnnotations(s, prior.id, parsed);
         const historical =
           prior && req.body.head !== undefined && Number(req.body.head) !== prior.id;
+        const writes = new Map();
         const items = importedItems(
           s,
           c,
@@ -246,17 +249,13 @@ export function installImports(app, s, c, access) {
           prior,
           req.user.id,
           note,
-          historical || editing
+          historical || editing,
+          writes
         );
-        if (editing) return saveDraft(s, prior, note, items);
-        const result = c.draft(
-          doc,
-          prior,
-          items,
-          req.user.id,
-          note,
-          historical ? prior.number : null
-        );
+        const result = editing
+          ? saveDraft(s, prior, note, items)
+          : c.draft(doc, prior, items, req.user.id, note, historical ? prior.number : null);
+        if (!result.duplicate) recordStorageWrites(s, result.id, writes, editing);
         if (!existing)
           s.run('INSERT INTO initial_imports VALUES(?,?,?,?)', pid, fingerprint, doc, result.id);
         return result;

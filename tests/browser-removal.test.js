@@ -70,6 +70,8 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   const middle = await upload('blue', first);
   await root.goto(`/?project=${pid}&doc=${first.doc}&tab=compare`);
   await root.getByRole('button', { name: 'V2，源自 V1，blue' }).waitFor();
+  await root.locator('.graph-storage-edge', { hasText: /\+\d/ }).waitFor();
+  await root.locator('.graph-storage-total', { hasText: /总占用 \d/ }).waitFor();
   assert.equal(await root.getByLabel('交付版本').inputValue(), String(middle.id));
   assert.equal(await root.getByLabel('左侧版本').inputValue(), String(first.id));
   await post(`/releases/${middle.id}/confirm`, {});
@@ -82,6 +84,7 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   const click = (page, name) => page.getByRole('button', { name, exact: true }).click();
   await click(peer, '交付记录');
   await peer.getByRole('heading', { name: '交付时间线' }).waitFor();
+  await peer.locator('.timeline-storage', { hasText: /\+\d/ }).first().waitFor();
   assert.equal(await peer.getByRole('button', { name: /删除 V/ }).count(), 0);
 
   await root.goto('/?project=' + pid);

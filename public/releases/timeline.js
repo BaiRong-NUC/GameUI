@@ -2,6 +2,7 @@ import { signature } from '../identity/signature.js';
 import { el, button, time } from '../shared/ui.js';
 import { summary } from './comparison.js';
 import { canRemoveRelease, removeReleaseButton } from './release-removal.js';
+import { storageLabel } from './storage-usage.js';
 
 export function timeline(body, doc, row, user, selectRelease, loadDocs) {
   summary(body, row);
@@ -11,6 +12,7 @@ export function timeline(body, doc, row, user, selectRelease, loadDocs) {
     const line = el('article', null, 'history-line');
     line.append(
       button(`V${r.number} · ${r.note}`, () => selectRelease(r.id)),
+      storageLabel(r.id, 'timeline-storage'),
       el(
         'p',
         `${signature(r.authorName, r.authorRemoved)} · ${time(r.created)} · ${r.confirmed ? '由 ' + signature(r.confirmerName, r.confirmerRemoved) + ' 于 ' + time(r.confirmed) + ' 确认' : '草稿'}`,

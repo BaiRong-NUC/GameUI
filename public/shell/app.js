@@ -16,6 +16,7 @@ import { roleName } from '../identity/roles.js';
 import { boardView } from '../boards/board.js';
 import { assetView } from '../assets/assets.js';
 import { compare } from '../releases/comparison.js';
+import { loadStorage } from '../releases/storage-usage.js';
 import { projectLibrary } from '../project-library/library.js';
 import { memberSettings } from '../settings/members.js';
 import { confirmDelivery } from '../releases/confirm.js';
@@ -525,6 +526,7 @@ function render(compareFrom) {
       },
       loadDocs
     );
+  if (state.tab === 'release' || state.tab === 'compare') loadStorage(body, doc.id);
 }
 function openWorkspace() {
   root.replaceChildren(el('p', '正在打开工作台…', 'empty'));

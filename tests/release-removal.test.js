@@ -411,6 +411,30 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
     assert.notEqual(match.id, second.doc);
     assert.equal(match.creatorPosition, 2);
   });
+  await t.test('存储统计区分本次写入、跨文件复用和旧版本回算', async () => {
+    const p = await project('交付存储');
+    const bytes = await image('#2852ac');
+    const first = await upload(p, bytes);
+    const route = `/documents/${first.doc}/storage`;
+    const usage = await ok(route);
+    assert.ok(usage.total >= bytes.length);
+    assert.deepEqual(usage.releases[first.id], { bytes: usage.total, reconstructed: false });
+    await confirm(first.id);
+    const shared = await upload(other, bytes);
+    const sharedUsage = await ok(`/documents/${shared.doc}/storage`);
+    assert.equal(sharedUsage.total, usage.total);
+    assert.equal(sharedUsage.releases[shared.id].bytes, 0);
+    const second = await upload(p, green, first.doc, first.id);
+    const merged = await ok(route);
+    assert.ok(merged.total > usage.total);
+    db.prepare('DELETE FROM release_storage WHERE release=?').run(second.id);
+    assert.deepEqual((await ok(route)).releases[second.id], {
+      bytes: merged.total - usage.total,
+      reconstructed: true
+    });
+    assert.equal((await remove(second.id, (await review(second.id)).token)).status, 200);
+    assert.deepEqual(await ok(route), usage);
+  });
   await t.test('大 PSD 局部修改复用旧源稿分块，删除底本后仍可取回完整字节', async () => {
     const width = 1024,
       height = 768;
@@ -444,6 +468,7 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
     const stored = () =>
       db.prepare('SELECT coalesce(sum(length(bytes)),0) AS size FROM source_chunks').get().size;
     const firstSize = stored();
+    const firstUsage = await ok(`/documents/${first.doc}/storage`);
     // Model a pre-upgrade source that exists only as a full blob.
     fs.writeFileSync(blob(digest(before)), before);
     db.prepare('DELETE FROM source_manifests WHERE hash=?').run(digest(before));
@@ -454,6 +479,9 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
     await confirm(first.id);
     const second = await upload(p, after, first.doc, first.id, name);
     const added = stored() - firstSize;
+    const usage = await ok(`/documents/${first.doc}/storage`);
+    assert.equal(usage.total - firstUsage.total, usage.releases[second.id].bytes);
+    assert.ok(usage.releases[second.id].bytes >= added);
     assert.ok(added > 0 && added < after.length / 4, `新增分块字节 ${added} / ${after.length}`);
     t.diagnostic(
       `单层修改：V2 源稿 ${after.length} 字节，新增唯一分块 ${added} 字节（不含索引和预览）`

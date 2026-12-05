@@ -87,6 +87,7 @@ option[data-change],
   font-size: 15px;
 }
 .version-graph a {
+  margin-left: auto;
   color: var(--forest);
   font-size: 13px;
 }
@@ -107,7 +108,26 @@ option[data-change],
   border-bottom: 2px solid #799c87;
 }
 .graph-edge {
+  width: 7rem;
   border-left: 2px solid #799c87;
+}
+.graph-storage-total,
+.timeline-storage,
+.graph-storage-edge {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.graph-storage-edge {
+  position: absolute;
+  width: 7rem;
+  text-align: center;
+  transform: translateY(-100%);
+  padding-bottom: 2px;
+}
+.timeline-storage {
+  display: inline-block;
+  margin-left: 10px;
 }
 .graph-node {
   position: absolute;

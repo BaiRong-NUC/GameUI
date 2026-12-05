@@ -1,7 +1,18 @@
 import { checkRevision, differences } from './catalog.js';
 import { reject } from '../infra/storage.js';
+import { capabilities } from '../identity/auth.js';
+import { documentStorage } from './storage-usage.js';
 
 export function installReleases(app, s, c) {
+  s.run(`CREATE TABLE IF NOT EXISTS release_storage(release INTEGER PRIMARY KEY REFERENCES releases ON DELETE CASCADE,
+    addedBytes INTEGER NOT NULL, draftWrites TEXT)`);
+  app.get('/api/documents/:did/storage', (req, res) => {
+    const usage = s.transaction(() => {
+      const { doc, role } = c.document(req, req.params.did, 'preview');
+      return documentStorage(s, doc.id, capabilities[role].includes('upload'));
+    });
+    res.json(usage);
+  });
   const previousConfirmed = (row) =>
     s.one(
       'SELECT id,number,items FROM releases WHERE doc=? AND number<? AND confirmed IS NOT NULL ORDER BY number DESC LIMIT 1',
@@ -36,6 +47,7 @@ export function installReleases(app, s, c) {
         row.id
       );
       s.run('DELETE FROM draft_comparison_bases WHERE release=?', row.id);
+      s.run('UPDATE release_storage SET draftWrites=NULL WHERE release=?', row.id);
     });
     res.json({ ok: true });
   });

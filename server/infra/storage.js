@@ -75,7 +75,7 @@ export function openStore(directory) {
       if (!/^[0-9a-f]{64}$/.test(hash)) throw Error('无效文件索引');
       return path.join(blobs, hash);
     },
-    save(bytes) {
+    save(bytes, writes) {
       const hash = digest(bytes),
         target = path.join(blobs, hash);
       if (!fs.existsSync(target)) {
@@ -83,6 +83,7 @@ export function openStore(directory) {
         try {
           fs.writeFileSync(temp, bytes, { flag: 'wx' });
           fs.renameSync(temp, target);
+          writes?.set('blob:' + hash, bytes.length);
         } finally {
           fs.rmSync(temp, { force: true });
         }
