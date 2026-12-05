@@ -88,6 +88,27 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
     await artist.getByText('● 草稿待确认').waitFor();
     await artist.getByRole('heading', { name: path.basename(files.source), exact: true }).waitFor();
     await artist.screenshot({ path: path.join(dir, 'standalone.png') });
+    await click(artist, '素材库');
+    await click(artist, '更新此源稿');
+    await artist.getByLabel('交付路径').fill('输出/错误.png');
+    await artist.getByLabel('变更说明').fill('调整下载名');
+    await click(artist, '保存为草稿');
+    await artist
+      .getByRole('dialog')
+      .getByText(/交付路径的扩展名须与当前源稿一致，请使用 .psd/)
+      .waitFor();
+    assert.equal(await artist.getByLabel('交付版本').locator('option').count(), 1);
+    await artist.screenshot({ path: path.join(dir, 'source-path-error.png') });
+    await artist.getByLabel('交付路径').fill('输出/新主稿.PSD');
+    await click(artist, '保存为草稿');
+    await artist.getByText('输出/新主稿.PSD', { exact: true }).waitFor();
+    assert.equal(await artist.getByLabel('交付版本').locator('option').count(), 2);
+    const [sourceFile] = await Promise.all([
+      artist.waitForEvent('download'),
+      artist.getByRole('link', { name: '下载', exact: true }).click()
+    ]);
+    assert.equal(sourceFile.suggestedFilename(), '新主稿.PSD');
+    assert.deepEqual(fs.readFileSync(await sourceFile.path()), fs.readFileSync(files.source));
   }
   await click(admin, '＋ 新建项目');
   await admin.getByLabel('项目名称').fill('第二项目');

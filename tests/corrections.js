@@ -2,10 +2,12 @@
 import fs from 'node:fs';
 import sharp from 'sharp';
 import { writePsdBuffer } from 'ag-psd';
+import { checkSourcePath } from './source-path.js';
 import { zipSync, unzipSync, strFromU8 } from 'fflate';
 
 export async function checkCorrections({
   request,
+  data,
   files,
   bytes,
   pid,
@@ -173,6 +175,7 @@ export async function checkCorrections({
       b = row.items.find((i) => i.kind === 'board');
     assert.ok(b.width > 0 && b.height > 0);
     if (name === '雾岭勘探.psd') assert.ok(b.layers.length > 0);
+    await checkSourcePath({ artist, root, row, bytes: input, data, name });
     assert.deepEqual(
       await artist(
         `/releases/${uploaded.id}/assets/${row.items.find((i) => i.kind === 'source').id}/file`,

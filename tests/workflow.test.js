@@ -262,6 +262,7 @@ test('项目邀请 → PS 导入 → 按素材去重 → 确认交付 → 历史
   await request('developer', file(captured.id, rasterRow.items[1].id), undefined, 403);
   await checkCorrections({
     request,
+    data,
     files,
     bytes,
     pid,

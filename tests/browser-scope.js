@@ -22,17 +22,15 @@ export async function checkScopeDialog({ page, click, dir, files }) {
   async function openImport(first, mode) {
     await click(page, first ? '新增设计文件' : '为此文件导入新版');
     await page.getByLabel('交付格式').selectOption(mode);
-    await page
-      .getByLabel('PS 交付包', { exact: true })
-      .setInputFiles(
-        mode === 'folder'
-          ? folder
-          : {
-              name: '旧脚本交付.zip',
-              mimeType: 'application/zip',
-              buffer: Buffer.from(first ? dual : single)
-            }
-      );
+    await page.getByLabel('PS 交付包', { exact: true }).setInputFiles(
+      mode === 'folder'
+        ? folder
+        : {
+            name: '旧脚本交付.zip',
+            mimeType: 'application/zip',
+            buffer: Buffer.from(first ? dual : single)
+          }
+    );
     await page.getByLabel('版本说明').fill(first ? '首版双画板' : '核对旧单板包');
     await click(page, first ? '导入为草稿' : '检查导入范围');
     if (!first) await dialog.getByRole('heading', { name: '核对画板更新范围' }).waitFor();
