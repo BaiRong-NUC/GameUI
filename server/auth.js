@@ -1,6 +1,8 @@
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { digest, reject, text } from './storage.js';
 
+import { installMembers } from './members.js';
+
 const roles = ['designer', 'developer', 'viewer'];
 export const capabilities = {
   owner: ['preview', 'slice', 'source', 'upload', 'confirm', 'invite', 'comment'],
@@ -94,7 +96,7 @@ export function installAuth(app, s) {
     res.json({ name, role });
   });
   app.post('/api/invites/:token/accept', (req, res) => {
-    const id = s.transaction(() => {
+    const joined = s.transaction(() => {
       const i = invite(req.params.token);
       let uid = req.user?.id;
       if (!uid) {
@@ -107,13 +109,14 @@ export function installAuth(app, s) {
           passwordHash(req.body.password)
         );
       }
-      if (!s.one('SELECT role FROM members WHERE pid=? AND uid=?', i.pid, uid))
-        s.run('INSERT INTO members VALUES(?,?,?)', i.pid, uid, i.role);
+      if (s.one('SELECT role FROM members WHERE pid=? AND uid=?', i.pid, uid))
+        reject(409, '账号已在本项目，请由管理员在成员管理中修改角色');
+      s.run('INSERT INTO members VALUES(?,?,?)', i.pid, uid, i.role);
       s.run('UPDATE invites SET used=1 WHERE token=?', i.token);
-      return uid;
+      return { uid, project: i.pid };
     });
-    session(res, id);
-    res.json({ ok: true });
+    session(res, joined.uid);
+    res.json({ project: joined.project });
   });
   app.use('/api', (req, res, next) => {
     if (!req.user) reject(401, '请先登录');
@@ -164,5 +167,6 @@ export function installAuth(app, s) {
     );
     res.status(201).json({ token });
   });
+  installMembers(app, s, access, roles);
   return access;
 }

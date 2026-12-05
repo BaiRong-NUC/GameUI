@@ -17,6 +17,7 @@ import {
   handle
 } from './ui.js';
 import { newProject, invite, importDelivery, updateAsset } from './actions.js';
+import { members } from './members.js';
 import { boardView } from './board.js';
 import { assetView, compare, summary, history } from './assets.js';
 
@@ -78,7 +79,14 @@ function auth(session, invitation) {
   );
   const enter = async (data) => {
     if (invitation) {
-      await api('/invites/' + token() + '/accept', data);
+      const joined = await api('/invites/' + token() + '/accept', data);
+      Object.assign(state, {
+        project: joined.project,
+        doc: null,
+        release: null,
+        board: null,
+        tab: 'board'
+      });
       location.hash = '';
     } else await api(session.setup ? '/setup' : '/login', data);
     await boot();
@@ -200,7 +208,11 @@ function render() {
   side.append(profile);
   const header = el('header', null, 'topbar');
   header.append(el('span', '设计工作台　 /　 ' + (project?.name || '项目'), 'crumb'));
-  if (perms.includes('invite')) header.append(button('邀请成员', () => invite(project.id)));
+  if (perms.includes('invite'))
+    header.append(
+      button('成员管理', () => members(project.id)),
+      button('邀请成员', () => invite(project.id))
+    );
   main.append(header);
   const content = el('div', null, 'content');
   main.append(content);
