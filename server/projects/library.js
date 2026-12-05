@@ -62,7 +62,7 @@ export function installProjectLibrary(app, s, access, capabilities) {
     res.json(projectStats(s, req.params.pid, capabilities[role].includes('upload')));
   });
   app.patch('/api/projects/:pid/lead', (req, res) => {
-    if (!req.user.admin) reject(403, '只有工作台管理员可以设置项目负责人');
+    if (!req.user.admin) reject(403, '只有工作台管理员可以设置项目管理员');
     const { pid } = req.params;
     const { uid, uids, previous } = req.body ?? {};
     const multiple = uids !== undefined;
@@ -78,7 +78,7 @@ export function installProjectLibrary(app, s, access, capabilities) {
         (!multiple && current.length > 1) ||
         (previous !== undefined && JSON.stringify(previous) !== JSON.stringify(current))
       )
-        reject(409, '负责人名单已变更，请刷新后重试');
+        reject(409, '项目管理员名单已变更，请刷新后重试');
       const ids = new Set(selected);
       const members = s
         .all(
@@ -86,7 +86,7 @@ export function installProjectLibrary(app, s, access, capabilities) {
           pid
         )
         .filter((m) => ids.has(m.id));
-      if (members.length !== ids.size) reject(400, '负责人须为本项目成员');
+      if (members.length !== ids.size) reject(400, '项目管理员须为本项目成员');
       s.run('DELETE FROM project_leads WHERE pid=?', pid);
       for (const member of members)
         s.run('INSERT INTO project_leads(pid,uid) VALUES(?,?)', pid, member.id);

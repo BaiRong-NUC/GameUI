@@ -1,5 +1,6 @@
 import { button, el, handle, input, select } from '../shared/ui.js';
 import { projectPeople } from '../identity/avatars.js';
+import { projectManagers } from '../identity/roles.js';
 import { reviewProjectRemoval } from './project-removal.js';
 import { projectDetails } from './details.js';
 
@@ -50,7 +51,12 @@ function preferences(userId) {
 }
 
 function ownerLabel(project) {
-  return '负责人 · ' + (project.leads.map((person) => person.name).join('、') || '暂未指定');
+  return (
+    '管理员 · ' +
+    (projectManagers(project)
+      .map((person) => person.name)
+      .join('、') || '暂未指定')
+  );
 }
 
 export function projectLibrary(user, refresh, choose, create) {

@@ -1,5 +1,6 @@
 import { api, button, el, input } from '../shared/ui.js';
 import { avatar } from '../identity/avatars.js';
+import { projectManagers } from '../identity/roles.js';
 import { formatBytes } from '../releases/storage-usage.js';
 
 function personLabel(person) {
@@ -83,15 +84,14 @@ export function projectDetails(enterProject) {
       button('进入项目', () => enterProject(project.id), 'details-enter')
     );
     const roles = el('section', null, 'detail-roles');
-    roles.append(el('h3', '成员分工'), roleRow('负责人', project.leads));
+    roles.append(el('h3', '成员分工'), roleRow('管理员', projectManagers(project)));
     for (const [key, role] of [
-      ['owner', '管理员'],
       ['designer', '美术'],
       ['developer', '研发'],
       ['viewer', '游客']
     ]) {
       const members = project.members.filter((p) => p.role === key);
-      if (key !== 'owner' || members.length) roles.append(roleRow(role, members));
+      roles.append(roleRow(role, members));
     }
     const stats = el('section', null, 'detail-stats');
     const grid = el('dl');

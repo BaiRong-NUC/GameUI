@@ -1,5 +1,6 @@
 import { api, button, el, handle, notice, select, time } from '../shared/ui.js';
 import { roleName } from '../identity/roles.js';
+import { roleBadges } from '../identity/avatars.js';
 import { existingAccountPicker } from './existing-account-picker.js';
 
 export function projectRolePicker(pid, uid, currentRole, label, reload) {
@@ -33,11 +34,10 @@ export function memberList(pid, data, reload) {
   for (const member of data.members) {
     const line = el('section', null, 'history-line member-row');
     const identity = el('div', null, 'member-identity');
-    identity.append(
-      el('strong', member.name),
-      el('small', member.admin ? '全局管理员' : roleName[member.role])
-    );
-    if (member.isLead) identity.append(el('small', '负责人', 'lead-badge'));
+    identity.append(el('strong', member.name));
+    if (!member.admin && member.role !== 'owner')
+      identity.append(el('small', roleName[member.role]));
+    identity.append(...roleBadges(member.admin, member.role === 'owner' || member.isLead));
     line.append(identity);
     if (!member.admin) {
       const edit = el('div', null, 'member-edit');

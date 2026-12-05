@@ -262,12 +262,12 @@ async function loadDocs(result, retryMissingRelease = true) {
 function profile(project) {
   const footer = el('footer', null, 'account-bar');
   const identity = el('span', null, 'profile-identity');
-  const isAdmin = user.admin || project?.role === 'owner';
+  const isOwner = project?.role === 'owner';
   const isLead = project?.leads.some((person) => person.id === user.id);
   const role = roleName[project?.role] ?? (projects.length ? '工作台成员' : '暂无项目');
   identity.append(
-    el('span', isAdmin ? user.name : `${user.name} · ${role}`),
-    ...roleBadges(isAdmin, isLead)
+    el('span', user.admin || isOwner ? user.name : `${user.name} · ${role}`),
+    ...roleBadges(user.admin, isOwner || isLead)
   );
   footer.append(
     avatar(user),

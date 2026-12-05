@@ -10,7 +10,7 @@ import {
   notice,
   select
 } from '../shared/ui.js';
-import { avatar, openProjectPeople } from '../identity/avatars.js';
+import { avatar, openProjectPeople, roleBadges } from '../identity/avatars.js';
 import { roleName } from '../identity/roles.js';
 import { invite } from './invite.js';
 import { inviteToWorkspace } from './workspace-invites.js';
@@ -40,7 +40,7 @@ export function memberSettings(user, projects, initialId, projectLabel, refreshP
       el('strong', account.name),
       el(
         'p',
-        '此账号将立即退出登录，并从所有项目的成员和负责人名单中移除。设计文件、交付和评论保留原署名。该成员创建的文件仅可由工作台或项目管理员删除。'
+        '此账号将立即退出登录，并从所有项目的成员和项目管理员名单中移除。设计文件、交付和评论保留原署名。该成员创建的文件仅可由工作台或项目管理员删除。'
       ),
       cancel
     );
@@ -66,7 +66,7 @@ export function memberSettings(user, projects, initialId, projectLabel, refreshP
         card.dataset.uid = account.id;
         card.open = opened.has(String(account.id));
         name.append(avatar(account), el('b', account.name));
-        if (account.admin) name.append(el('small', '工作台管理员'));
+        if (account.admin) name.append(...roleBadges(true, false));
         name.append(
           el(
             'span',
@@ -88,7 +88,14 @@ export function memberSettings(user, projects, initialId, projectLabel, refreshP
             ?.leads.some((person) => person.id === account.id);
           row.append(
             el('span', projectLabel(m)),
-            el('span', (isLead ? '负责' : '参与') + ' · ' + roleName[m.role])
+            el(
+              'span',
+              account.admin
+                ? '管理员'
+                : m.role === 'owner'
+                  ? roleName.owner
+                  : (isLead ? '项目管理员' : '参与') + ' · ' + roleName[m.role]
+            )
           );
           if (!account.admin) {
             row.append(
@@ -145,7 +152,7 @@ export function memberSettings(user, projects, initialId, projectLabel, refreshP
   );
   const roster = el('div');
   if (user.admin) {
-    const assign = button('任命项目负责人', async () => {
+    const assign = button('任命项目管理员', async () => {
       const pid = Number(selector.value);
       const project = await api(`/projects/${pid}`);
       if (!panel.isConnected || Number(selector.value) !== pid) return;
@@ -154,7 +161,7 @@ export function memberSettings(user, projects, initialId, projectLabel, refreshP
         async () => {
           await Promise.all([refresh(), refreshProjects()]);
         },
-        '任命项目负责人'
+        '任命项目管理员'
       );
     });
     assign.setAttribute('aria-haspopup', 'dialog');

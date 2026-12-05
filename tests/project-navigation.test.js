@@ -169,13 +169,13 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   assert.equal(
     await page
       .locator('.project-header-meta')
-      .getByText(/负责人/)
+      .getByText(/项目管理员/)
       .count(),
     0
   );
   await page.locator('.project-header-meta .people-trigger').click();
   await heading(page, '项目成员');
-  assert.equal(await page.getByRole('button', { name: '保存负责人' }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: '保存项目管理员' }).count(), 0);
   await click(page, '关闭');
   await page.reload();
   await heading(page, docs[2]);
@@ -209,17 +209,17 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await heading(rootPage, '项目库');
   await rootPage.getByRole('button', { name: labels[0], exact: true }).dblclick();
   await rootPage.locator('.account-bar .admin-badge', { hasText: '管理员' }).waitFor();
-  await rootPage.locator('.account-bar .lead-badge', { hasText: '负责人' }).waitFor();
+  assert.equal(await rootPage.locator('.account-bar .lead-badge').count(), 0);
   await rootPage
     .getByRole('button', { name: docs[0], exact: true })
     .getByText('创建人 · 林舟')
     .waitFor();
   await rootPage.locator('.project-header-meta .people-trigger').click();
-  await rootPage.getByRole('checkbox', { name: '设 林舟 为项目负责人' }).check();
-  await click(rootPage, '保存负责人');
+  await rootPage.getByRole('checkbox', { name: '设 林舟 为项目管理员' }).check();
+  await click(rootPage, '保存项目管理员');
   await rootPage.getByRole('dialog').waitFor({ state: 'hidden' });
   await click(rootPage, '返回项目库');
-  await rootPage.getByText('负责人 · 沈青、林舟', { exact: true }).waitFor();
+  await rootPage.getByText('管理员 · 沈青、林舟', { exact: true }).waitFor();
   await page.reload();
   await heading(page, '项目库');
   assert.equal(await rootPage.getByLabel('项目排序').inputValue(), 'name');
@@ -258,9 +258,9 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
     await search.press('ArrowDown');
     assert.equal(await page.evaluate(() => document.activeElement.textContent), labels[0]);
     assert.deepEqual(await page.locator('.library-owner').allTextContents(), [
-      '负责人 · 沈青、林舟',
-      '负责人 · 沈青',
-      '负责人 · 沈青'
+      '管理员 · 沈青、林舟',
+      '管理员 · 沈青',
+      '管理员 · 沈青'
     ]);
     await shot(page, size + '-library');
     const card = page.locator('.library-card').first();
@@ -294,7 +294,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
     await page
       .locator('.person-line')
       .filter({ has: page.getByText(name, { exact: true }) })
-      .getByText('负责人', { exact: true })
+      .getByText(name === '沈青' ? '管理员' : '项目管理员', { exact: true })
       .waitFor();
   await click(page, '关闭');
   await click(page, '返回项目库');
@@ -307,7 +307,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await page.getByRole('button', { name: labels[0], exact: true }).dblclick();
   await heading(page, extra[1]);
   const pane = page.locator('.file-pane:visible');
-  await page.locator('.account-bar .lead-badge', { hasText: '负责人' }).waitFor();
+  await page.locator('.account-bar .lead-badge', { hasText: '项目管理员' }).waitFor();
   assert.equal(await page.locator('.account-bar .admin-badge').count(), 0);
   await pane
     .getByRole('button', { name: docs[0], exact: true })
@@ -456,7 +456,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   assert.equal(await account.locator('.account-project:visible').count(), 0);
   await account.locator('summary').click();
   for (const item of [
-    [labels[0], '负责 · 美术'],
+    [labels[0], '项目管理员 · 美术'],
     [labels[1], '参与 · 访客']
   ])
     await account
@@ -576,7 +576,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   ]);
   assert.equal(await page.locator('.account-card').count(), 0);
   assert.equal(await page.getByRole('button', { name: '邀请注册工作台' }).count(), 0);
-  assert.equal(await page.getByRole('button', { name: '任命项目负责人' }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: '任命项目管理员' }).count(), 0);
   await click(page, '邀请成员');
   await click(page, '生成邀请链接');
   await page.getByLabel('邀请链接').waitFor();
@@ -631,7 +631,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await people.getByRole('checkbox').check();
   await findPerson.fill('xyz');
   await rootPage.getByText('没有匹配的成员').waitFor();
-  await click(rootPage, '保存负责人');
+  await click(rootPage, '保存项目管理员');
   await rootPage.getByRole('dialog').waitFor({ state: 'hidden' });
   await rootPage.reload();
   await team.click();
@@ -642,12 +642,19 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
     'Ava',
     'River'
   ]);
-  assert.equal(await people.locator('.lead-badge').count(), 2);
+  assert.equal(await people.locator('.lead-badge').count(), 1);
   await click(rootPage, '关闭');
   await rootPage.setViewportSize({ width: 1440, height: 900 });
   await rootPage.goto('/');
   const pick = rootPage.locator(`.project-choice[data-project="${ids[3]}"]`);
   await pick.click();
+  const managers = rootPage
+    .locator('.detail-role')
+    .filter({ has: rootPage.getByText('管理员', { exact: true }) });
+  assert.deepEqual(await managers.locator('.detail-person').allTextContents(), [
+    '沈沈青',
+    'OOrion'
+  ]);
   const otherCard = rootPage.locator(`.project-choice:not([data-project="${ids[3]}"])`).first();
   await otherCard.hover();
   assert.equal(await rootPage.locator('.details-project').textContent(), names[3]);

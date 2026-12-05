@@ -19,10 +19,9 @@ function sortedPeople(project) {
 }
 
 export function roleBadges(isAdmin, isLead) {
-  const badges = [];
-  if (isAdmin) badges.push(el('small', '管理员', 'admin-badge'));
-  if (isLead) badges.push(el('small', '负责人', 'lead-badge'));
-  return badges;
+  if (isAdmin) return [el('small', '管理员', 'admin-badge')];
+  if (isLead) return [el('small', '项目管理员', 'lead-badge')];
+  return [];
 }
 
 export function openProjectPeople(project, onLeadChanged, title = '项目成员') {
@@ -39,13 +38,13 @@ export function openProjectPeople(project, onLeadChanged, title = '项目成员'
   const entries = people.map((person) => {
     const entry = el(onLeadChanged ? 'label' : 'div', null, 'person-line');
     const roles = el('span', null, 'person-roles');
-    roles.append(...roleBadges(person.admin || person.role === 'owner', leads.has(person.id)));
+    roles.append(...roleBadges(person.admin, person.role === 'owner' || leads.has(person.id)));
     if (!roles.childElementCount) roles.append(el('small', roleName[person.role]));
     entry.append(avatar(person), el('strong', person.name), roles);
     if (onLeadChanged) {
       const check = input('lead', 'checkbox', String(person.id));
       check.checked = leads.has(person.id);
-      check.setAttribute('aria-label', `设 ${person.name} 为项目负责人`);
+      check.setAttribute('aria-label', `设 ${person.name} 为项目管理员`);
       entry.append(check);
     }
     return entry;
@@ -68,13 +67,13 @@ export function openProjectPeople(project, onLeadChanged, title = '项目成员'
   };
   list.append(search);
   if (onLeadChanged) {
-    form(list, '保存负责人', async (values) => {
+    form(list, '保存项目管理员', async (values) => {
       const uids = values.getAll('lead').map(Number);
       await api(`/projects/${project.id}/lead`, { uids, previous: [...leads] }, 'PATCH');
       close();
       await onLeadChanged();
-      notice('项目负责人已更新');
-    })(el('p', '可勾选多位负责人。全部取消后由工作台管理员接任。', 'muted'), roster);
+      notice('项目管理员已更新');
+    })(el('p', '可勾选多位项目管理员。全部取消后由工作台管理员接任。', 'muted'), roster);
   } else list.append(roster);
   search.focus();
 }
