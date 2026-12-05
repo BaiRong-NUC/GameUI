@@ -35,12 +35,12 @@ function impact(s, c, req) {
     comparisonBaseAfter: previous?.number ?? null,
     affected
   };
-  return { row, review, token: digest(JSON.stringify([review, comments.newest])) };
+  return { row, review, token: digest(JSON.stringify([review, comments.newest, row.revision])) };
 }
 
 // Only resources mentioned by the deleted snapshot are candidates. JSON snapshots can
 // share a version or pack across releases. Check all remaining snapshots before retiring either.
-function retireResources(s, items) {
+export function retireResources(s, items) {
   const snapshot = JSON.stringify(items);
   const versions = s.all(
     `SELECT v.*,p.hash preview FROM versions v
@@ -123,7 +123,7 @@ export function installReleaseRemoval(app, s, c) {
     if (!req.user.admin) reject(403, '只有工作台管理员可以删除设计文件');
     const { doc } = c.document(req, req.params.did);
     const releases = s.all(
-      'SELECT id,number,confirmed FROM releases WHERE doc=? ORDER BY number',
+      'SELECT id,number,confirmed,revision FROM releases WHERE doc=? ORDER BY number',
       doc.id
     );
     const comments = s.one(

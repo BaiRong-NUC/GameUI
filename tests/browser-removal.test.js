@@ -137,6 +137,47 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   assert.deepEqual(copied.items, source.items);
   assert.equal(copied.number, 6);
   assert.equal(copied.confirmed, null);
+  await click(root, '编辑 V6 草稿');
+  assert.equal(await dialog.getByLabel('版本说明').inputValue(), '从粉色稿继续');
+  await dialog.getByLabel('独立设计文件', { exact: true }).setInputFiles(await file('orange'));
+  await dialog.getByLabel('版本说明').fill('调整登录页配色');
+  await click(root, '保存 V6 草稿');
+  await root.locator('.release-meta').getByText('调整登录页配色').waitFor();
+  assert.equal(await selected.inputValue(), String(copied.id));
+  const edited = await (await root.request.get(`/api/releases/${copied.id}`)).json();
+  assert.equal(edited.parentNumber, source.number);
+  assert.equal(edited.number, 6);
+  const sourceAsset = source.items.find((i) => i.kind === 'source');
+  const download = async (id) =>
+    (await root.request.get(`/api/releases/${id}/assets/${sourceAsset.id}/file`)).body();
+  assert.deepEqual(await download(source.id), await paint('pink'));
+  assert.deepEqual(await download(edited.id), await paint('orange'));
+  const edit = (revision) =>
+    root.request.post(`/api/projects/${pid}/import`, {
+      multipart: {
+        doc: String(first.doc),
+        base: String(edited.id),
+        head: String(edited.id),
+        editDraft: '1',
+        revision: String(revision),
+        note: '更新草稿说明'
+      }
+    });
+  assert.equal((await edit(0)).status(), 409);
+  assert.equal((await edit(edited.revision)).status(), 200);
+  assert.equal(
+    (
+      await root.request.post(`/api/releases/${edited.id}/confirm`, {
+        data: { revision: edited.revision }
+      })
+    ).status(),
+    409
+  );
+  await root.reload();
+  await click(root, '确认交付');
+  await click(root, '确认并发布');
+  await root.locator('.release-meta').getByText('● 已确认交付').waitFor();
+  assert.equal((await edit(edited.revision + 1)).status(), 409);
   assert.equal(
     (
       await root.request.post(`/api/releases/${sourceId}/fork`, {

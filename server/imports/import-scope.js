@@ -42,6 +42,8 @@ export function checkImportScope(req, parsed, base, archive, source) {
     req.user.id,
     base.doc,
     base.id,
+    base.revision,
+    req.body.editDraft,
     req.body.head ?? req.body.base,
     digest(archive),
     source && [source.originalname, digest(source.buffer)]

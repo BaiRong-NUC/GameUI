@@ -1,3 +1,4 @@
+import { checkDraftAnnotations, saveDraft } from './edit-draft.js';
 import { importGroup } from '../documents/groups.js';
 import { safePath } from '../assets/asset-path.js';
 import { upload } from './upload.js';
@@ -129,12 +130,41 @@ export function installImports(app, s, c, access) {
         source = req.files.source?.[0],
         note = text(req.body.note, '版本说明', 1000);
       const raster = req.body.format === 'image';
+      const editing = req.body.editDraft === '1';
+      const existing = req.body.doc ? c.document(req, req.body.doc, 'upload').doc : null;
+      if (existing && existing.pid !== Number(pid)) reject(404, '目标文件不在当前项目');
+      function currentBase() {
+        const prior = existing
+          ? c.editingBase(existing.id, req.body.base, req.body.head, req.body.revision)
+          : null;
+        if (editing) {
+          if (!prior || prior.confirmed) reject(409, '请选择未发布的草稿');
+          if (prior.author !== req.user.id && !req.user.admin)
+            reject(403, '只有草稿作者或管理员可以编辑');
+          if (
+            s.one(
+              'SELECT id FROM releases WHERE doc=? AND parentNumber=?',
+              existing.id,
+              prior.number
+            )
+          )
+            reject(409, '已有版本基于此草稿创建，请复制为新草稿后编辑');
+        }
+        return prior;
+      }
+      if (editing && !archive && !source) {
+        const result = s.transaction(() => {
+          const prior = currentBase();
+          if (prior.note !== note)
+            s.run('UPDATE releases SET note=?,revision=revision+1 WHERE id=?', note, prior.id);
+          return { id: prior.id, doc: prior.doc, number: prior.number };
+        });
+        return res.json(result);
+      }
       if (raster && !source) reject(400, '请选择独立设计稿或图片');
       if (!raster && !archive) reject(400, '请选择 PS 导出 ZIP 或文件夹');
       if (source) sourceName(source);
-      const existing = req.body.doc ? c.document(req, req.body.doc, 'upload').doc : null;
-      if (existing && existing.pid !== Number(pid)) reject(404, '目标文件不在当前项目');
-      const base = existing ? c.editingBase(existing.id, req.body.base, req.body.head) : null;
+      const base = currentBase();
       const previousSource =
         base && !source ? JSON.parse(base.items).find((i) => i.kind === 'source') : null;
       const metadataSource =
@@ -153,7 +183,7 @@ export function installImports(app, s, c, access) {
           source: metadataSource
         });
       access(req, pid, 'upload');
-      if (existing) c.editingBase(existing.id, req.body.base, req.body.head);
+      currentBase();
       if (!raster) {
         const review = checkImportScope(req, parsed, base, archive.buffer, source);
         if (review) return res.json({ review });
@@ -187,7 +217,8 @@ export function installImports(app, s, c, access) {
             parsed.document,
             importGroup(s, pid, req.body)
           );
-        const prior = existing ? c.editingBase(doc, req.body.base, req.body.head) : null;
+        const prior = currentBase();
+        if (editing) checkDraftAnnotations(s, prior.id, parsed);
         const historical =
           prior && req.body.head !== undefined && Number(req.body.head) !== prior.id;
         const items = importedItems(
@@ -199,8 +230,9 @@ export function installImports(app, s, c, access) {
           prior,
           req.user.id,
           note,
-          historical
+          historical || editing
         );
+        if (editing) return saveDraft(s, prior, note, items);
         const result = c.draft(
           doc,
           prior,
@@ -213,7 +245,7 @@ export function installImports(app, s, c, access) {
           s.run('INSERT INTO initial_imports VALUES(?,?,?,?)', pid, fingerprint, doc, result.id);
         return result;
       });
-      if (source) collect(s);
+      if (source || editing) collect(s);
       res.json({ ...result, warnings: parsed.warnings });
     }
   );

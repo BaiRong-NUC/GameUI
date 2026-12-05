@@ -8,9 +8,11 @@ export function importDelivery(
   doc,
   onDone,
   base = doc?.releases[0],
-  { groups = [] } = {}
+  { groups = [], editDraft = false } = {}
 ) {
-  const body = modal(doc ? '为此文件导入新版' : '新增设计文件');
+  const body = modal(
+    editDraft ? `编辑 V${base.number} 草稿` : doc ? '为此文件导入新版' : '新增设计文件'
+  );
   const latest = doc?.releases[0];
   const mode = select([
     ['zip', 'ZIP 压缩包'],
@@ -19,9 +21,9 @@ export function importDelivery(
   ]);
   const archive = input('archive', 'file'),
     source = input('source', 'file'),
-    note = input('note');
+    note = input('note', 'text', editDraft ? base.note : '');
   archive.accept = '.zip';
-  archive.required = true;
+  archive.required = !editDraft;
   source.accept = '.psd,.psb,.png,.jpg,.jpeg,.webp';
   const archiveField = filePicker(archive, 'zip'),
     sourceField = filePicker(source, 'source');
@@ -34,8 +36,11 @@ export function importDelivery(
     archive.accept = mode.value === 'zip' ? '.zip' : mode.value === 'image' ? source.accept : '';
     sourceField.label.hidden = mode.value === 'image';
     archiveField.setKind(mode.value);
-    body.querySelector('button[type=submit]').textContent =
-      latest && mode.value !== 'image' ? '检查导入范围' : '导入为草稿';
+    body.querySelector('button[type=submit]').textContent = editDraft
+      ? `保存 V${base.number} 草稿`
+      : latest && mode.value !== 'image'
+        ? '检查导入范围'
+        : '导入为草稿';
   };
   const context = el('div', null, 'import-context');
   context.append(
@@ -51,9 +56,11 @@ export function importDelivery(
     context,
     el(
       'p',
-      latest
-        ? `基于${latest.id === base.id ? '当前最新版' : '历史版本'} V${base.number}。导入交付包前先核对画板和切图的移除清单。旧包需自行选择更新范围。`
-        : '在 Photoshop 中运行导出脚本，选择生成的 ZIP 或完整文件夹。',
+      editDraft
+        ? `可直接修改版本说明，或上传改好的设计稿。保存到 V${base.number} 后可继续检查，再确认交付。`
+        : latest
+          ? `基于${latest.id === base.id ? '当前最新版' : '历史版本'} V${base.number}。导入交付包前先核对画板和切图的移除清单。旧包需自行选择更新范围。`
+          : '在 Photoshop 中运行导出脚本，选择生成的 ZIP 或完整文件夹。',
       'muted'
     )
   );
@@ -85,6 +92,21 @@ export function importDelivery(
   }
   form(body, latest ? '检查导入范围' : '导入为草稿', async (values) => {
     const data = new FormData();
+    const url = `/projects/${project.id}/import`;
+    data.set('note', values.get('note'));
+    if (doc) {
+      data.set('doc', doc.id);
+      data.set('base', base?.id ?? 0);
+      data.set('head', latest?.id ?? 0);
+      data.set('revision', base?.revision ?? 0);
+    }
+    if (editDraft) {
+      data.set('editDraft', '1');
+      if (!archive.files.length) {
+        if (mode.value !== 'image' && source.files.length) throw Error('请同时选择对应的交付包');
+        return saved(await api(url, data));
+      }
+    }
     if (!doc && group.value === 'new') data.set('groupName', name.value);
     else if (!doc && group.value) data.set('groupId', group.value);
     const format = mode.value;
@@ -98,13 +120,6 @@ export function importDelivery(
       data.append('source', archive.files[0]);
     } else data.append('archive', archive.files[0]);
     if (format !== 'image' && source.files[0]) data.append('source', source.files[0]);
-    data.append('note', values.get('note'));
-    if (doc) {
-      data.append('doc', doc.id);
-      data.append('base', base?.id ?? 0);
-      data.append('head', latest?.id ?? 0);
-    }
-    const url = `/projects/${project.id}/import`;
     if (latest && format !== 'image') {
       data.set('intent', 'review');
       const { review } = await api(url, data);
@@ -123,4 +138,8 @@ export function importDelivery(
     sourceField.label,
     field('版本说明', note)
   );
+  if (editDraft) {
+    if (base.items.some((i) => i.kind === 'board' && i.key === 'image')) mode.value = 'image';
+    mode.onchange();
+  }
 }

@@ -165,5 +165,19 @@ test('局部导入保护包外画板的 PS 切图', async (t) => {
     await snapshot(dual.id, ['10', '11'], '10', moved);
     await snapshot(same.id, ['10', '11'], '10', updated);
     await snapshot(full.id, ['11'], '11', original);
+    const draft = await (
+      await request(`/releases/${dual.id}/fork`, { head: full.id, note: '调整切图' }, 201)
+    ).json();
+    const target = { doc: first.doc, base: draft.id, editDraft: '1', revision: 0 };
+    const review = (await preflight(sameBoard, target)).review;
+    const edited = await upload(sameBoard, {
+      ...target,
+      scope: review.scope,
+      reviewToken: review.choices.selected.token
+    });
+    assert.equal(edited.id, draft.id);
+    await request(`/releases/${draft.id}/confirm`, { revision: 1 });
+    await snapshot(draft.id, ['10', '11'], '10', updated);
+    await snapshot(dual.id, ['10', '11'], '10', moved);
   });
 });

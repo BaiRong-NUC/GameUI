@@ -382,6 +382,17 @@ function render(compareFrom) {
     return loadDocs();
   });
   actions.append(version);
+  if (
+    !row.confirmed &&
+    perms.includes('upload') &&
+    (user.admin || row.author === user.id) &&
+    !doc.releases.some((release) => release.parentNumber === row.number)
+  )
+    actions.append(
+      button(`编辑 V${row.number} 草稿`, () =>
+        importDelivery(project, doc, loadDocs, row, { editDraft: true })
+      )
+    );
   if (perms.includes('upload'))
     actions.append(button(`复制 V${row.number} 为草稿`, () => forkRelease(doc, row, loadDocs)));
   if (perms.includes('upload'))
