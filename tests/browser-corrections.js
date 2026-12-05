@@ -109,8 +109,8 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
   );
   await dev.reload();
   await dev.getByText('研发验收 · 访客').waitFor();
-  admin.once('dialog', (d) => d.accept());
   await click(admin, '移出项目');
+  await click(admin, '确认移出');
   await admin.getByRole('button', { name: '移出项目' }).waitFor({ state: 'detached' });
   await dev.reload();
   await dev.getByRole('heading', { name: '项目库' }).waitFor();
@@ -121,12 +121,12 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
     .getByRole('button', { name: '雾岭勘探 · 设计组' })
     .click();
 
-  admin.once('dialog', (d) => d.accept());
   await admin
     .locator('.history-line')
     .filter({ hasText: '研发验收' })
     .getByRole('button', { name: '移出项目' })
     .click();
+  await click(admin, '确认移出');
   await admin.getByLabel('研发验收的项目角色').waitFor({ state: 'detached' });
   await dev.reload();
   await dev.getByRole('heading', { name: '暂无可访问的项目' }).waitFor();

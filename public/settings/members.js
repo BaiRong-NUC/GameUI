@@ -214,9 +214,14 @@ export function memberSettings(
       const data = await api(`/projects/${pid}/members`);
       if (ticket !== request) return;
       roster.replaceChildren(
-        memberList(pid, data, async () => {
-          await Promise.all([loadMembers(), loadAccounts()]);
-        })
+        memberList(
+          pid,
+          data,
+          async () => {
+            await Promise.all([loadMembers(), loadAccounts()]);
+          },
+          projectLabel(current)
+        )
       );
     } catch (error) {
       if (ticket === request)

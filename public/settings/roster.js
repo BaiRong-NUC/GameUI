@@ -28,7 +28,62 @@ export function projectRolePicker(pid, uid, currentRole, label, reload) {
   return picker;
 }
 
-export function memberList(pid, data, reload) {
+function confirmMemberRemoval(member, projectName, remove, reload) {
+  const dialog = el('dialog', null, 'member-removal');
+  const title = el('h2', '移出项目成员');
+  title.id = 'member-removal-title';
+  dialog.setAttribute('aria-labelledby', title.id);
+  const person = el('div', null, 'removal-person');
+  const details = el('div');
+  details.append(
+    el('strong', member.name),
+    el('small', `${projectName} · ${roleName[member.role]}`, 'muted')
+  );
+  person.append(avatar(member), details);
+  const impact = el(
+    'p',
+    '移出后，该成员将失去此项目的访问权限。已创建的设计文件和历史署名会保留。'
+  );
+  impact.id = 'member-removal-impact';
+  dialog.setAttribute('aria-describedby', impact.id);
+  const error = el('p', '', 'error');
+  error.setAttribute('role', 'alert');
+  const actions = el('div', null, 'removal-actions');
+  const cancel = button('取消', () => dialog.close());
+  cancel.autofocus = true;
+  const confirm = button(
+    '确认移出',
+    async () => {
+      confirm.disabled = true;
+      confirm.textContent = '正在移出…';
+      cancel.disabled = true;
+      error.textContent = '';
+      try {
+        await remove();
+      } catch (reason) {
+        error.textContent = reason.message;
+        confirm.textContent = '确认移出';
+        cancel.disabled = confirm.disabled = false;
+        confirm.focus();
+        return;
+      }
+      dialog.close();
+      await reload();
+      notice(`已将 ${member.name} 移出项目`);
+    },
+    'danger-confirm'
+  );
+  dialog.oncancel = (event) => {
+    if (confirm.disabled) event.preventDefault();
+  };
+  dialog.onclose = () => dialog.remove();
+  actions.append(cancel, confirm);
+  dialog.append(title, person, impact, error, actions);
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+export function memberList(pid, data, reload, projectName = '当前项目') {
   const base = `/projects/${pid}`;
   const body = el('div', null, 'project-roster');
   const title = el('h3', '项目成员');
@@ -54,12 +109,13 @@ export function memberList(pid, data, reload) {
         identity,
         button(
           '移出项目',
-          async () => {
-            if (!window.confirm(`将 ${member.name} 移出本项目？已创建设计文件和历史署名会保留。`))
-              return;
-            await api(`${base}/members/${member.id}`, null, 'DELETE');
-            await reload();
-          },
+          () =>
+            confirmMemberRemoval(
+              member,
+              projectName,
+              () => api(`${base}/members/${member.id}`, null, 'DELETE'),
+              reload
+            ),
           'danger-action'
         )
       );

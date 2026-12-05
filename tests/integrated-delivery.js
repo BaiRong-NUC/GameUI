@@ -35,8 +35,14 @@ async function checkProjectAccess({ admin, member, click, chooseProject, shot })
   // Revoke the pinned project while the member's picker is still open.
   await chooseProject(admin, '项目 B');
   await click(admin, '设置');
-  admin.once('dialog', (dialog) => dialog.accept());
   await click(admin, '移出项目');
+  const removal = admin.getByRole('dialog', { name: '移出项目成员' });
+  await removal.getByText('远山', { exact: true }).waitFor();
+  await removal.getByText(/项目 B/).waitFor();
+  await removal.getByRole('button', { name: '取消' }).click();
+  await admin.getByLabel('远山的项目角色').waitFor();
+  await click(admin, '移出项目');
+  await removal.getByRole('button', { name: '确认移出' }).click();
   await admin.getByLabel('远山的项目角色').waitFor({ state: 'detached' });
   await member.getByRole('button', { name: '项目 B', exact: true }).dblclick();
   await member.getByText('没有匹配的项目').waitFor();

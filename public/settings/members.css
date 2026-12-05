@@ -261,6 +261,36 @@ select.project-role-picker:is(:hover, :focus-visible) {
   font-size: 12px;
   padding: 6px;
 }
+.member-removal {
+  width: min(410px, calc(100% - 28px));
+}
+.member-removal h2 {
+  font-size: 1.2rem;
+}
+.removal-person {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: #f3f6f4;
+  border-radius: 9px;
+  padding: 12px;
+  margin-block: 16px 12px;
+  overflow-wrap: anywhere;
+}
+.removal-person small {
+  display: block;
+  margin-top: 2px;
+}
+.member-removal > p {
+  font-size: 0.9rem;
+  line-height: 1.65;
+}
+.removal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
 .project-roster .account-picker {
   margin-top: 14px;
   border: 1px solid var(--line);
