@@ -344,3 +344,41 @@
   max-height: 100%;
   object-fit: contain;
 }
+.scope-choices {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin: 14px 0;
+  padding: 12px;
+}
+.scope-choices legend {
+  font-weight: 600;
+}
+.scope-choices label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  cursor: pointer;
+}
+.scope-choices input[type='radio'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #236447;
+}
+.scope-removals {
+  margin: 12px 0;
+}
+.scope-removals ul {
+  max-height: 30vh;
+  overflow: auto;
+  padding-inline-start: 24px;
+}
+.scope-removals li {
+  margin: 6px 0;
+}
+.scope-removals small {
+  display: block;
+  overflow-wrap: anywhere;
+}

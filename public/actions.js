@@ -1,4 +1,5 @@
 import { zipSync } from './vendor/fflate.js';
+import { reviewImportScope } from './import-scope.js';
 import {
   api,
   el,
@@ -75,6 +76,8 @@ export function importDelivery(project, doc, onDone) {
     archive.accept = mode.value === 'zip' ? '.zip' : mode.value === 'image' ? source.accept : '';
     sourceField.hidden = mode.value === 'image';
     archiveField.firstChild.textContent = mode.value === 'image' ? '独立设计文件' : 'PS 交付包';
+    body.querySelector('button[type=submit]').textContent =
+      doc && mode.value !== 'image' ? '检查导入范围' : '导入为草稿';
   };
   body.append(
     el(
@@ -87,35 +90,49 @@ export function importDelivery(project, doc, onDone) {
     el(
       'p',
       doc
-        ? `基于当前最新版 V${doc.releases[0].number}。按 PS 图层 ID 更新。新版脚本导出的所选画板只更新这些画板；完整交付和旧版清单会把缺失项列入移除。`
+        ? `基于当前最新版 V${doc.releases[0].number}。导入交付包前先核对画板和切图的移除清单。旧包需自行选择更新范围。`
         : '在 Photoshop 中运行导出脚本，选择生成的 ZIP 或完整文件夹。',
       'muted'
     )
   );
-  form(body, '导入为草稿', async (values) => {
-    const data = new FormData();
-    if (mode.value === 'folder') {
-      const entries = Object.create(null);
-      for (const f of archive.files)
-        entries[f.webkitRelativePath] = new Uint8Array(await f.arrayBuffer());
-      data.append('archive', new Blob([zipSync(entries, { level: 0 })]), 'delivery.zip');
-    } else if (mode.value === 'image') {
-      data.set('format', 'image');
-      data.append('source', archive.files[0]);
-    } else data.append('archive', archive.files[0]);
-    if (mode.value !== 'image' && source.files[0]) data.append('source', source.files[0]);
-    data.append('note', values.get('note'));
-    if (doc) {
-      data.append('doc', doc.id);
-      data.append('base', doc.releases[0].id);
-    }
-    const result = await api(`/projects/${project.id}/import`, data);
+  async function saved(result) {
     close();
     await onDone(result);
     if (result.warnings?.length) {
       const report = modal('导入提示');
       result.warnings.forEach((w) => report.append(el('p', w)));
     } else notice(result.duplicate ? '内容相同，已定位现有版本' : '草稿已保存');
+  }
+  form(body, doc ? '检查导入范围' : '导入为草稿', async (values) => {
+    const data = new FormData();
+    const format = mode.value;
+    if (format === 'folder') {
+      const entries = Object.create(null);
+      for (const f of archive.files)
+        entries[f.webkitRelativePath] = new Uint8Array(await f.arrayBuffer());
+      data.append('archive', new Blob([zipSync(entries, { level: 0 })]), 'delivery.zip');
+    } else if (format === 'image') {
+      data.set('format', 'image');
+      data.append('source', archive.files[0]);
+    } else data.append('archive', archive.files[0]);
+    if (format !== 'image' && source.files[0]) data.append('source', source.files[0]);
+    data.append('note', values.get('note'));
+    if (doc) {
+      data.append('doc', doc.id);
+      data.append('base', doc.releases[0].id);
+    }
+    const url = `/projects/${project.id}/import`;
+    if (doc && format !== 'image') {
+      data.set('intent', 'review');
+      const { review } = await api(url, data);
+      if (!mode.closest('dialog[open]')) return;
+      reviewImportScope(review, doc.name, async (scope, token) => {
+        data.delete('intent');
+        data.set('scope', scope);
+        data.set('reviewToken', token);
+        await saved(await api(url, data));
+      });
+    } else await saved(await api(url, data));
   })(field('交付格式', mode), archiveField, sourceField, field('版本说明', note));
 }
 export function updateAsset(doc, row, item, onDone) {
