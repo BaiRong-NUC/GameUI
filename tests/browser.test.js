@@ -5,6 +5,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { chromium } from 'playwright-core';
 import { checkBrowserCorrections } from './browser-corrections.js';
+import { checkScopeDialog } from './browser-scope.js';
 import { unzipSync } from 'fflate';
 import { fixture } from './fixture.js';
 import { service } from './service.js';
@@ -76,7 +77,15 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
     if (first && files.source)
       await artist.getByLabel('关联源稿（可选）').setInputFiles(files.source);
     await artist.getByLabel('版本说明').fill(note);
-    await click(artist, '导入为草稿');
+    await click(artist, first ? '导入为草稿' : '检查导入范围');
+    if (!first) {
+      const dialog = artist.getByRole('dialog');
+      await dialog.getByRole('heading', { name: '核对画板更新范围' }).waitFor();
+      const full = dialog.getByRole('radio', { name: '完整替换' });
+      if (await full.count()) await full.check();
+      await dialog.getByText('预计移除 0 个画板、0 张切图').waitFor();
+      await click(artist, '确认保存草稿');
+    }
     await artist.getByText('● 草稿待确认').waitFor();
     await click(artist, '确认交付');
     await artist.getByRole('dialog').getByText('相对上次确认交付').waitFor();
@@ -150,6 +159,8 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
   await dev.getByText('修改 1 项').click();
   await dev.screenshot({ path: path.join(dir, 'release.png') });
   await checkBrowserCorrections({ admin, artist, dev, dir, click, files });
+  await click(admin, '关闭');
+  await checkScopeDialog({ page: admin, click, dir, files });
   assert.deepEqual(errors, []);
   console.log('浏览器验收截图和两张切图 ZIP：' + dir);
 });
