@@ -11,6 +11,7 @@ export function forkRelease(doc, row, reload) {
   form(body, '创建草稿', async (data) => {
     const result = await api(`/releases/${row.id}/fork`, {
       head: doc.releases[0].id,
+      revision: row.revision,
       note: data.get('note')
     });
     close();

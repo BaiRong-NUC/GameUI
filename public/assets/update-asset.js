@@ -27,6 +27,7 @@ export function updateAsset(doc, row, item, onDone) {
   path.required = true;
   form(body, '保存为草稿', async (values) => {
     values.set('base', row.id);
+    values.set('revision', row.revision);
     values.set('head', doc.releases[0].id);
     if (!file.files.length) values.delete('file');
     const r = await api(`/documents/${doc.id}/assets/${item.id}`, values);

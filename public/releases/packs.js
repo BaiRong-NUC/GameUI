@@ -29,6 +29,7 @@ export function boardPacks(parent, row, board, permissions, latest, reload) {
         name.required = file.required = true;
         file.accept = '.zip';
         form(body, '保存切图包草稿', async (data) => {
+          data.set('revision', row.revision);
           const result = await api(base, data);
           close();
           await reload(result);

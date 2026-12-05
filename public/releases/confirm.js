@@ -68,6 +68,7 @@ export async function confirmDelivery(row, reload) {
       async () => {
         try {
           await api(`/releases/${row.id}/confirm`, {
+            revision: row.revision,
             comparisonBase: row.comparisonBase?.id ?? null
           });
         } catch (error) {

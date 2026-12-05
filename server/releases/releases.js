@@ -1,4 +1,4 @@
-import { differences } from './catalog.js';
+import { checkRevision, differences } from './catalog.js';
 import { reject, text } from '../infra/storage.js';
 
 export function installReleases(app, s, c) {
@@ -20,6 +20,7 @@ export function installReleases(app, s, c) {
   app.post('/api/releases/:id/fork', (req, res) => {
     const draft = s.transaction(() => {
       const source = c.release(req, req.params.id, 'upload');
+      checkRevision(source, req.body?.revision);
       const head = c.checkBase(source.doc, req.body?.head);
       return c.draft(
         source.doc,
@@ -36,6 +37,7 @@ export function installReleases(app, s, c) {
     s.transaction(() => {
       const row = c.release(req, req.params.id, 'confirm');
       if (row.confirmed) return;
+      checkRevision(row, req.body?.revision);
       if (c.latest(row.doc).id !== row.id) reject(409, '请确认最新草稿');
       const expected =
         req.body?.comparisonBase === undefined

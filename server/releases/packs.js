@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { digest, reject, text } from '../infra/storage.js';
 import { runWorker } from '../infra/run-worker.js';
+import { checkRevision } from './catalog.js';
 
 export function boardFrom(row, id) {
   const board = row.items.find((i) => i.kind === 'board' && i.id === Number(id));
@@ -43,6 +44,7 @@ export function installPacks(app, s, c) {
       const result = s.transaction(() => {
         const row = current(req),
           board = boardFrom(row, req.params.bid);
+        checkRevision(row, req.body.revision);
         const files = images
           .map(({ bytes, ...info }) => ({ ...info, hash: s.save(bytes) }))
           .sort((a, b) => a.name.localeCompare(b.name));

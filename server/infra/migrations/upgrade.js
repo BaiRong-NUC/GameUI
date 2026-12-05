@@ -1,5 +1,9 @@
 export function upgrade(db, transaction) {
   transaction(() => {
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('releases') WHERE name='revision'").get())
+      db.exec('ALTER TABLE releases ADD COLUMN revision INTEGER NOT NULL DEFAULT 0');
+  });
+  transaction(() => {
     if (!db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name='removed'").get())
       db.exec('ALTER TABLE users ADD COLUMN removed INTEGER NOT NULL DEFAULT 0');
   });

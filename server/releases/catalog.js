@@ -9,6 +9,10 @@ export function itemFor(row, id) {
   return item;
 }
 
+export function checkRevision(row, expected = 0) {
+  if (Number(expected) !== (row?.revision ?? 0)) reject(409, '草稿内容已变化，请刷新后重新核对');
+}
+
 export function differences(before, after) {
   const previous = new Map(before.map((item) => [item.id, item])),
     current = new Set(after.map((item) => item.id));
@@ -50,11 +54,15 @@ export function catalog(s, access) {
     if (Number(base) !== (prior?.id || 0)) reject(409, '设计文件已有新草稿，请刷新后重新提交');
     return prior;
   }
-  function editingBase(doc, base, expectedHead = base) {
+  function editingBase(doc, base, expectedHead = base, revision) {
     const head = checkBase(doc, expectedHead);
-    if (Number(base) === Number(expectedHead)) return head;
+    if (Number(base) === Number(expectedHead)) {
+      checkRevision(head, revision);
+      return head;
+    }
     const source = s.one('SELECT * FROM releases WHERE id=? AND doc=?', Number(base), doc);
     if (!source) reject(409, '所选底本不存在，请重新选择交付版本');
+    checkRevision(source, revision);
     return source;
   }
   function draft(doc, prior, items, user, note, sourceNumber = null) {
