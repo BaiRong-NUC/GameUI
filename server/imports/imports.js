@@ -161,7 +161,12 @@ export function installImports(app, s, c, access) {
         }
         const doc =
           existing?.id ??
-          s.insert('INSERT INTO documents(pid,name) VALUES(?,?)', pid, parsed.document);
+          s.insert(
+            'INSERT INTO documents(id,pid,name) VALUES(?,?,?)',
+            s.nextNumber('documents', s.one('SELECT max(id) AS n FROM documents').n),
+            pid,
+            parsed.document
+          );
         const prior = c.checkBase(doc, existing ? req.body.base : 0);
         const items = importedItems(s, c, doc, parsed, source, prior, req.user.id, note);
         const result = c.draft(doc, prior, items, req.user.id, note);

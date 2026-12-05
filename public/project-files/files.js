@@ -1,6 +1,6 @@
 import { api, button, close, el, field, form, input, modal, select } from '../shared/ui.js';
 
-export function projectFiles(project, openFile, addFile, reload) {
+export function projectFiles(project, openFile, addFile, reload, canDelete) {
   const base = `/projects/${project.id}`;
   const canEdit = project.permissions.includes('upload');
   const pane = el('section', null, 'file-pane');
@@ -127,9 +127,30 @@ export function projectFiles(project, openFile, addFile, reload) {
       )
     );
   }
+  async function removeFile(doc) {
+    const route = `/documents/${doc.id}`;
+    const review = await api(route + '/removal');
+    if (destroyed) return;
+    change(
+      '删除设计文件',
+      '确认删除文件',
+      [
+        el('strong', `${review.name} · #${doc.id}`),
+        el(
+          'p',
+          `将永久删除此文件、${review.versions} 个交付版本和 ${review.comments} 条标注。`,
+          'muted'
+        )
+      ],
+      () => api(route, { token: review.token }, 'DELETE')
+    );
+    document.querySelector('#dialog button[type=submit]').className = 'danger-confirm';
+  }
   function draw() {
     list.replaceChildren();
     const filtering = !!search.value.trim();
+    const nameCounts = new Map();
+    for (const file of files) nameCounts.set(file.name, (nameCounts.get(file.name) || 0) + 1);
     if (filtering && !files.length) {
       list.append(
         el('p', '没有匹配的文件'),
@@ -185,6 +206,7 @@ export function projectFiles(project, openFile, addFile, reload) {
             'doc-link'
           );
           choice.title = d.name;
+          if (nameCounts.get(d.name) > 1) choice.append(el('small', ` #${d.id}`, 'file-id'));
           if (d.id === current) choice.setAttribute('aria-current', 'page');
           row.append(choice);
           if (canEdit) {
@@ -192,6 +214,12 @@ export function projectFiles(project, openFile, addFile, reload) {
             edit.setAttribute('aria-label', '移动文件 ' + d.name);
             edit.title = edit.getAttribute('aria-label');
             row.append(edit);
+          }
+          if (canDelete) {
+            const remove = button('删除', () => removeFile(d), 'file-more file-remove');
+            remove.title = `删除文件 ${d.name} #${d.id}`;
+            remove.setAttribute('aria-label', remove.title);
+            row.append(remove);
           }
           block.append(row);
         }

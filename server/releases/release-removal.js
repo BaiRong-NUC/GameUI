@@ -102,6 +102,52 @@ function collect(s) {
 export function installReleaseRemoval(app, s, c) {
   s.run('CREATE TABLE IF NOT EXISTS pending_blob_removals(hash TEXT PRIMARY KEY)');
   collect(s);
+  function removeRelease(row) {
+    s.retireNumber('releases', row.id);
+    s.retireNumber(`doc:${row.doc}`, row.number);
+    s.run('DELETE FROM comments WHERE release=?', row.id);
+    s.run('DELETE FROM initial_imports WHERE release=?', row.id);
+    s.run('DELETE FROM releases WHERE id=?', row.id);
+    retireResources(s, row.items);
+  }
+  function documentImpact(req) {
+    if (!req.user.admin) reject(403, '只有工作台管理员可以删除设计文件');
+    const { doc } = c.document(req, req.params.did);
+    const releases = s.all(
+      'SELECT id,number,confirmed FROM releases WHERE doc=? ORDER BY number',
+      doc.id
+    );
+    const comments = s.one(
+      `SELECT count(*) AS n,max(c.id) AS last FROM comments c
+      JOIN releases r ON r.id=c.release WHERE r.doc=?`,
+      doc.id
+    );
+    return {
+      id: doc.id,
+      name: doc.name,
+      versions: releases.length,
+      comments: comments.n,
+      token: digest(JSON.stringify([doc, releases, comments]))
+    };
+  }
+  app.get('/api/documents/:did/removal', (req, res) =>
+    res.json(s.transaction(() => documentImpact(req)))
+  );
+  app.delete('/api/documents/:did', (req, res) => {
+    s.transaction(() => {
+      const review = documentImpact(req);
+      if (req.body?.token !== review.token) reject(409, '文件已变化，请重新核对删除范围');
+      const versions = s.all('SELECT id FROM releases WHERE doc=?', review.id);
+      for (const { id } of versions) {
+        const row = s.one('SELECT id,doc,number,items FROM releases WHERE id=?', id);
+        removeRelease({ ...row, items: JSON.parse(row.items) });
+      }
+      s.run('DELETE FROM assets WHERE doc=?', review.id);
+      s.retireNumber('documents', review.id);
+      s.run('DELETE FROM documents WHERE id=?', review.id);
+    });
+    res.json({ ok: true, cleanupPending: collect(s) });
+  });
   app.get('/api/releases/:id/removal', (req, res) => {
     const { review, token } = s.transaction(() => impact(s, c, req));
     res.json({ ...review, token });
@@ -111,12 +157,7 @@ export function installReleaseRemoval(app, s, c) {
       const { row, token } = impact(s, c, req);
       if (!req.body?.token || req.body.token !== token)
         reject(409, '删除影响已变化，请重新核对后确认');
-      s.retireNumber('releases', row.id);
-      s.retireNumber(`doc:${row.doc}`, row.number);
-      s.run('DELETE FROM comments WHERE release=?', row.id);
-      s.run('DELETE FROM initial_imports WHERE release=?', row.id);
-      s.run('DELETE FROM releases WHERE id=?', row.id);
-      retireResources(s, row.items);
+      removeRelease(row);
     });
     res.json({ ok: true, cleanupPending: collect(s) });
   });

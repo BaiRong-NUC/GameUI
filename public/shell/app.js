@@ -181,7 +181,8 @@ function applyLocation() {
         return !loadError && state.doc === id;
       },
       () => importDelivery(project, null, loadDocs),
-      loadDocs
+      loadDocs,
+      Boolean(user.admin)
     );
   }
   render();
