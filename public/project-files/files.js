@@ -140,25 +140,35 @@ export function projectFiles(project, openFile, addFile, reload) {
       await reload();
     })(...controls);
   }
-  function editGroup(group) {
+  function editGroup(group, parent) {
     const name = input('name', 'text', group?.name);
     name.required = true;
     name.maxLength = 120;
-    change(group ? '重命名分组' : '新建分组', '保存分组', [field('分组名称', name)], (values) =>
-      api(
-        base + '/groups' + (group ? '/' + group.id : ''),
-        { name: values.get('name') },
-        group ? 'PATCH' : 'POST'
-      )
+    const controls = [field('分组名称', name)];
+    if (parent) controls.unshift(el('p', `上级分组 · ${parent.path}`, 'muted'));
+    change(
+      group ? '重命名分组' : parent ? '新建子分组' : '新建分组',
+      '保存分组',
+      controls,
+      async (values) => {
+        await api(
+          base + '/groups' + (group ? '/' + group.id : ''),
+          { name: values.get('name'), parentId: parent?.id },
+          group ? 'PATCH' : 'POST'
+        );
+        if (parent) collapsed.delete(parent.id);
+      }
     );
   }
   function groupMenu(group) {
     const body = modal('管理分组');
-    body.append(
-      el('p', group.name),
-      button('重命名分组', () => editGroup(group))
-    );
-    if (group.canDelete)
+    body.append(el('p', group.path, 'group-path'));
+    if (group.canCreateChild)
+      body.append(button('新建子分组', () => editGroup(null, group), 'primary'));
+    if (group.canDelete) body.append(button('重命名分组', () => editGroup(group)));
+    if (group.canDelete && groups.some((child) => child.parentId === group.id)) {
+      body.append(el('p', '删除此分组前，请先处理其中的子分组。', 'muted'));
+    } else if (group.canDelete)
       body.append(
         button(
           '删除分组',
@@ -176,7 +186,7 @@ export function projectFiles(project, openFile, addFile, reload) {
   }
   function move(doc) {
     const target = select(
-      [['', '未分组'], ...groups.filter((g) => g.canDelete).map((g) => [g.id, g.name])],
+      [['', '未分组'], ...groups.filter((g) => g.canDelete).map((g) => [g.id, g.path])],
       doc.groupId ?? ''
     );
     target.name = 'group';
@@ -213,7 +223,8 @@ export function projectFiles(project, openFile, addFile, reload) {
     const sections = creator
       ? groups.filter((g) => creatorKey(g) === creator)
       : [...groups, { id: null, name: '未分组' }];
-    const matchesGroup = (group) => group.name.toLowerCase().includes(query.toLowerCase());
+    const matchesGroup = (group) =>
+      (group.path ?? group.name).toLowerCase().includes(query.toLowerCase());
     active.replaceChildren();
     if (query)
       active.append(
@@ -242,9 +253,27 @@ export function projectFiles(project, openFile, addFile, reload) {
     filterTool.classList.toggle('applied', Boolean(creator) || sortBy !== 'name');
     const nameCounts = new Map();
     for (const file of files) nameCounts.set(file.name, (nameCounts.get(file.name) || 0) + 1);
+    const groupsById = new Map(groups.map((g) => [g.id, g]));
+    const children = new Map();
+    for (const group of groups) {
+      if (!children.has(group.parentId)) children.set(group.parentId, []);
+      children.get(group.parentId).push(group);
+    }
+    const filesByGroup = new Map();
+    for (const file of files) {
+      if (!filesByGroup.has(file.groupId)) filesByGroup.set(file.groupId, []);
+      filesByGroup.get(file.groupId).push(file);
+    }
+    const visible = new Set();
     for (const group of sections) {
-      const items = files.filter((d) => d.groupId === group.id);
-      if (filtering && !items.length && !matchesGroup(group)) continue;
+      if (filtering && !filesByGroup.has(group.id) && !matchesGroup(group)) continue;
+      for (let node = group; node && !visible.has(node.id); node = groupsById.get(node.parentId))
+        visible.add(node.id);
+    }
+    function drawGroup(group, container) {
+      if (!visible.has(group.id)) return;
+      const items = filesByGroup.get(group.id) ?? [];
+      const subgroups = group.id === null ? [] : (children.get(group.id) ?? []);
       const block = el('section', null, 'file-group'),
         bar = el('div', null, 'file-group-head');
       const expanded = filtering || !collapsed.has(group.id);
@@ -272,7 +301,7 @@ export function projectFiles(project, openFile, addFile, reload) {
       toggle.append(el('small', String(items.length)));
       bar.append(toggle);
       block.append(bar);
-      if (group.canDelete) {
+      if (group.canDelete || group.canCreateChild) {
         const manage = button('···', () => groupMenu(group), 'file-more');
         manage.setAttribute('aria-label', '管理分组 ' + group.name);
         bar.append(manage);
@@ -306,10 +335,16 @@ export function projectFiles(project, openFile, addFile, reload) {
           }
           block.append(row);
         }
-        if (!items.length) block.append(el('p', '暂无文件', 'group-empty'));
+        if (subgroups.length) {
+          const nested = el('div', null, 'nested-groups');
+          for (const child of subgroups) drawGroup(child, nested);
+          block.append(nested);
+        } else if (!items.length) block.append(el('p', '暂无文件', 'group-empty'));
       }
-      list.append(block);
+      container.append(block);
     }
+    for (const group of children.get(null) ?? []) drawGroup(group, list);
+    drawGroup({ id: null, name: '未分组' }, list);
     if (!list.childElementCount)
       list.append(
         el('p', '没有匹配的文件或分组'),

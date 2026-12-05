@@ -67,7 +67,7 @@ export function importDelivery(
   const groupFields = [];
   const group = select([
     ['', '未分组'],
-    ...groups.map((g) => [g.id, g.name]),
+    ...groups.map((g) => [g.id, g.path]),
     ['new', '＋ 新建分组']
   ]);
   const name = input('groupName');

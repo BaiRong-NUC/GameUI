@@ -72,6 +72,15 @@
   overscroll-behavior: contain;
   scrollbar-color: #698676 var(--rail);
 }
+.nested-groups {
+  margin-inline-start: 8px;
+  padding-inline-start: 4px;
+  border-inline-start: 1px solid #52695d;
+}
+.group-path {
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
 .file-group-head {
   border-bottom: 1px solid #405446;
 }
