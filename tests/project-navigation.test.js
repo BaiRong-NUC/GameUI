@@ -321,21 +321,16 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
       .waitFor();
   await rootPage.getByText('未加入项目', { exact: true }).waitFor();
   const permission = account.getByLabel(`林舟 在 ${labels[1]} 的权限`);
-  await permission.selectOption('developer');
-  await account
+  const editedProject = account
     .locator('.account-project')
-    .filter({ hasText: labels[1] })
-    .getByRole('button', { name: '保存权限' })
-    .click();
-  await account.getByText('参与 · 研发').waitFor();
+    .filter({ has: rootPage.getByText(labels[1], { exact: true }) });
+  await permission.selectOption('developer');
+  await editedProject.getByRole('button', { name: '保存权限' }).click();
+  await editedProject.getByText('参与 · 研发').waitFor();
   assert.equal((await (await ctx.request.get(`/api/projects/${ids[1]}`)).json()).role, 'developer');
   await permission.selectOption('viewer');
-  await account
-    .locator('.account-project')
-    .filter({ hasText: labels[1] })
-    .getByRole('button', { name: '保存权限' })
-    .click();
-  await account.getByText('参与 · 访客').waitFor();
+  await editedProject.getByRole('button', { name: '保存权限' }).click();
+  await editedProject.getByText('参与 · 访客').waitFor();
   for (const [size, width, height] of [
     ['desktop', 1440, 900],
     ['narrow', 360, 800]
