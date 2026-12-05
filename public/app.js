@@ -20,6 +20,7 @@ import { confirmDelivery } from './confirm.js';
 import { newProject, invite, importDelivery, updateAsset } from './actions.js';
 import { members } from './members.js';
 import { inviteToWorkspace, registerWorkspaceAccount } from './workspace-invites.js';
+import { projectNavigation } from './project-navigation.js';
 import { boardPacks } from './packs.js';
 import { boardView } from './board.js';
 import { assetView, compare, summary, history } from './assets.js';
@@ -33,6 +34,10 @@ const root = $('#app'),
     tab: 'board'
   };
 let user,
+  navigation,
+  loadingDocs = false,
+  loadError = '',
+  catalogRequest,
   projects = [],
   docs = [],
   row = null,
@@ -41,6 +46,10 @@ let user,
 const token = () => new URLSearchParams(location.hash.slice(1)).get('invite');
 async function boot() {
   cleanup();
+  navigation?.destroy();
+  navigation = null;
+  generation++;
+  catalogRequest = null;
   const session = await api('/session');
   user = session.user;
   const registrationToken = new URLSearchParams(location.hash.slice(1)).get('workspace-invite');
@@ -58,6 +67,7 @@ async function boot() {
     return auth(session, invitation);
   }
   if (!user) return auth(session);
+  navigation = projectNavigation(user.id, refreshAccess, resetProject);
   await loadProjects();
 }
 function auth(session, invitation, registrationToken) {
@@ -138,11 +148,36 @@ function auth(session, invitation, registrationToken) {
       )
     );
 }
-async function loadProjects(pid) {
-  projects = await api('/projects');
-  state.project = projects.find((p) => p.id === (pid ?? state.project))?.id ?? projects[0]?.id;
-  rememberProject();
-  await loadDocs();
+async function loadProjects(pid, refreshOnly = false) {
+  const owner = navigation;
+  const request = (catalogRequest ??= api('/projects'));
+  let list;
+  try {
+    list = await request;
+  } finally {
+    if (catalogRequest === request) catalogRequest = null;
+  }
+  if (!owner || owner !== navigation) return;
+  const changed = JSON.stringify(projects) !== JSON.stringify(list);
+  const previous = projects.find((p) => p.id === state.project);
+  projects = list;
+  const next = projects.find((p) => p.id === (pid ?? state.project)) ?? projects[0];
+  if (!refreshOnly || next?.id !== state.project || previous?.role !== next?.role) {
+    if ($('#dialog').open) close();
+    return resetProject(next?.id);
+  }
+  if (changed) navigation.update(projects, state.project);
+}
+async function refreshAccess() {
+  const owner = navigation;
+  if (!owner) return;
+  const session = await api('/session');
+  if (owner !== navigation) return;
+  if (session.user?.id !== user.id) {
+    location.reload();
+    return;
+  }
+  await loadProjects(undefined, true);
 }
 function rememberProject() {
   const url = new URL(location.href);
@@ -152,25 +187,46 @@ function rememberProject() {
 }
 async function loadDocs(result) {
   const ticket = ++generation;
-  const list = state.project ? await api(`/projects/${state.project}/documents`) : [];
-  if (ticket !== generation) return;
-  docs = list;
-  const doc = docs.find((d) => d.id === (result?.doc ?? state.doc)) ?? docs[0];
-  state.doc = doc?.id;
-  const release =
-    doc?.releases.find((r) => r.id === (result?.id ?? state.release)) ?? doc?.releases[0];
-  state.release = release?.id;
-  const current = release ? await api('/releases/' + release.id) : null;
-  if (ticket !== generation) return;
-  row = current;
+  try {
+    const list = state.project ? await api(`/projects/${state.project}/documents`) : [];
+    if (ticket !== generation) return;
+    const doc = list.find((d) => d.id === (result?.doc ?? state.doc)) ?? list[0];
+    const release =
+      doc?.releases.find((r) => r.id === (result?.id ?? state.release)) ?? doc?.releases[0];
+    const current = release ? await api('/releases/' + release.id) : null;
+    if (ticket !== generation) return;
+    docs = list;
+    state.doc = doc?.id;
+    state.release = release?.id;
+    row = current;
+    loadError = '';
+  } catch (error) {
+    if (ticket !== generation) return;
+    docs = [];
+    row = null;
+    loadError = error.message;
+    loadingDocs = false;
+    render();
+    if ([401, 403, 404].includes(error.status)) await refreshAccess();
+    return;
+  }
+  loadingDocs = false;
   render();
 }
 function resetProject(pid) {
   Object.assign(state, { project: pid, doc: null, release: null, board: null, tab: 'board' });
+  docs = [];
+  row = null;
+  loadError = '';
+  loadingDocs = !!pid;
+  navigation.visit(pid);
+  navigation.update(projects, pid);
   rememberProject();
+  render();
   return loadDocs();
 }
 function render() {
+  const returnFocus = document.activeElement === navigation.trigger;
   cleanup();
   cleanup = () => {};
   root.replaceChildren();
@@ -183,16 +239,8 @@ function render() {
   app.append(side, main);
   root.append(app);
   side.append(brand(), el('p', '工作空间', 'rail-label'));
-  if (project) {
-    const picker = select(
-      projects.map((p) => [p.id, p.name]),
-      project.id
-    );
-    picker.className = 'project-picker';
-    picker.setAttribute('aria-label', '当前项目');
-    picker.onchange = handle(() => resetProject(Number(picker.value)));
-    side.append(picker);
-  }
+  if (project) side.append(navigation.trigger);
+  if (returnFocus) navigation.trigger.focus();
   if (user.admin) side.append(button('＋ 新建项目', () => newProject(loadProjects), 'rail-action'));
   if (user.admin) side.append(button('邀请注册工作台', inviteToWorkspace, 'rail-action'));
   side.append(el('p', '设计文件', 'rail-label'));
@@ -237,6 +285,13 @@ function render() {
   main.append(header);
   const content = el('div', null, 'content');
   main.append(content);
+  if (loadingDocs || loadError) {
+    const status = el('p', loadError || '正在加载设计文件…', 'muted');
+    status.setAttribute('role', 'status');
+    content.append(status);
+    if (loadError) content.append(button('重试', () => loadProjects(state.project)));
+    return;
+  }
   if (!project || !doc) {
     const empty = el('section', null, 'welcome');
     empty.append(
@@ -383,4 +438,10 @@ function openWorkspace() {
   boot().catch((e) => root.replaceChildren(el('p', e.message, 'empty')));
 }
 window.addEventListener('hashchange', openWorkspace);
+const checkAccess = handle(() => {
+  if (document.visibilityState === 'visible') return refreshAccess();
+});
+window.addEventListener('focus', checkAccess);
+document.addEventListener('visibilitychange', checkAccess);
+window.setInterval(checkAccess, 30000);
 openWorkspace();

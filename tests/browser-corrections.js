@@ -120,10 +120,7 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
   await click(admin, '关闭');
   await dev.goto(url);
   await click(dev, '以 研发验收 加入');
-  assert.equal(
-    await dev.getByLabel('当前项目').locator('option:checked').textContent(),
-    '第二项目'
-  );
+  assert.equal(await dev.getByLabel('当前项目').textContent(), '第二项目');
   await click(admin, '邀请成员');
   await click(admin, '生成邀请链接');
   const pending = await admin.getByLabel('邀请链接').inputValue();
@@ -152,12 +149,10 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
   await click(admin, '移出项目');
   await admin.getByRole('button', { name: '移出项目' }).waitFor({ state: 'detached' });
   await dev.reload();
-  assert.equal(
-    await dev.getByLabel('当前项目').locator('option:checked').textContent(),
-    '雾岭勘探 · 设计组'
-  );
+  assert.equal(await dev.getByLabel('当前项目').textContent(), '雾岭勘探 · 设计组');
   await click(admin, '关闭');
-  await admin.getByLabel('当前项目').selectOption({ label: '雾岭勘探 · 设计组' });
+  await admin.getByLabel('当前项目').click();
+  await click(admin, '雾岭勘探 · 设计组');
   await click(admin, '成员管理');
   admin.once('dialog', (d) => d.accept());
   await admin
