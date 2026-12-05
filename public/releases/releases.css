@@ -111,13 +111,18 @@ option[data-change],
 }
 .graph-node {
   position: absolute;
-  width: 9rem;
+  width: 13rem;
   height: 3rem;
   display: grid;
   align-content: center;
   text-align: left;
   gap: 1px;
   padding: 0 12px;
+}
+.graph-node strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .graph-node small {
   font-size: 11px;

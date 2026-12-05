@@ -164,7 +164,8 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
     v5 = await upload('purple', v4),
     v6 = await fork(v3, v5);
   await root.goto(`/?project=${pid}&doc=${v1.doc}&tab=compare`);
-  const node = (name) => root.getByRole('button', { name, exact: true });
+  const node = (name) => root.getByRole('button', { name });
+  assert.equal(await node('V4，源自 V2').locator('strong').textContent(), '分支');
   const box3 = await node('V3，源自 V2').boundingBox();
   const box4 = await node('V4，源自 V2').boundingBox();
   assert.equal(box3.x, box4.x);

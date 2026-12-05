@@ -23,7 +23,7 @@ export function versionGraph(releases, choose) {
   while (pending.length) {
     const { node, depth } = pending.pop();
     const { release, children } = node;
-    const x = depth * 11,
+    const x = depth * 15,
       y = row * 4;
     node.y = y;
     maxDepth = Math.max(maxDepth, depth);
@@ -50,8 +50,14 @@ export function versionGraph(releases, choose) {
           ? '底本未知'
           : '底本不可见';
     const nodeButton = button('', () => choose(release), 'graph-node');
-    nodeButton.append(el('strong', `V${release.number}`), el('small', origin));
-    nodeButton.setAttribute('aria-label', `V${release.number}，${origin}`);
+    nodeButton.append(
+      el('strong', release.note || '未填写版本说明'),
+      el('small', `V${release.number} · ${origin}`)
+    );
+    nodeButton.setAttribute(
+      'aria-label',
+      `V${release.number}，${origin}，${release.note || '未填写版本说明'}`
+    );
     nodeButton.title = `${release.confirmed ? '已确认' : '草稿'} · ${release.authorName} · ${time(release.created)}\n${release.note}`;
     Object.assign(nodeButton.style, { left: `${x}rem`, top: `${y}rem` });
     node.button = nodeButton;
@@ -59,7 +65,7 @@ export function versionGraph(releases, choose) {
     for (const child of children.toReversed()) pending.push({ node: child, depth: depth + 1 });
     if (!children.length) row++;
   }
-  canvas.style.width = `${maxDepth * 11 + 9}rem`;
+  canvas.style.width = `${maxDepth * 15 + 13}rem`;
   canvas.style.height = `${Math.max(1, row) * 4 - 1}rem`;
   let active;
   function select(release) {
