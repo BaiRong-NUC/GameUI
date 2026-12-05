@@ -342,6 +342,10 @@ function render() {
       );
       if (perms.includes('upload') && row.id === doc.releases[0].id)
         thumb.append(button('更新画板', () => updateAsset(doc.id, row.id, board, loadDocs)));
+      if (perms.includes('slice'))
+        thumb.append(
+          link('导出 Unity 布局', `/api/releases/${row.id}/boards/${board.id}/unity.zip`)
+        );
       boardPacks(thumb, row, board, perms, row.id === doc.releases[0].id, loadDocs);
       body.append(thumb);
     }
