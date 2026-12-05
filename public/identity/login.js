@@ -2,16 +2,7 @@ import { api, el, button, input, field, modal, close, form, brand } from '../sha
 import { roleName } from './roles.js';
 import { registerWorkspaceAccount } from './registration.js';
 
-export function auth({
-  root,
-  session,
-  invitation,
-  registrationToken,
-  user,
-  state,
-  boot,
-  inviteToken
-}) {
+export function auth({ root, session, invitation, registrationToken, user, boot, inviteToken }) {
   root.replaceChildren();
   const wrap = el('div', null, 'auth-wrap'),
     poster = el('section', null, 'auth-poster'),
@@ -43,14 +34,7 @@ export function auth({
   const enter = async (data) => {
     if (invitation) {
       const joined = await api('/invites/' + inviteToken + '/accept', data);
-      Object.assign(state, {
-        project: joined.project,
-        doc: null,
-        release: null,
-        board: null,
-        tab: 'board'
-      });
-      window.history.replaceState(null, '', location.pathname + location.search);
+      window.history.replaceState(null, '', location.pathname + '?project=' + joined.project);
     } else await api(session.setup ? '/setup' : '/login', data);
     await boot();
   };

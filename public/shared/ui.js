@@ -76,7 +76,7 @@ export function modal(title) {
 }
 export const close = () => $('#dialog').close();
 $('#close').onclick = close;
-export function form(parent, submit, action) {
+export function form(parent, submit, action, pendingLabel) {
   const n = el('form'),
     err = el('p', '', 'error'),
     save = el('button', submit, 'primary');
@@ -86,6 +86,7 @@ export function form(parent, submit, action) {
   n.onsubmit = async (e) => {
     e.preventDefault();
     save.disabled = true;
+    if (pendingLabel) save.textContent = pendingLabel;
     err.textContent = '';
     try {
       await action(new FormData(n));
@@ -93,6 +94,7 @@ export function form(parent, submit, action) {
       err.textContent = ex.message;
     } finally {
       save.disabled = false;
+      if (pendingLabel) save.textContent = submit;
     }
   };
   return (...fields) => err.before(...fields);

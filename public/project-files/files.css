@@ -1,54 +1,198 @@
-.sidebar nav {
-  display: grid;
-  gap: 5px;
+.shell {
+  grid-template-columns: clamp(248px, 20vw, 280px) minmax(0, 1fr);
 }
-.doc-link {
+.sidebar {
+  min-width: 0;
+  height: 100dvh;
+  position: sticky;
+  top: 0;
+  padding: 22px 14px 14px;
   overflow: hidden;
-  text-overflow: ellipsis;
-  display: block;
 }
-.doc-link.selected {
-  background: #344d3c;
-  color: #ecffdc;
-  border-color: #48624f;
+.sidebar .brand {
+  padding-bottom: 10px;
 }
-.file-heading,
-.heading-actions {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  flex-wrap: wrap;
-}
-.file-heading {
-  justify-content: space-between;
-  align-items: flex-end;
-}
-.file-heading h1 {
-  margin: 5px 0;
+.sidebar .project-rail-title {
+  font-size: 1.14rem;
+  margin: 4px 8px 16px;
   overflow-wrap: anywhere;
 }
-.welcome {
-  max-width: 650px;
-  margin: 12vh auto;
-  background: white;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 42px;
+.file-host,
+.file-pane,
+.file-list {
+  min-height: 0;
+  min-width: 0;
 }
-.welcome h1 {
-  margin: 12px 0;
+.file-host,
+.file-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
 }
-.welcome p {
-  margin-bottom: 24px;
+.file-pane {
+  color: #edf2ed;
+  gap: 9px;
 }
-@media (max-width: 800px) {
-  .heading-actions {
-    gap: 5px;
-  }
+.file-pane-heading,
+.file-tools,
+.file-group-head,
+.file-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.file-pane-heading,
+.file-tools {
+  justify-content: space-between;
+}
+.file-pane h2 {
+  font-size: 17px;
+}
+.file-pane button {
+  color: #e3eee5;
+  background: transparent;
+  border-color: transparent;
+  text-align: left;
+  justify-content: flex-start;
+}
+.file-pane button:hover {
+  background: #344c3e;
+  color: white;
+}
+.file-pane :focus-visible {
+  outline: 2px solid #c8efa3;
+  outline-offset: -2px;
+}
+.file-pane input,
+.file-pane select {
+  min-width: 0;
+}
+.file-pane input {
+  width: 100%;
+}
+.file-tools select {
+  flex: 1;
+}
+.file-pane .file-list {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #698676 var(--rail);
+}
+.file-group-head {
+  border-bottom: 1px solid #405446;
+}
+.file-group-toggle {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 2px;
+  min-height: 36px;
+}
+.file-group-toggle b,
+.file-line .doc-link {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.file-group-toggle small {
+  margin-left: auto;
+  color: #c6d7ca;
+}
+.file-pane .file-more {
+  flex: none;
+  justify-content: center;
+  width: 34px;
+  padding: 2px;
+  min-height: 34px;
+  color: #d4e2d7;
+}
+.file-line {
+  border-left: 3px solid transparent;
+  border-radius: 5px;
+}
+.file-line.current {
+  background: #365342;
+  border-left-color: #c9ed9f;
+}
+.file-line .doc-link {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 7px 4px 7px 12px;
+}
+.group-empty,
+.file-list > p {
+  color: #c2cfc7;
+  font-size: 13px;
+  padding: 7px 14px;
+}
+.file-footer {
+  margin-top: auto;
+}
+.sidebar footer {
+  margin-top: 0;
+  padding-top: 8px;
+}
+.file-drawer-trigger,
+.drawer-close {
+  display: none;
+}
+.file-host:empty {
+  display: none;
+}
+.file-drawer {
+  background: var(--rail);
+  color: #edf2ed;
+  border: 0;
+  margin: 0;
+  padding: 18px;
+  width: min(88vw, 360px);
+  max-width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  border-radius: 0;
+}
+.file-drawer[open] {
+  display: flex;
+}
+.file-drawer::backdrop {
+  background: #101f18aa;
 }
 @media (max-width: 600px) {
-  .sidebar nav {
-    display: flex;
-    flex-wrap: wrap;
+  .shell {
+    display: block;
+  }
+  .sidebar {
+    display: none;
+  }
+  .file-drawer-trigger,
+  .file-drawer .drawer-close {
+    display: inline-flex;
+    min-height: 44px;
+  }
+  .file-drawer-trigger {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .file-pane button,
+  .file-pane select,
+  .file-pane input,
+  .file-pane .file-more,
+  .file-line .doc-link {
+    min-height: 44px;
+  }
+  .file-pane .file-more {
+    min-width: 44px;
+  }
+  .file-pane .file-list {
+    flex: 1;
+  }
+  .file-footer .rail-action {
+    width: 100%;
   }
 }

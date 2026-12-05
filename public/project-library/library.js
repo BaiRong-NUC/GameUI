@@ -1,0 +1,206 @@
+import { button, el, input, select } from '../shared/ui.js';
+
+const byName = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
+
+function preferences(userId) {
+  const key = `gameui.projects.${userId}`;
+  let saved;
+  try {
+    saved = JSON.parse(localStorage.getItem(key));
+  } catch {
+    /* Storage is optional. */
+  }
+  const ids = (value) =>
+    Array.isArray(value) ? [...new Set(value.filter(Number.isSafeInteger))] : [];
+  const data = {
+    sort: saved?.sort === 'recent' ? 'recent' : 'name',
+    pinned: ids(saved?.pinned),
+    recent: ids(saved?.recent)
+  };
+  function save() {
+    try {
+      localStorage.setItem(key, JSON.stringify(data));
+    } catch {
+      /* Retain in-memory preferences. */
+    }
+  }
+  return { data, save };
+}
+
+export function ownerLabel(project) {
+  return '负责人 · ' + (project.lead?.name || '暂未指定');
+}
+
+export function projectLibrary(user, refresh, choose, create) {
+  const { data, save } = preferences(user.id);
+  let projects = [],
+    lastId;
+  const panel = el('section', null, 'project-library'),
+    head = el('header', null, 'library-heading');
+  head.append(el('h1', '项目库'));
+  if (user.admin) head.append(button('新建项目', create, 'primary'));
+  const controls = el('div', null, 'library-tools'),
+    searchBar = el('div', null, 'library-search');
+  const search = input('query', 'search');
+  search.placeholder = '搜索项目名称';
+  search.setAttribute('aria-label', search.placeholder);
+  const clear = button('清空搜索', () => {
+    search.value = '';
+    searchChanged();
+    search.focus();
+  });
+  searchBar.append(search, clear);
+  const sort = select(
+    [
+      ['name', '按名称'],
+      ['recent', '最近访问']
+    ],
+    data.sort
+  );
+  sort.setAttribute('aria-label', '项目排序');
+  controls.append(searchBar, sort);
+  const count = el('p', null, 'library-count muted');
+  count.setAttribute('role', 'status');
+  const list = el('div', null, 'library-grid');
+  panel.append(head, controls, count, list);
+  async function stillVisible(id) {
+    await refresh();
+    return panel.isConnected && projects.some((p) => p.id === id);
+  }
+  function draw() {
+    const query = search.value.trim().toLocaleLowerCase();
+    clear.hidden = !search.value;
+    const pinned = new Set(data.pinned),
+      recent = new Map(data.recent.map((id, i) => [id, i]));
+    const matches = projects
+      .filter((p) => p.name.toLocaleLowerCase().includes(query))
+      .sort(
+        (a, b) =>
+          Number(pinned.has(b.id)) - Number(pinned.has(a.id)) ||
+          (data.sort === 'recent'
+            ? (recent.get(a.id) ?? recent.size) - (recent.get(b.id) ?? recent.size)
+            : 0) ||
+          byName.compare(a.name, b.name) ||
+          a.id - b.id
+      );
+    const names = new Map();
+    for (const p of projects) names.set(p.name, (names.get(p.name) || 0) + 1);
+    count.textContent = `${matches.length} 个项目`;
+    list.replaceChildren();
+    if (!matches.length) {
+      const empty = el('div', null, 'library-empty');
+      empty.append(
+        el('h2', query ? '没有匹配的项目' : '暂无可访问的项目'),
+        el(
+          'p',
+          query
+            ? '试试其他项目名称。'
+            : user.admin
+              ? '创建项目后，即可开始整理设计文件。'
+              : '请联系项目管理员分配项目，或通过项目邀请链接加入。',
+          'muted'
+        )
+      );
+      list.append(empty);
+    }
+    for (const p of matches) {
+      const name = names.get(p.name) > 1 ? `${p.name} · #${p.id}` : p.name;
+      const card = el('article', null, 'library-card');
+      const choice = button(
+        name,
+        async () => {
+          if (await stillVisible(p.id)) return choose(p.id);
+        },
+        'project-choice'
+      );
+      choice.dataset.project = p.id;
+      if (lastId === p.id) {
+        choice.setAttribute('aria-current', 'true');
+        card.classList.add('last-visited');
+      }
+      const owner = el('p', ownerLabel(p), 'library-owner');
+      owner.id = `library-owner-${p.id}`;
+      choice.setAttribute('aria-describedby', owner.id);
+      const isPinned = pinned.has(p.id);
+      const pin = button(
+        isPinned ? '★' : '☆',
+        async () => {
+          if (!(await stillVisible(p.id))) return;
+          data.pinned = isPinned ? data.pinned.filter((id) => id !== p.id) : [...data.pinned, p.id];
+          save();
+          draw();
+          list.querySelector(`[data-pin="${p.id}"]`)?.focus();
+        },
+        'project-pin'
+      );
+      pin.dataset.pin = p.id;
+      pin.title = `${isPinned ? '取消置顶' : '置顶'} ${name}`;
+      pin.setAttribute('aria-label', pin.title);
+      pin.setAttribute('aria-pressed', String(isPinned));
+      card.append(choice, owner, pin);
+      list.append(card);
+    }
+  }
+  function snapshot(focus = lastId) {
+    return { userId: user.id, query: search.value, scroll: window.scrollY, focus };
+  }
+  function searchChanged() {
+    draw();
+    window.history.replaceState({ library: snapshot() }, '');
+  }
+  search.oninput = searchChanged;
+  sort.onchange = () => {
+    data.sort = sort.value;
+    save();
+    draw();
+  };
+  panel.onkeydown = (event) => {
+    if (event.isComposing || (event.target !== search && !event.target.matches('.project-choice')))
+      return;
+    const choices = [...list.querySelectorAll('.project-choice')];
+    if (!choices.length) return;
+    if (event.key === 'Enter' && event.target === search) {
+      event.preventDefault();
+      choices[0].click();
+    }
+    if (['ArrowUp', 'ArrowDown'].includes(event.key)) {
+      event.preventDefault();
+      const index = choices.indexOf(event.target);
+      choices[
+        ((event.key === 'ArrowDown' ? index + 1 : Math.max(index, 0) - 1) + choices.length) %
+          choices.length
+      ].focus();
+    }
+  };
+  return {
+    panel,
+    snapshot,
+    restore(snapshot) {
+      if (snapshot?.userId === user.id) {
+        search.value = snapshot.query;
+        lastId = snapshot.focus;
+        draw();
+      }
+      const card = list.querySelector(`[data-project="${lastId}"]`);
+      card?.focus({ preventScroll: true });
+      window.scrollTo(0, snapshot?.userId === user.id ? snapshot.scroll : 0);
+    },
+    visit(id) {
+      lastId = id;
+      if (data.recent[0] !== id) {
+        data.recent = [id, ...data.recent.filter((v) => v !== id)];
+        save();
+      }
+      draw();
+    },
+    update(list) {
+      if (projects === list) return;
+      projects = list;
+      const allowed = new Set(list.map((p) => p.id));
+      for (const field of ['recent', 'pinned'])
+        data[field] = data[field].filter((id) => allowed.has(id));
+      save();
+      draw();
+    }
+  };
+}

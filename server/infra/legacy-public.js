@@ -11,7 +11,7 @@ const paths = new Map([
   ['/expedition-terrain.webp', '/identity/expedition-terrain.webp'],
   ['/import-scope.js', '/imports/import-scope.js'],
   ['/inspector.css', '/compat/inspector.css'],
-  ['/members.js', '/settings/members.js'],
+  ['/members.js', '/compat/members.js'],
   ['/packs.js', '/releases/packs.js'],
   ['/project-navigation.css', '/compat/project-navigation.css'],
   ['/project-navigation.js', '/project-library/project-navigation.js'],

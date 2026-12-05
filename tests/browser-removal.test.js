@@ -63,13 +63,13 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   const { token } = await post(`/projects/${pid}/invites`, { role: 'designer' });
   await post('/invites/' + token + '/accept', { name: 'root', password }, artist.request);
   const peer = await artist.newPage();
-  await peer.goto('/');
+  await peer.goto('/?project=' + pid);
   const click = (page, name) => page.getByRole('button', { name, exact: true }).click();
   await click(peer, '交付记录');
   await peer.getByRole('heading', { name: '交付时间线' }).waitFor();
   assert.equal(await peer.getByRole('button', { name: /删除 V/ }).count(), 0);
 
-  await root.goto('/');
+  await root.goto('/?project=' + pid);
   await click(root, '交付记录');
   const dialog = root.getByRole('dialog');
   async function review(number) {
