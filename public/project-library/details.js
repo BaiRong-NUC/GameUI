@@ -1,0 +1,135 @@
+import { api, button, el, input } from '../shared/ui.js';
+import { avatar } from '../identity/avatars.js';
+import { formatBytes } from '../releases/storage-usage.js';
+
+function personLabel(person) {
+  const entry = el('span', null, 'detail-person');
+  entry.title = person.name;
+  entry.append(avatar(person), el('span', person.name));
+  return entry;
+}
+
+function roleRow(role, people) {
+  const row = el('div', null, 'detail-role');
+  row.append(el('span', role, 'muted'));
+  for (const person of people.slice(0, 2)) row.append(personLabel(person));
+  if (!people.length) row.append(el('span', '暂无', 'muted'));
+  if (people.length <= 2) return row;
+
+  const pop = el('div', null, 'role-popover');
+  pop.popover = 'auto';
+  pop.id = `library-role-${role}`;
+  pop.setAttribute('role', 'dialog');
+  pop.setAttribute('aria-label', `${role}成员`);
+  const more = el('button', '•••', 'role-more');
+  more.type = 'button';
+  more.setAttribute('popovertarget', pop.id);
+  more.setAttribute('aria-label', `查看全部 ${people.length} 位${role}成员`);
+  const header = el('div', null, 'roster-heading');
+  const close = button('×', () => pop.hidePopover());
+  close.setAttribute('aria-label', '关闭名单');
+  header.append(el('h3', `${role}成员`), el('small', `${people.length} 人`, 'muted'), close);
+  const search = input('roleSearch', 'search');
+  search.placeholder = '搜索成员姓名';
+  search.setAttribute('aria-label', search.placeholder);
+  const list = el('div', null, 'role-roster');
+  function filter() {
+    const query = search.value.trim().toLocaleLowerCase();
+    list.replaceChildren(
+      ...people.filter((p) => p.name.toLocaleLowerCase().includes(query)).map(personLabel)
+    );
+    if (!list.childElementCount) list.append(el('p', '没有匹配的成员', 'muted'));
+    list.scrollTop = 0;
+  }
+  search.oninput = filter;
+  pop.append(header, search, list);
+  function position() {
+    const rect = row.getBoundingClientRect();
+    const left = rect.left - pop.offsetWidth - 16;
+    const top = left >= 8 ? rect.top - 16 : rect.bottom + 4;
+    pop.style.left = `${Math.max(8, left >= 8 ? left : Math.min(rect.left, innerWidth - pop.offsetWidth - 8))}px`;
+    pop.style.top = `${Math.max(8, Math.min(top, innerHeight - pop.offsetHeight - 8))}px`;
+  }
+  let events;
+  pop.addEventListener('toggle', () => {
+    events?.abort();
+    if (!pop.matches(':popover-open')) return;
+    search.value = '';
+    filter();
+    position();
+    search.focus({ preventScroll: true });
+    events = new AbortController();
+    for (const type of ['scroll', 'resize'])
+      window.addEventListener(type, position, { signal: events.signal, passive: true });
+  });
+  row.append(more, pop);
+  return row;
+}
+
+export function projectDetails(enterProject) {
+  const panel = el('aside', null, 'library-details');
+  panel.setAttribute('aria-label', '项目详情');
+  const cache = new Map();
+  let timer;
+  function show(project, label) {
+    clearTimeout(timer);
+    panel.replaceChildren();
+    panel.hidden = !project;
+    if (!project) return;
+    const title = el('h3', label, 'details-project');
+    const heading = el('div', null, 'details-heading');
+    heading.append(
+      title,
+      button('进入项目', () => enterProject(project.id), 'details-enter')
+    );
+    const roles = el('section', null, 'detail-roles');
+    roles.append(el('h3', '成员分工'), roleRow('负责人', project.leads));
+    for (const [key, role] of [
+      ['owner', '管理员'],
+      ['designer', '美术'],
+      ['developer', '研发'],
+      ['viewer', '游客']
+    ]) {
+      const members = project.members.filter((p) => p.role === key);
+      if (key !== 'owner' || members.length) roles.append(roleRow(role, members));
+    }
+    const stats = el('section', null, 'detail-stats');
+    const grid = el('dl');
+    const fields = [
+      ['psds', 'PSD 文件'],
+      ['bytes', '存储占用'],
+      ['branches', '版本分支'],
+      ['releases', '交付版本']
+    ];
+    const values = fields.map(([, name]) => {
+      const cell = el('div');
+      const value = el('dd', '…');
+      cell.append(el('dt', name), value);
+      grid.append(cell);
+      return value;
+    });
+    grid.children[2].title = '按可见版本树的末端统计，每个文件的主线也算一条';
+    stats.append(el('h3', '项目统计'), grid);
+    panel.append(el('h2', '项目详情'), heading, roles, stats);
+    timer = setTimeout(async () => {
+      if (!panel.isConnected) return;
+      try {
+        let request = cache.get(project.id);
+        if (!request) {
+          request = api(`/projects/${project.id}/stats`);
+          cache.set(project.id, request);
+          request.catch(() => {
+            if (cache.get(project.id) === request) cache.delete(project.id);
+          });
+        }
+        const data = await request;
+        fields.forEach(([key], i) => {
+          values[i].textContent = key === 'bytes' ? formatBytes(data[key]) : data[key];
+        });
+      } catch {
+        for (const value of values) value.textContent = '暂不可用';
+      }
+    }, 120);
+  }
+  return { panel, show, invalidate: () => cache.clear() };
+}

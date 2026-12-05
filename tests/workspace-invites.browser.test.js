@@ -113,7 +113,7 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
       else await click(page, '返回项目库');
     }
     await page.getByLabel('搜索项目名称').fill(name);
-    await click(page, name);
+    await page.getByRole('button', { name, exact: true }).dblclick();
     await page.getByText('设计工作台　 /　 ' + name, { exact: true }).waitFor();
   }
   async function findAccount() {

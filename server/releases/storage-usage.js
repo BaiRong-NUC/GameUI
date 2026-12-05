@@ -58,3 +58,20 @@ export function documentStorage(s, doc, drafts) {
   }
   return { total, releases };
 }
+
+export function projectStats(s, pid, drafts) {
+  const where = `r.doc IN (SELECT id FROM documents WHERE pid=?)${drafts ? '' : ' AND r.confirmed IS NOT NULL'}`;
+  const counts = s.one(
+    `WITH visible AS (SELECT r.doc,r.number,r.parentNumber FROM releases r WHERE ${where})
+     SELECT count(*) AS releases,
+       count(DISTINCT CASE WHEN lower(d.name) LIKE '%.psd' THEN d.id END) AS psds,
+       count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM visible child
+         WHERE child.doc=v.doc AND child.parentNumber=v.number)) AS branches
+     FROM visible v JOIN documents d ON d.id=v.doc`,
+    pid
+  );
+  let bytes = 0;
+  for (const unit of contentUnits(s, where, pid))
+    bytes += unit.bytes ?? fs.statSync(s.blob(unit.key.slice(5))).size;
+  return { ...counts, bytes };
+}

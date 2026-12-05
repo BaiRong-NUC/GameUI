@@ -1,4 +1,5 @@
 import { reject } from '../infra/storage.js';
+import { projectStats } from '../releases/storage-usage.js';
 
 function defaultLead(s, pid) {
   const admin = s.one('SELECT id,name FROM users WHERE admin=1 AND removed=0 ORDER BY id LIMIT 1');
@@ -55,6 +56,10 @@ export function installProjectLibrary(app, s, access, capabilities) {
     res.json(
       describe(s.one(`SELECT ${fields} FROM projects p WHERE p.id=?`, req.params.pid), req.user)
     );
+  });
+  app.get('/api/projects/:pid/stats', (req, res) => {
+    const role = access(req, req.params.pid);
+    res.json(projectStats(s, req.params.pid, capabilities[role].includes('upload')));
   });
   app.patch('/api/projects/:pid/lead', (req, res) => {
     if (!req.user.admin) reject(403, '只有工作台管理员可以设置项目负责人');

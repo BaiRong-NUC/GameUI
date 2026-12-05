@@ -1,6 +1,6 @@
 import { api, el } from '../shared/ui.js';
 
-function formatBytes(bytes) {
+export function formatBytes(bytes) {
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
   let size = bytes,
     unit = 0;

@@ -1,6 +1,7 @@
-import { button, el, input, select } from '../shared/ui.js';
+import { button, el, handle, input, select } from '../shared/ui.js';
 import { projectPeople } from '../identity/avatars.js';
 import { reviewProjectRemoval } from './project-removal.js';
+import { projectDetails } from './details.js';
 
 const byName = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
 
@@ -63,7 +64,6 @@ export function projectLibrary(user, refresh, choose, create) {
   const panel = el('section', null, 'project-library'),
     head = el('header', null, 'library-heading');
   head.append(el('h1', '项目库'));
-  if (user.admin) head.append(button('新建项目', create, 'primary'));
   const controls = el('div', null, 'library-tools'),
     searchBar = el('div', null, 'library-search');
   const search = input('query', 'search');
@@ -84,13 +84,33 @@ export function projectLibrary(user, refresh, choose, create) {
   );
   sort.setAttribute('aria-label', '项目排序');
   controls.append(searchBar, sort);
-  const count = el('p', null, 'library-count muted');
+  const count = el('span', null, 'library-count muted');
   count.setAttribute('role', 'status');
   const list = el('div', null, 'library-grid');
-  panel.append(head, controls, count, list);
+  head.append(count, controls);
+  if (user.admin) head.append(button('新建项目', create, 'primary'));
+  const main = el('div', null, 'library-main');
+  main.append(head, list);
+  const details = projectDetails(enterProject);
+  panel.append(main, details.panel);
+  let preview;
+  function inspect(project) {
+    if (project === preview) return;
+    details.panel.querySelector(':popover-open')?.hidePopover();
+    preview = project;
+    for (const card of list.children) {
+      const active = card.dataset.id === String(project?.id);
+      card.classList.toggle('is-preview', active);
+      card.querySelector('.project-choice')?.setAttribute('aria-pressed', String(active));
+    }
+    details.show(project, project && projectLabel(project));
+  }
   async function stillVisible(id) {
     await refresh();
     return panel.isConnected && projects.some((p) => p.id === id);
+  }
+  async function enterProject(id) {
+    if (await stillVisible(id)) return choose(id);
   }
   function draw() {
     const query = search.value.trim().toLocaleLowerCase();
@@ -129,13 +149,10 @@ export function projectLibrary(user, refresh, choose, create) {
     for (const p of matches) {
       const name = projectLabel(p);
       const card = el('article', null, 'library-card');
-      const choice = button(
-        name,
-        async () => {
-          if (await stillVisible(p.id)) return choose(p.id);
-        },
-        'project-choice'
-      );
+      card.dataset.id = p.id;
+      const choice = button(name, () => inspect(p), 'project-choice');
+      choice.title = `${name} · 单击查看详情，双击进入项目`;
+      choice.ondblclick = handle(() => enterProject(p.id));
       choice.dataset.project = p.id;
       if (lastId === p.id) {
         choice.setAttribute('aria-current', 'true');
@@ -183,6 +200,15 @@ export function projectLibrary(user, refresh, choose, create) {
         actionsRow.append(mark);
       }
       actionsRow.append(more);
+      const inspectButton = button(
+        '详情',
+        () => {
+          inspect(p);
+          details.panel.scrollIntoView({ block: 'start' });
+        },
+        'inspect-project'
+      );
+      actionsRow.prepend(inspectButton);
       card.append(choice, team, actionsRow, menu);
       const status = [favorite && '已收藏', pinned.has(p.id) && '已置顶'].filter(Boolean);
       if (status.length) card.setAttribute('aria-label', [name, ...status].join('，'));
@@ -200,6 +226,13 @@ export function projectLibrary(user, refresh, choose, create) {
       }
       list.append(card);
     }
+    const next =
+      matches.find((p) => p.id === preview?.id) ??
+      matches.find((p) => p.id === lastId) ??
+      matches[0];
+    details.panel.querySelector(':popover-open')?.hidePopover();
+    preview = null;
+    inspect(next);
   }
   function snapshot(focus = lastId) {
     return { userId: user.id, query: search.value, scroll: window.scrollY, focus };
@@ -214,14 +247,17 @@ export function projectLibrary(user, refresh, choose, create) {
     save();
     draw();
   };
-  panel.onkeydown = (event) => {
+  panel.onkeydown = handle((event) => {
     if (event.isComposing || (event.target !== search && !event.target.matches('.project-choice')))
       return;
     const choices = [...list.querySelectorAll('.project-choice')];
     if (!choices.length) return;
-    if (event.key === 'Enter' && event.target === search) {
+    if (event.key === 'Enter') {
       event.preventDefault();
-      choices[0].click();
+      if (!event.repeat)
+        return enterProject(
+          Number((event.target === search ? choices[0] : event.target).dataset.project)
+        );
     }
     if (['ArrowUp', 'ArrowDown'].includes(event.key)) {
       event.preventDefault();
@@ -231,17 +267,18 @@ export function projectLibrary(user, refresh, choose, create) {
           choices.length
       ].focus();
     }
-  };
+  });
   return {
     panel,
     projectLabel,
     snapshot,
     restore(snapshot) {
+      details.invalidate();
       if (snapshot?.userId === user.id) {
         search.value = snapshot.query;
         lastId = snapshot.focus;
-        draw();
       }
+      draw();
       const card = list.querySelector(`[data-project="${lastId}"]`);
       card?.focus({ preventScroll: true });
       window.scrollTo(0, snapshot?.userId === user.id ? snapshot.scroll : 0);
@@ -256,6 +293,7 @@ export function projectLibrary(user, refresh, choose, create) {
     },
     update(list) {
       if (projects === list) return;
+      details.invalidate();
       projects = list;
       nameCounts.clear();
       for (const p of list) nameCounts.set(p.name, (nameCounts.get(p.name) || 0) + 1);

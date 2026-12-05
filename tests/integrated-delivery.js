@@ -38,12 +38,12 @@ async function checkProjectAccess({ admin, member, click, chooseProject, shot })
   admin.once('dialog', (dialog) => dialog.accept());
   await click(admin, '移出项目');
   await admin.getByLabel('远山的项目角色').waitFor({ state: 'detached' });
-  await click(member, '项目 B');
+  await member.getByRole('button', { name: '项目 B', exact: true }).dblclick();
   await member.getByText('没有匹配的项目').waitFor();
   await click(member, '清空搜索');
   assert.deepEqual(await choices.allTextContents(), ['项目 A']);
   await shot(member, '12-access-revoked');
-  await click(member, '项目 A');
+  await member.getByRole('button', { name: '项目 A', exact: true }).dblclick();
   await member.getByText('远山 · 研发', { exact: true }).waitFor();
   await admin.getByText('添加已有账号', { exact: true }).click();
   await admin.getByLabel('账号名称或前缀').fill('远山');

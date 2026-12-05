@@ -129,7 +129,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
       if (singleVisible) assert.equal(await p.locator('.project-choice').count(), 1);
       const prefix = `${size}-${singleVisible ? 'single' : 'duplicates'}-${id}`;
       await shot(p, prefix + '-library');
-      await card.click();
+      await card.dblclick();
       for (const entry of ['card', 'reload', 'direct']) {
         if (entry === 'reload') await p.reload();
         if (entry === 'direct') {
@@ -207,7 +207,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await heading(page, '项目库');
   await rootPage.goto('/');
   await heading(rootPage, '项目库');
-  await click(rootPage, labels[0]);
+  await rootPage.getByRole('button', { name: labels[0], exact: true }).dblclick();
   await rootPage.locator('.account-bar .admin-badge', { hasText: '管理员' }).waitFor();
   await rootPage.locator('.account-bar .lead-badge', { hasText: '负责人' }).waitFor();
   await rootPage
@@ -288,7 +288,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
     '置顶'
   ]);
   await page.keyboard.press('Escape');
-  await click(page, labels[0]);
+  await page.getByRole('button', { name: labels[0], exact: true }).dblclick();
   await page.locator('.project-header-meta .people-trigger').click();
   for (const name of ['沈青', '林舟'])
     await page
@@ -304,7 +304,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await page.locator('.project-header-meta .people-trigger').waitFor();
   await page.goForward();
   await heading(page, '项目库');
-  await click(page, labels[0]);
+  await page.getByRole('button', { name: labels[0], exact: true }).dblclick();
   await heading(page, extra[1]);
   const pane = page.locator('.file-pane:visible');
   await page.locator('.account-bar .lead-badge', { hasText: '负责人' }).waitFor();
@@ -528,7 +528,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await archived.scrollIntoViewIfNeeded();
   const scrollBefore = await rootPage.evaluate(() => scrollY);
   assert.ok(scrollBefore > 0);
-  await archived.click();
+  await archived.dblclick();
   await heading(rootPage, '项目还没有可查看的交付');
   await click(rootPage, '返回项目库');
   assert.ok(await archived.evaluate((node) => node === document.activeElement));
@@ -548,10 +548,10 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
       },
       { times: 1 }
     );
-    await click(page, labels[1]);
+    await page.getByRole('button', { name: labels[1], exact: true }).dblclick();
     await arrived.promise;
     await click(page, '返回项目库');
-    await click(page, labels[2]);
+    await page.getByRole('button', { name: labels[2], exact: true }).dblclick();
     await heading(page, docs[2]);
     const finished = page.waitForEvent(
       'requestfinished',
@@ -586,7 +586,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await click(page, '项目库');
   for (const id of ids.slice(0, 3))
     assert.ok((await admin.request.delete(`/api/projects/${id}/members/${member.id}`)).ok());
-  await click(page, labels[0]);
+  await page.getByRole('button', { name: labels[0], exact: true }).dblclick();
   await heading(page, '暂无可访问的项目');
   assert.equal(await choices.count(), 0);
   await verifyProjectLabel(rootPage, ids[0], labels[0], extra[1]);
@@ -643,6 +643,52 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
     'River'
   ]);
   assert.equal(await people.locator('.lead-badge').count(), 2);
+  await click(rootPage, '关闭');
+  await rootPage.setViewportSize({ width: 1440, height: 900 });
+  await rootPage.goto('/');
+  const pick = rootPage.locator(`.project-choice[data-project="${ids[3]}"]`);
+  await pick.click();
+  const otherCard = rootPage.locator(`.project-choice:not([data-project="${ids[3]}"])`).first();
+  await otherCard.hover();
+  assert.equal(await rootPage.locator('.details-project').textContent(), names[3]);
+  assert.equal(new URL(rootPage.url()).searchParams.has('project'), false);
+  const bounds = () =>
+    rootPage.locator('.library-card').evaluateAll((cards) =>
+      cards.map((card) => {
+        const { x, y, width, height } = card.getBoundingClientRect();
+        return { x, y, width, height };
+      })
+    );
+  const beforeRoster = await bounds();
+  assert.ok(beforeRoster.length >= 6);
+  for (let i = 0; i < 3; i++) {
+    const top = beforeRoster[i],
+      below = beforeRoster[i + 3];
+    assert.equal(top.x, below.x);
+    assert.equal(top.width, below.width);
+    assert.equal(top.height, below.height);
+    assert.ok(top.y + top.height < below.y);
+  }
+  await click(rootPage, '查看全部 4 位美术成员');
+  const roster = rootPage.getByRole('dialog', { name: '美术成员' });
+  await roster.getByText('River', { exact: true }).waitFor();
+  await rootPage.locator(`.library-card:not([data-id="${ids[3]}"])`).first().hover();
+  await roster.getByRole('searchbox').fill('ori');
+  assert.deepEqual(await roster.locator('.detail-person > :last-child').allTextContents(), [
+    'Orion'
+  ]);
+  assert.deepEqual(await bounds(), beforeRoster);
+  await roster.getByRole('searchbox').fill('');
+  await shot(rootPage, 'desktop-role-roster');
+  await rootPage.keyboard.press('Escape');
+  await roster.waitFor({ state: 'hidden' });
+  await otherCard.click();
+  assert.equal(
+    await rootPage.locator('.details-project').textContent(),
+    await otherCard.textContent()
+  );
+  await pick.dblclick();
+  await rootPage.waitForURL((url) => url.searchParams.get('project') === String(ids[3]));
   assert.deepEqual(errors, []);
   console.log(`项目库、成员与文件验收 ${server.url} ${dir}`);
 });
