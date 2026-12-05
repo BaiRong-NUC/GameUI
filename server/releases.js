@@ -137,14 +137,30 @@ export function installReleases(app, s, c, access) {
     }
     res.json(history);
   });
+  const canDeleteComment = (user, comment) => Boolean(user.admin) || user.id === comment.uid;
   app.get('/api/releases/:id/comments', (req, res) => {
     const row = c.release(req, req.params.id);
-    res.json(
-      s.all(
-        'SELECT c.*,u.name author FROM comments c JOIN users u ON u.id=c.uid WHERE release=? ORDER BY c.id',
-        row.id
-      )
+    const comments = s.all(
+      'SELECT c.*,u.name author FROM comments c JOIN users u ON u.id=c.uid WHERE release=? ORDER BY c.id',
+      row.id
     );
+    res.json(
+      comments.map((comment) => ({ ...comment, canDelete: canDeleteComment(req.user, comment) }))
+    );
+  });
+  app.delete('/api/releases/:id/comments/:commentId', (req, res) => {
+    s.transaction(() => {
+      const row = c.release(req, req.params.id);
+      const comment = s.one(
+        'SELECT uid FROM comments WHERE release=? AND id=?',
+        row.id,
+        req.params.commentId
+      );
+      if (!comment) reject(404, '当前交付中没有此评论');
+      if (!canDeleteComment(req.user, comment)) reject(403, '当前账号没有删除此评论的权限');
+      s.run('DELETE FROM comments WHERE release=? AND id=?', row.id, req.params.commentId);
+    });
+    res.json({ ok: true });
   });
   app.post('/api/releases/:id/comments', (req, res) => {
     const row = c.release(req, req.params.id, 'comment'),

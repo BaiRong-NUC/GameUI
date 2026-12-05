@@ -25,25 +25,41 @@ export function openStore(directory) {
     CREATE TABLE IF NOT EXISTS documents(id INTEGER PRIMARY KEY,pid INTEGER REFERENCES projects,name TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS assets(id INTEGER PRIMARY KEY,doc INTEGER REFERENCES documents,kind TEXT,key TEXT,UNIQUE(doc,kind,key));
     CREATE TABLE IF NOT EXISTS versions(id INTEGER PRIMARY KEY,asset INTEGER REFERENCES assets,number INTEGER,hash TEXT NOT NULL,author INTEGER REFERENCES users,created TEXT NOT NULL,note TEXT NOT NULL,UNIQUE(asset,number));
-    CREATE TABLE IF NOT EXISTS releases(id INTEGER PRIMARY KEY,doc INTEGER REFERENCES documents,number INTEGER,author INTEGER REFERENCES users,created TEXT NOT NULL,note TEXT NOT NULL,confirmed TEXT,confirmer INTEGER REFERENCES users,items TEXT NOT NULL,UNIQUE(doc,number));
-    CREATE TABLE IF NOT EXISTS comments(id INTEGER PRIMARY KEY,release INTEGER REFERENCES releases,board INTEGER REFERENCES assets,uid INTEGER REFERENCES users,body TEXT,x REAL,y REAL,w REAL,h REAL,created TEXT NOT NULL);`);
+    CREATE TABLE IF NOT EXISTS releases(id INTEGER PRIMARY KEY,doc INTEGER REFERENCES documents,number INTEGER,author INTEGER REFERENCES users,created TEXT NOT NULL,note TEXT NOT NULL,confirmed TEXT,confirmer INTEGER REFERENCES users,items TEXT NOT NULL,UNIQUE(doc,number));`);
+  function transaction(fn) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = fn();
+      db.exec('COMMIT');
+      return result;
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+  }
+  transaction(() => {
+    // A stale DELETE must never address a new comment that reused the old maximum id.
+    const existing = db
+      .prepare("SELECT sql FROM sqlite_schema WHERE name='comments' AND type='table'")
+      .get();
+    if (existing && /\bAUTOINCREMENT\b/i.test(existing.sql)) return;
+    if (existing) db.exec('ALTER TABLE comments RENAME TO comments_before_autoincrement');
+    db.exec(
+      `CREATE TABLE comments(id INTEGER PRIMARY KEY AUTOINCREMENT,release INTEGER REFERENCES releases,board INTEGER REFERENCES assets,uid INTEGER REFERENCES users,body TEXT,x REAL,y REAL,w REAL,h REAL,created TEXT NOT NULL)`
+    );
+    if (existing) {
+      const columns = 'id,release,board,uid,body,x,y,w,h,created';
+      db.exec(`INSERT INTO comments(${columns}) SELECT ${columns} FROM comments_before_autoincrement;
+        DROP TABLE comments_before_autoincrement`);
+    }
+  });
   const statement = (sql) => db.prepare(sql);
   return {
     one: (sql, ...args) => statement(sql).get(...args),
     all: (sql, ...args) => statement(sql).all(...args),
     run: (sql, ...args) => statement(sql).run(...args),
     insert: (sql, ...args) => Number(statement(sql).run(...args).lastInsertRowid),
-    transaction(fn) {
-      db.exec('BEGIN IMMEDIATE');
-      try {
-        const result = fn();
-        db.exec('COMMIT');
-        return result;
-      } catch (e) {
-        db.exec('ROLLBACK');
-        throw e;
-      }
-    },
+    transaction,
     blob(hash) {
       if (!/^[0-9a-f]{64}$/.test(hash)) throw Error('无效文件索引');
       return path.join(blobs, hash);
