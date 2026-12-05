@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 
-export function service(data) {
+export function service(data, cwd) {
   let child, url;
   async function start() {
     child = spawn(process.execPath, ['server/main.js'], {
+      cwd,
       env: { ...process.env, GAMEUI_HOST: '127.0.0.1', GAMEUI_DATA: data, GAMEUI_PORT: '0' },
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true

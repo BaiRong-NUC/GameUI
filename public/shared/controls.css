@@ -1,0 +1,76 @@
+select {
+  cursor: pointer;
+  min-width: 0;
+  text-overflow: ellipsis;
+  border-radius: 9px;
+  box-shadow: 0 1px 2px #193b2a0a;
+}
+select:hover {
+  border-color: #8ca89a;
+}
+@supports (appearance: base-select) {
+  select,
+  ::picker(select) {
+    appearance: base-select;
+  }
+  select {
+    align-items: center;
+    gap: 10px;
+  }
+  select::picker-icon {
+    content: '';
+    flex: none;
+    width: 6px;
+    height: 6px;
+    margin: -3px 3px 0 auto;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(45deg);
+  }
+  select:open::picker-icon {
+    transform: translateY(3px) rotate(225deg);
+  }
+  ::picker(select) {
+    margin-block: 4px;
+    padding: 5px;
+    border: 1px solid #cddbd3;
+    border-radius: 12px;
+    background: #fff;
+    color: var(--ink);
+    box-shadow:
+      0 12px 36px #122f2226,
+      0 2px 5px #122f2212;
+    max-height: min(44dvh, 360px);
+    max-width: calc(100vw - 16px);
+    overscroll-behavior: contain;
+  }
+  option {
+    padding: 8px 12px;
+    border-radius: 6px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-weight: 450;
+  }
+  option:checked {
+    color: var(--diff-ink, #175a40);
+    background: var(--diff-bg, #e7f3ec);
+    font-weight: 650;
+  }
+  option:hover,
+  option:focus-visible {
+    background: var(--diff-bg, #f0f4f1);
+    outline-offset: -2px;
+  }
+  option::checkmark {
+    order: 1;
+    margin-left: auto;
+  }
+}
+button.danger-confirm {
+  color: white;
+  background: #b23a41;
+  border-color: #a33239;
+}
+button.danger-confirm:hover {
+  background: #922c32;
+}

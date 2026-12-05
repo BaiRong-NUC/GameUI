@@ -5,4 +5,4 @@ data/
 .gameui-run/
 .test-runs/
 *.log
-tmp/*
+/tmp/

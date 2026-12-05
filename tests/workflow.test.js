@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { service } from './service.js';
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
-import { digest } from '../server/storage.js';
+import { digest } from '../server/infra/storage.js';
 import { checkCorrections } from './corrections.js';
 import { checkImportScope } from './import-scope.js';
 import { fixture } from './fixture.js';

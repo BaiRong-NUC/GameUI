@@ -1,0 +1,147 @@
+.crumb {
+  color: var(--muted);
+}
+.rail-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+.shell {
+  display: grid;
+  grid-template-columns: 212px minmax(0, 1fr);
+  min-height: 100vh;
+}
+.sidebar {
+  background: var(--rail);
+  color: #edf2ed;
+  display: flex;
+  flex-direction: column;
+  padding: 30px 16px 15px;
+  gap: 8px;
+}
+.sidebar .brand {
+  padding: 0 5px 22px;
+}
+.rail-label {
+  color: #a6b5ab;
+  margin: 21px 8px 4px;
+}
+.sidebar button {
+  color: #c1cfc5;
+  background: transparent;
+  border-color: transparent;
+  text-align: left;
+  justify-content: flex-start;
+}
+.sidebar button:hover {
+  background: #2c4036;
+  color: white;
+}
+.rail-action {
+  font-size: 13px;
+}
+.sidebar footer {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 30px;
+  font-size: 12px;
+}
+.avatar {
+  border-radius: 50%;
+  background: #cfdfbd;
+  color: #244531;
+  display: grid;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+}
+.sidebar .exit {
+  margin-left: auto;
+  font-size: 12px;
+  padding: 5px;
+}
+.topbar {
+  height: 65px;
+  padding: 0 clamp(16px, 3vw, 52px);
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #fff;
+}
+.content {
+  padding: 28px clamp(16px, 3vw, 52px) 40px;
+  max-width: 1860px;
+  margin: auto;
+}
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.tabs {
+  gap: 22px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 20px;
+}
+.tabs button {
+  background: none;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  padding: 9px 0 12px;
+  color: var(--muted);
+}
+.tabs button.active {
+  color: var(--forest);
+  border-color: var(--forest);
+}
+@media (max-width: 800px) {
+  .shell {
+    grid-template-columns: 150px minmax(0, 1fr);
+  }
+  .sidebar {
+    padding: 22px 8px;
+  }
+  .content {
+    padding: 18px 14px;
+  }
+  .tabs {
+    gap: 16px;
+  }
+}
+@media (max-width: 600px) {
+  .shell {
+    display: block;
+  }
+  .sidebar {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    padding: 10px;
+    gap: 5px;
+  }
+  .sidebar .brand {
+    padding: 0 10px 0 0;
+  }
+  .rail-label {
+    display: none;
+  }
+  .sidebar footer {
+    padding: 0;
+    margin: 0 0 0 auto;
+  }
+  .topbar {
+    height: 48px;
+  }
+  .sidebar .avatar {
+    display: none;
+  }
+  .sidebar button {
+    padding: 5px;
+  }
+}

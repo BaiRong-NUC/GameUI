@@ -1,0 +1,355 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import test from 'node:test';
+import sharp from 'sharp';
+import { zipSync } from 'fflate';
+import { digest } from '../server/infra/storage.js';
+import { service } from './service.js';
+
+test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'gameui-removal-'));
+  const server = service(data),
+    otherServer = service(data);
+  await server.start();
+  const db = new DatabaseSync(path.join(data, 'studio.sqlite'));
+  t.after(async () => {
+    db.close();
+    await server.stop();
+    await otherServer.stop();
+    fs.rmSync(data, { recursive: true, force: true });
+  });
+  const cookies = {};
+  async function send(route, method = 'GET', body, user = 'admin', host = server) {
+    const headers = { Cookie: cookies[user] || '' };
+    if (body && !(body instanceof FormData)) {
+      headers['Content-Type'] = 'application/json';
+      body = JSON.stringify(body);
+    }
+    const res = await fetch(host.url + '/api' + route, { method, headers, body });
+    if (res.headers.has('set-cookie')) cookies[user] = res.headers.get('set-cookie').split(';')[0];
+    return res;
+  }
+  async function ok(...args) {
+    const res = await send(...args);
+    const json = await res.json();
+    assert.ok(res.ok, JSON.stringify(json));
+    return json;
+  }
+  const password = 'Test-release-removal-12';
+  await ok('/setup', 'POST', { name: '工作台负责人', password });
+  const project = async (name) => (await ok('/projects', 'POST', { name })).id;
+  const pid = await project('设计项目'),
+    other = await project('其他项目');
+  async function image(color) {
+    return sharp({ create: { width: 24, height: 20, channels: 4, background: color } })
+      .png()
+      .toBuffer();
+  }
+  const [red, blue, green, yellow, pink, orange] = await Promise.all(
+    ['red', 'blue', 'green', 'yellow', 'pink', 'orange'].map(image)
+  );
+  const blob = (hash) => path.join(data, 'blobs', hash);
+  const exists = (bytes) => fs.existsSync(blob(digest(bytes)));
+  async function upload(project, bytes, doc, base = 0) {
+    const form = new FormData();
+    form.set('format', 'image');
+    form.set('source', new Blob([bytes]), '图鉴.png');
+    form.set('note', '更新图鉴');
+    if (doc) {
+      form.set('doc', doc);
+      form.set('base', base);
+    }
+    return ok(`/projects/${project}/import`, 'POST', form);
+  }
+  const release = (id) => ok(`/releases/${id}`);
+  const review = (id) => ok(`/releases/${id}/removal`);
+  const remove = (id, token, host) => send(`/releases/${id}`, 'DELETE', { token }, 'admin', host);
+  const confirm = (id) => ok(`/releases/${id}/confirm`, 'POST', {});
+  const board = (row) => row.items.find((i) => i.kind === 'board');
+  async function attach(rev, files) {
+    const form = new FormData();
+    form.set('file', new Blob([zipSync(files)]), '包.zip');
+    form.set('name', '配套切图');
+    return ok(`/releases/${rev.id}/boards/${board(await release(rev.id)).id}/packs`, 'POST', form);
+  }
+  const first = await upload(pid, red),
+    doc = first.doc;
+  await confirm(first.id);
+  const second = await upload(pid, blue, doc, first.id);
+  await confirm(second.id);
+  const third = await attach(second, {
+    '独占.png': yellow,
+    '共享.png': pink,
+    '再次使用.png': orange
+  });
+  const fourth = await upload(pid, green, doc, third.id);
+  const otherFirst = await upload(other, red);
+  const otherPack = await attach(otherFirst, { '跨项目.png': pink });
+  const protectedSnapshot = await release(otherPack.id);
+  const addComment = async (id) =>
+    ok(`/releases/${id}/comments`, 'POST', {
+      board: board(await release(id)).id,
+      x: 1,
+      y: 1,
+      body: '标注'
+    });
+  await addComment(fourth.id);
+  await addComment(third.id);
+  // Simulate opening a populated pre-removal database, including its initial-import mappings.
+  await server.stop();
+  db.exec(
+    'DROP TRIGGER remember_draft_base; DROP TABLE draft_comparison_bases; DROP TABLE retired_maxima; DROP TABLE pending_blob_removals'
+  );
+  await server.start();
+  await otherServer.start();
+
+  await t.test('全局身份与项目角色独立，确认范围由服务端复核', async () => {
+    const revision = () => db.prepare('PRAGMA data_version').get().data_version;
+    const before = revision();
+    assert.deepEqual((await review(first.id)).affected, [2]);
+    const preview = await review(second.id);
+    assert.equal(revision(), before);
+    assert.deepEqual(preview.affected, [3, 4]);
+    assert.equal(preview.comparisonBaseAfter, 1);
+    assert.equal(preview.file, '图鉴.png');
+    assert.equal(preview.confirmed, true);
+    for (const role of ['designer', 'developer', 'viewer', 'owner']) {
+      const { token } = await ok(`/projects/${pid}/invites`, 'POST', {
+        role: role === 'owner' ? 'viewer' : role
+      });
+      await ok(`/invites/${token}/accept`, 'POST', { name: role, password }, role);
+      if (role === 'owner')
+        db.prepare(
+          "UPDATE members SET role='owner' WHERE uid=(SELECT id FROM users WHERE name='owner')"
+        ).run();
+      for (const [suffix, method] of [
+        ['/removal', 'GET'],
+        ['', 'DELETE']
+      ]) {
+        const resp = await send(
+          `/releases/${second.id}${suffix}`,
+          method,
+          method === 'DELETE' ? { admin: 1, token: preview.token } : undefined,
+          role
+        );
+        assert.equal(resp.status, 403);
+      }
+    }
+    assert.equal(
+      (await send(`/releases/${second.id}`, 'DELETE', { token: preview.token }, 'anon')).status,
+      401
+    );
+    const comment = await addComment(second.id);
+    assert.equal((await remove(second.id, preview.token)).status, 409);
+    const changed = await review(second.id);
+    assert.equal(changed.comments, 1);
+    await ok(`/releases/${second.id}/comments/${comment.id}`, 'DELETE');
+    await addComment(second.id);
+    assert.equal((await remove(second.id, changed.token)).status, 409);
+    assert.equal((await remove(first.id, (await review(second.id)).token)).status, 409);
+  });
+  await t.test('并发删除中间确认版，仅一次生效，保留后版共享蓝图和标注', async () => {
+    const { token } = await review(second.id);
+    const statuses = await Promise.all(
+      [server, otherServer].map(async (host) => (await remove(second.id, token, host)).status)
+    );
+    assert.deepEqual(statuses.sort(), [200, 404]);
+    assert.equal((await release(fourth.id)).comparisonBase.id, first.id);
+    assert.equal((await release(third.id)).comparisonBase.id, first.id);
+    assert.equal(
+      (await send(`/releases/${fourth.id}/confirm`, 'POST', { comparisonBase: second.id })).status,
+      409
+    );
+    assert.equal((await ok(`/releases/${fourth.id}/comments`)).length, 1);
+    assert.equal(db.prepare('SELECT count(*) n FROM comments WHERE release=?').get(second.id).n, 0);
+    assert.ok(exists(blue));
+    assert.ok(
+      (await send(`/releases/${third.id}/assets/${board(await release(third.id)).id}/preview`)).ok
+    );
+  });
+  await t.test('草稿删除失败全量回滚，提交后独占源稿、预览、包回收并保护跨项目包引用', async () => {
+    const { token } = await review(third.id);
+    const row = await release(third.id);
+    const source = row.items.find((i) => i.kind === 'source');
+    const previewHash = db
+      .prepare('SELECT hash FROM source_previews WHERE version=?')
+      .get(source.version).hash;
+    db.exec(
+      "CREATE TRIGGER reject_version_removal BEFORE DELETE ON versions BEGIN SELECT RAISE(ABORT,'test rollback'); END"
+    );
+    assert.equal((await remove(third.id, token)).status, 500);
+    db.exec('DROP TRIGGER reject_version_removal');
+    assert.deepEqual(await release(third.id), row);
+    assert.equal((await ok(`/releases/${third.id}/comments`)).length, 1);
+    assert.ok(exists(blue) && exists(yellow) && fs.existsSync(blob(previewHash)));
+    // Simulate an OS unlink failure without relying on Windows share modes or root privileges.
+    const blocked = [yellow, orange].map((bytes) => blob(digest(bytes)));
+    for (const file of blocked) {
+      fs.renameSync(file, file + '.held');
+      fs.mkdirSync(file);
+    }
+    const result = await remove(third.id, token);
+    assert.equal(result.status, 200);
+    assert.equal((await result.json()).cleanupPending, true);
+    assert.equal(exists(blue), false);
+    assert.equal(fs.existsSync(blob(previewHash)), false);
+    assert.equal(
+      db.prepare('SELECT id FROM board_packs WHERE id=?').get(board(row).packs[0].id),
+      undefined
+    );
+    assert.ok(exists(pink));
+    for (const file of blocked) {
+      fs.rmdirSync(file);
+      fs.renameSync(file + '.held', file);
+    }
+    await upload(other, orange);
+    await server.stop();
+    await server.start();
+    assert.equal(exists(yellow), false);
+    assert.ok(exists(orange));
+    assert.equal(db.prepare('SELECT count(*) n FROM pending_blob_removals').get().n, 0);
+    const pack = board(protectedSnapshot).packs[0];
+    const bytes = await send(
+      `/releases/${otherPack.id}/boards/${board(protectedSnapshot).id}/packs/${pack.id}/files/0`
+    );
+    assert.deepEqual(Buffer.from(await bytes.arrayBuffer()), pink);
+  });
+  await t.test('删除最新版和唯一版后重启，原文件继续递增且旧请求无法触及新版本', async () => {
+    const oldAsset = board(await release(fourth.id));
+    assert.equal((await remove(fourth.id, (await review(fourth.id)).token)).status, 200);
+    assert.equal((await ok(`/projects/${pid}/documents`))[0].releases[0].id, first.id);
+    const { token, latestAfter } = await review(first.id);
+    assert.equal(latestAfter, null);
+    assert.equal((await remove(first.id, token)).status, 200);
+    assert.deepEqual((await ok(`/projects/${pid}/documents`))[0].releases, []);
+    assert.deepEqual(await ok(`/projects/${pid}/documents`, 'GET', undefined, 'viewer'), []);
+    assert.equal(db.prepare('SELECT * FROM initial_imports WHERE doc=?').get(doc), undefined);
+    assert.ok(exists(red));
+    assert.deepEqual(await release(otherPack.id), protectedSnapshot);
+    const source = protectedSnapshot.items.find((i) => i.kind === 'source');
+    const preview = await send(`/releases/${otherPack.id}/assets/${source.id}/preview`);
+    assert.equal(preview.status, 200);
+    assert.equal((await sharp(Buffer.from(await preview.arrayBuffer())).metadata()).format, 'webp');
+    await server.stop();
+    await server.start();
+    const next = await upload(pid, green, doc);
+    assert.equal(next.number, 5);
+    assert.ok(next.id > otherPack.id);
+    const asset = board(await release(next.id));
+    assert.ok(asset.number > oldAsset.number && asset.version > oldAsset.version);
+    assert.equal((await remove(first.id, token)).status, 404);
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+    // Delete the global maximum too: its stable URL must never resolve to a later revision.
+    assert.equal((await remove(next.id, (await review(next.id)).token)).status, 200);
+    const fresh = await upload(pid, blue, doc);
+    assert.equal(fresh.number, 6);
+    assert.ok(fresh.id > next.id);
+    assert.equal((await send(`/releases/${next.id}`)).status, 404);
+    assert.equal((await release(fresh.id)).comparisonBase, null);
+  });
+  await t.test('画板改名沿用挂包，最后一个引用删除后重新挂包分配新 ID', async () => {
+    const original = board(protectedSnapshot);
+    const alias = await ok(`/documents/${otherFirst.doc}/assets/${original.id}`, 'POST', {
+      base: otherPack.id,
+      name: '改名画板',
+      note: '沿用原包'
+    });
+    const pack = original.packs[0].id;
+    assert.equal(board(await release(alias.id)).packs[0].id, pack);
+    assert.equal((await remove(otherPack.id, (await review(otherPack.id)).token)).status, 200);
+    const url = `/releases/${alias.id}/boards/${original.id}/packs/${pack}/files/0`;
+    assert.deepEqual(Buffer.from(await (await send(url)).arrayBuffer()), pink);
+    assert.equal((await remove(alias.id, (await review(alias.id)).token)).status, 200);
+    assert.equal(exists(pink), false);
+    const attached = await attach(otherFirst, { '再次挂包.png': pink });
+    assert.ok(board(await release(attached.id)).packs[0].id > pack);
+    assert.equal((await send(url)).status, 404);
+  });
+  await t.test('确认草稿同时校验显式底本和旧页面省略的底本', async () => {
+    const projectId = await project('跨升级发布');
+    async function rejectBase(id, body) {
+      const response = await send(`/releases/${id}/confirm`, 'POST', body);
+      assert.equal(response.status, 409);
+      assert.match((await response.json()).error, /刷新页面并重新核对/);
+      assert.equal((await release(id)).confirmed, null);
+    }
+    const v1 = await upload(projectId, red);
+    await rejectBase(v1.id, { comparisonBase: 0 });
+    await ok(`/releases/${v1.id}/confirm`, 'POST', { comparisonBase: null });
+    const v2 = await upload(projectId, blue, v1.doc, v1.id);
+    await confirm(v2.id);
+    const v3 = await upload(projectId, green, v1.doc, v2.id);
+    assert.equal((await release(v3.id)).comparisonBase.id, v2.id);
+    const drop = async (id) =>
+      assert.equal((await remove(id, (await review(id)).token)).status, 200);
+    await drop(v2.id);
+    for (const body of [
+      undefined,
+      {},
+      { comparisonBase: null },
+      { comparisonBase: v2.id },
+      { comparisonBase: String(v1.id) }
+    ])
+      await rejectBase(v3.id, body);
+    // The first removal-capable build did not record which base a draft had seen.
+    await server.stop();
+    db.exec('DROP TRIGGER remember_draft_base; DROP TABLE draft_comparison_bases');
+    await server.start();
+    await rejectBase(v3.id, {});
+    const reviewed = (await release(v3.id)).comparisonBase.id;
+    assert.equal(reviewed, v1.id);
+    await ok(`/releases/${v3.id}/confirm`, 'POST', { comparisonBase: reviewed });
+    const v4 = await upload(projectId, red, v1.doc, v3.id);
+    const v5 = await upload(projectId, blue, v1.doc, v4.id);
+    await drop(v4.id); // Removing a draft leaves the old client's base valid.
+    await confirm(v5.id);
+    const v6 = await upload(projectId, green, v1.doc, v5.id);
+    for (const id of [v5.id, v3.id, v1.id]) await drop(id);
+    assert.equal((await release(v6.id)).comparisonBase, null);
+    await rejectBase(v6.id, {});
+    await ok(`/releases/${v6.id}/confirm`, 'POST', { comparisonBase: null });
+  });
+  await t.test('从旧版导入和修改素材使用选定快照，文件删除核对全部版本', async () => {
+    const p = await project('历史底本');
+    const first = await upload(p, red);
+    const second = await upload(p, blue, first.doc, first.id);
+    const original = await release(first.id);
+    const route = `/documents/${first.doc}`;
+    const removal = await ok(route + '/removal');
+    const data = new FormData();
+    data.set('doc', first.doc);
+    data.set('base', first.id);
+    data.set('head', second.id);
+    data.set('note', '从 V1 重建');
+    data.set('format', 'image');
+    data.set('source', new Blob([red]), '图鉴.png');
+    const third = await ok(`/projects/${p}/import`, 'POST', data);
+    assert.equal(third.number, 3);
+    assert.deepEqual((await release(third.id)).items, original.items);
+    assert.equal((await release(third.id)).sourceNumber, 1);
+    const edit = new FormData();
+    edit.set('base', second.id);
+    edit.set('head', third.id);
+    edit.set('name', '蓝色画板');
+    edit.set('note', '从 V2 改名');
+    const fourth = await ok(`${route}/assets/${board(original).id}`, 'POST', edit);
+    const result = await release(fourth.id),
+      prior = await release(second.id);
+    assert.equal(result.sourceNumber, 2);
+    assert.deepEqual(
+      result.items,
+      prior.items.map((i) => (i.kind === 'board' ? { ...i, name: '蓝色画板' } : i))
+    );
+    assert.equal((await send(route, 'DELETE', { token: removal.token })).status, 409);
+    assert.equal(
+      (await send(route, 'DELETE', { token: (await ok(route + '/removal')).token })).status,
+      200
+    );
+    assert.equal((await send(`/releases/${first.id}`)).status, 404);
+    assert.ok(exists(red));
+    assert.ok((await upload(p, red)).doc > first.doc);
+  });
+});

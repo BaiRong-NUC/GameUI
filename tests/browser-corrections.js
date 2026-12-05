@@ -1,4 +1,4 @@
-﻿import assert from 'node:assert/strict';
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { zipSync, unzipSync, strFromU8 } from 'fflate';
@@ -53,6 +53,7 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
   await click(artist, '确认并发布');
   await artist.getByText('● 已确认交付').waitFor();
   await dev.reload();
+  await click(dev, '画板检查');
   await click(dev, '界面控件（1 张）');
   await dev.getByLabel(/资源\/sample.png/).check();
   const [download] = await Promise.all([
@@ -110,25 +111,24 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
     assert.equal(sourceFile.suggestedFilename(), '新主稿.PSD');
     assert.deepEqual(fs.readFileSync(await sourceFile.path()), fs.readFileSync(files.source));
   }
-  await click(admin, '＋ 新建项目');
-  await admin.getByLabel('项目名称').fill('第二项目');
+  await click(admin, '返回项目库');
+  await click(admin, '新建项目');
+  await admin.getByLabel('项目名称', { exact: true }).fill('第二项目');
   await click(admin, '创建项目');
+  await click(admin, '设置');
   await click(admin, '邀请成员');
-  await admin.getByLabel('项目角色').selectOption('developer');
+  await admin.getByRole('dialog').getByLabel('项目角色').selectOption('developer');
   await click(admin, '生成邀请链接');
   const url = await admin.getByLabel('邀请链接').inputValue();
   await click(admin, '关闭');
   await dev.goto(url);
   await click(dev, '以 研发验收 加入');
-  assert.equal(
-    await dev.getByLabel('当前项目').locator('option:checked').textContent(),
-    '第二项目'
-  );
+  assert.equal(await dev.getByLabel('当前项目', { exact: true }).textContent(), '第二项目');
   await click(admin, '邀请成员');
   await click(admin, '生成邀请链接');
   const pending = await admin.getByLabel('邀请链接').inputValue();
   await click(admin, '关闭');
-  await click(admin, '成员管理');
+
   const role = admin.getByLabel('研发验收的项目角色');
   await role.selectOption('viewer');
   await click(admin, '保存角色');
@@ -152,13 +152,9 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
   await click(admin, '移出项目');
   await admin.getByRole('button', { name: '移出项目' }).waitFor({ state: 'detached' });
   await dev.reload();
-  assert.equal(
-    await dev.getByLabel('当前项目').locator('option:checked').textContent(),
-    '雾岭勘探 · 设计组'
-  );
-  await click(admin, '关闭');
-  await admin.getByLabel('当前项目').selectOption({ label: '雾岭勘探 · 设计组' });
-  await click(admin, '成员管理');
+  await dev.getByRole('heading', { name: '项目库' }).waitFor();
+  await admin.getByLabel('管理项目').selectOption({ label: '雾岭勘探 · 设计组' });
+
   admin.once('dialog', (d) => d.accept());
   await admin
     .locator('.history-line')

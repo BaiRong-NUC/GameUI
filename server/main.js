@@ -2,13 +2,20 @@ import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { openStore } from './storage.js';
-import { installAuth } from './auth.js';
-import { catalog } from './catalog.js';
-import { installUnity } from './unity.js';
-import { installPacks } from './packs.js';
-import { installImports } from './imports.js';
-import { installReleases } from './releases.js';
+import { openStore } from './infra/storage.js';
+import { installAuth } from './identity/auth.js';
+import { catalog } from './releases/catalog.js';
+import { installUnity } from './releases/unity.js';
+import { installPacks } from './releases/packs.js';
+import { installImports } from './imports/imports.js';
+import { installReleases } from './releases/releases.js';
+import { installReleaseRemoval } from './releases/release-removal.js';
+import { installAssetDownloads } from './assets/downloads.js';
+import { installAssetUpdates } from './assets/update.js';
+import { installDocumentGroups } from './documents/groups.js';
+import { installDocumentList } from './documents/list.js';
+import { installComments } from './comments/comments.js';
+import { legacyPublicPaths } from './infra/legacy-public.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const directory = path.resolve(process.env.GAMEUI_DATA || path.join(root, 'data'));
@@ -29,11 +36,18 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: '80kb' }));
 const access = installAuth(app, store),
   repository = catalog(store, access);
+installDocumentGroups(app, store, access);
+installDocumentList(app, store, repository, access);
 installImports(app, store, repository, access);
-installReleases(app, store, repository, access);
+installAssetUpdates(app, store, repository);
+installReleases(app, store, repository);
+installAssetDownloads(app, store, repository);
+installComments(app, store, repository);
 installPacks(app, store, repository);
+installReleaseRemoval(app, store, repository);
 installUnity(app, store, repository);
 app.use('/api', (req, res) => res.status(404).json({ error: '接口不存在' }));
+app.use(legacyPublicPaths);
 app.use(express.static(path.join(root, 'public'), { index: 'index.html' }));
 app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);

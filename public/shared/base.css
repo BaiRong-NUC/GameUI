@@ -1,0 +1,242 @@
+[hidden] {
+  display: none !important;
+}
+:root {
+  color-scheme: light;
+  --ink: #202b25;
+  --muted: #65736b;
+  --line: #d7ded7;
+  --paper: #f4f7f5;
+  --forest: #256144;
+  --rail: #172720;
+  --lime: #c9ed9f;
+  font:
+    14px/1.55 Inter,
+    'Microsoft YaHei UI',
+    'PingFang SC',
+    sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+button,
+.button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  line-height: 1.45;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--ink);
+  background: white;
+  text-decoration: none;
+  cursor: pointer;
+  font-weight: 550;
+  white-space: nowrap;
+}
+button:hover,
+.button:hover {
+  border-color: #799488;
+  background: #f0f5ed;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.primary,
+.button.primary {
+  background: var(--forest);
+  border-color: var(--forest);
+  color: white;
+}
+.primary:hover {
+  background: #194b34;
+  color: white;
+}
+input:not([type='range']):not([type='checkbox']),
+select,
+textarea {
+  max-width: 100%;
+  border: 1px solid #c6d0c8;
+  border-radius: 6px;
+  background: white;
+  color: var(--ink);
+  padding: 8px 10px;
+}
+input:focus,
+select:focus,
+textarea:focus,
+button:focus-visible,
+a:focus-visible {
+  outline: 3px solid #87bb9c;
+  outline-offset: 2px;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: clamp(1.65rem, 2.4vw, 2.35rem);
+  letter-spacing: -0.045em;
+  line-height: 1.22;
+}
+h2 {
+  font-size: 1.4rem;
+}
+h3 {
+  font-size: 1.05rem;
+}
+.muted {
+  color: var(--muted);
+}
+.mono {
+  font-family: 'IBM Plex Mono', Consolas, monospace;
+  font-size: 0.84rem;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.eyebrow {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+.eyebrow {
+  color: var(--forest);
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.brand strong {
+  font-family: Inter, Arial, sans-serif;
+  font-size: 24px;
+  letter-spacing: -1.6px;
+}
+.brand small {
+  align-self: flex-end;
+  margin: 0 0 2px -3px;
+  color: var(--lime);
+  font-size: 12px;
+  letter-spacing: -0.3px;
+}
+.brand-mark {
+  width: 24px;
+  height: 25px;
+  background: var(--lime);
+  clip-path: polygon(0 17%, 53% 0, 100% 18%, 48% 36%, 48% 55%, 100% 37%, 100% 77%, 48% 100%, 0 81%);
+}
+.empty {
+  padding: 24px;
+  color: var(--muted);
+}
+.text-link {
+  padding: 0;
+  background: none;
+  color: var(--forest);
+  font-weight: 600;
+  text-decoration: underline;
+  border: 0;
+  cursor: pointer;
+}
+.field {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+.field input,
+.field select,
+.field textarea {
+  width: 100%;
+  font-weight: 400;
+}
+form {
+  display: grid;
+  gap: 15px;
+  margin-top: 15px;
+}
+form .error:empty {
+  display: none;
+}
+.error {
+  color: #9e422d;
+}
+.dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.dialog-head button {
+  border: 0;
+  font-size: 22px;
+  line-height: 1;
+}
+dialog {
+  width: min(520px, 94vw);
+  max-height: 85vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 24px;
+  color: var(--ink);
+  box-shadow: 0 25px 80px #18291e38;
+}
+dialog::backdrop {
+  background: #17251d73;
+}
+#dialog-body > p {
+  margin: 10px 0;
+}
+.danger-action {
+  color: #99422e;
+  background: transparent;
+  border-color: transparent;
+}
+.danger-action:hover {
+  color: #802e21;
+  background: #faf0ec;
+  border-color: #e9c5b7;
+}
+#toast {
+  position: fixed;
+  bottom: 25px;
+  left: 50%;
+  translate: -50%;
+  background: #1d3325;
+  color: white;
+  border-radius: 7px;
+  padding: 10px 18px;
+  max-width: 90vw;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 1000;
+}
+#toast.on {
+  opacity: 1;
+}
+dialog[open] ~ #toast {
+  z-index: 9999;
+}
+@media (max-width: 800px) {
+  .brand strong {
+    font-size: 20px;
+  }
+}

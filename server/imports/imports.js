@@ -1,0 +1,206 @@
+import { safePath } from '../assets/asset-path.js';
+import { upload } from './upload.js';
+import { runWorker } from '../infra/run-worker.js';
+import { sourceName } from './source-name.js';
+import fs from 'node:fs';
+import { reject, text, digest } from '../infra/storage.js';
+import { checkImportScope, outsideBoardMove, outsideBoards } from './import-scope.js';
+function deliveryDigest(parsed, source) {
+  const boards = parsed.artboards.map(({ preview, slices, ...fields }) => ({
+    ...fields,
+    preview: digest(preview),
+    slices: slices.map(({ bytes, ...slice }) => slice)
+  }));
+  return digest(
+    JSON.stringify([parsed.document, parsed.scope, boards, source ? digest(source.buffer) : null])
+  );
+}
+function importedItems(s, c, doc, parsed, source, prior, user, note, historical) {
+  const items = [],
+    ids = new Set(),
+    paths = new Set(),
+    previous = prior ? JSON.parse(prior.items) : [],
+    selectedBoards =
+      prior && parsed.scope === 'selected' ? new Set(parsed.artboards.map((b) => b.id)) : null;
+  if (selectedBoards) {
+    const error = outsideBoardMove(previous, parsed.artboards, selectedBoards);
+    if (error) reject(409, error);
+  }
+  const baseItems = historical ? new Map(previous.map((i) => [i.kind + ':' + i.key, i])) : null;
+  function put(kind, key, bytes, fields) {
+    const identity = kind + ':' + key;
+    if (ids.has(identity)) reject(400, '同一文档中出现重复的 PS 图层 ID');
+    ids.add(identity);
+    const hash = s.save(bytes);
+    const old = baseItems?.get(identity);
+    const version =
+      old && s.one('SELECT hash FROM versions WHERE id=?', old.version)?.hash === hash
+        ? { id: old.id, version: old.version, number: old.number }
+        : c.version(doc, kind, key, hash, user, note);
+    items.push({ ...version, kind, key, ...fields });
+  }
+  for (const b of parsed.artboards) {
+    put('board', b.id, b.preview, {
+      name: b.name,
+      path: 'previews/' + b.id + '.png',
+      x: b.x,
+      y: b.y,
+      width: b.width,
+      height: b.height,
+      layers: [...b.texts, ...b.layers]
+    });
+    for (const slice of b.slices) {
+      const name = safePath(slice.path);
+      if (paths.has(name.toLowerCase())) reject(400, '不同切图导出路径重复');
+      paths.add(name.toLowerCase());
+      put('slice', String(slice.layerId), slice.bytes, {
+        name: slice.name,
+        path: name,
+        board: b.id,
+        x: slice.x,
+        y: slice.y,
+        width: slice.width,
+        height: slice.height
+      });
+    }
+  }
+  if (source) {
+    const name = sourceName(source);
+    put('source', 'source', source.buffer, {
+      name,
+      path: name,
+      hasPreview: !!parsed.sourcePreview
+    });
+    if (parsed.sourcePreview)
+      s.run(
+        'INSERT OR IGNORE INTO source_previews VALUES(?,?)',
+        items.at(-1).version,
+        s.save(parsed.sourcePreview)
+      );
+  } else if (prior) {
+    const old = previous.find((i) => i.kind === 'source');
+    if (old) items.push(old);
+  }
+  if (selectedBoards) {
+    for (const old of previous) {
+      if (old.kind === 'source' || ids.has(old.kind + ':' + old.key)) continue;
+      if (outsideBoards(old, selectedBoards)) {
+        if (old.kind === 'slice' && paths.has(old.path.toLowerCase()))
+          reject(409, '新切图路径与保留画板的切图重名');
+        items.push(old);
+      }
+    }
+  }
+  if (prior) {
+    const oldBoards = new Map(
+      previous.filter((i) => i.kind === 'board' && i.packs).map((i) => [i.version, i.packs])
+    );
+    for (const item of items)
+      if (item.kind === 'board' && oldBoards.has(item.version))
+        item.packs = oldBoards.get(item.version);
+  }
+  return items;
+}
+export function installImports(app, s, c, access) {
+  s.run(
+    'CREATE TABLE IF NOT EXISTS source_previews(version INTEGER PRIMARY KEY REFERENCES versions,hash TEXT NOT NULL)'
+  );
+  s.run(
+    'CREATE TABLE IF NOT EXISTS initial_imports(pid INTEGER,digest TEXT,doc INTEGER REFERENCES documents,release INTEGER REFERENCES releases,PRIMARY KEY(pid,digest))'
+  );
+  const canUpload = (req, res, next) => {
+    access(req, req.params.pid, 'upload');
+    next();
+  };
+  app.post(
+    '/api/projects/:pid/import',
+    canUpload,
+    upload.fields([
+      { name: 'archive', maxCount: 1 },
+      { name: 'source', maxCount: 1 }
+    ]),
+    async (req, res) => {
+      const { pid } = req.params,
+        archive = req.files.archive?.[0],
+        source = req.files.source?.[0],
+        note = text(req.body.note, '版本说明', 1000);
+      const raster = req.body.format === 'image';
+      if (raster && !source) reject(400, '请选择独立设计稿或图片');
+      if (!raster && !archive) reject(400, '请选择 PS 导出 ZIP 或文件夹');
+      if (source) sourceName(source);
+      const existing = req.body.doc ? c.document(req, req.body.doc, 'upload').doc : null;
+      if (existing && existing.pid !== Number(pid)) reject(404, '目标文件不在当前项目');
+      const base = existing ? c.editingBase(existing.id, req.body.base, req.body.head) : null;
+      const previousSource =
+        base && !source ? JSON.parse(base.items).find((i) => i.kind === 'source') : null;
+      const metadataSource =
+        source?.buffer ?? (previousSource ? fs.readFileSync(c.file(previousSource)) : undefined);
+      let parsed;
+      if (raster) {
+        if (base && !JSON.parse(base.items).some((i) => i.kind === 'board' && i.key === 'image'))
+          reject(400, '此文档使用 PS 交付包，请选择 ZIP 或文件夹');
+        parsed = await runWorker(new URL('./standalone-worker.js', import.meta.url), {
+          source: source.buffer,
+          name: sourceName(source)
+        });
+      } else
+        parsed = await runWorker(new URL('./delivery-worker.js', import.meta.url), {
+          archive: archive.buffer,
+          source: metadataSource
+        });
+      access(req, pid, 'upload');
+      if (existing) c.editingBase(existing.id, req.body.base, req.body.head);
+      if (!raster) {
+        const review = checkImportScope(req, parsed, base, archive.buffer, source);
+        if (review) return res.json({ review });
+      } else if (req.body.intent || req.body.scope || req.body.reviewToken)
+        reject(400, '独立设计文件无需选择画板范围');
+      const fingerprint = existing ? null : deliveryDigest(parsed, source);
+      const result = s.transaction(() => {
+        access(req, pid, 'upload');
+        if (!existing) {
+          const match = s.one(
+            'SELECT doc,release FROM initial_imports WHERE pid=? AND digest=?',
+            pid,
+            fingerprint
+          );
+          if (match) return { doc: match.doc, id: match.release, duplicate: true };
+        }
+        const doc =
+          existing?.id ??
+          s.insert(
+            'INSERT INTO documents(id,pid,name) VALUES(?,?,?)',
+            s.nextNumber('documents', s.one('SELECT max(id) AS n FROM documents').n),
+            pid,
+            parsed.document
+          );
+        const prior = existing ? c.editingBase(doc, req.body.base, req.body.head) : null;
+        const historical =
+          prior && req.body.head !== undefined && Number(req.body.head) !== prior.id;
+        const items = importedItems(
+          s,
+          c,
+          doc,
+          parsed,
+          source,
+          prior,
+          req.user.id,
+          note,
+          historical
+        );
+        const result = c.draft(
+          doc,
+          prior,
+          items,
+          req.user.id,
+          note,
+          historical ? prior.number : null
+        );
+        if (!existing)
+          s.run('INSERT INTO initial_imports VALUES(?,?,?,?)', pid, fingerprint, doc, result.id);
+        return result;
+      });
+      res.json({ ...result, warnings: parsed.warnings });
+    }
+  );
+}

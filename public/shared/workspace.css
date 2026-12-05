@@ -1,0 +1,97 @@
+﻿.workspace-bar {
+  background: var(--rail);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 32px;
+  gap: 12px;
+}
+.shell-actions,
+.account-bar,
+.project-header-meta,
+.mobile-project-tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.workspace-bar button {
+  background: transparent;
+  border-color: #667d6e;
+  color: #eff5ef;
+}
+.workspace-bar button:hover {
+  background: #344c3e;
+}
+.account-bar {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.account-bar .exit {
+  padding: 6px 9px;
+}
+.project-bar {
+  min-height: 65px;
+  height: auto;
+  padding-block: 10px;
+  gap: 12px;
+}
+.project-bar .crumb,
+.header-owner {
+  overflow-wrap: anywhere;
+}
+.header-owner {
+  color: var(--forest);
+  font-weight: 600;
+}
+.project-header-meta {
+  justify-content: flex-end;
+}
+.mobile-project-tools {
+  display: none;
+}
+:where(button, input, select, a):focus-visible {
+  outline: 2px solid #427e52;
+  outline-offset: 2px;
+}
+.workspace-bar :focus-visible,
+.sidebar :focus-visible {
+  outline-color: #c9ed9f;
+}
+@media (max-width: 600px) {
+  .workspace-bar {
+    padding: 10px 16px;
+    flex-wrap: wrap;
+  }
+  .shell-actions {
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .workspace-bar button,
+  .project-bar button,
+  .mobile-project-tools button {
+    min-height: 44px;
+  }
+  .account-bar {
+    gap: 5px;
+  }
+  .project-bar {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .project-header-meta {
+    flex: 1;
+    flex-wrap: wrap;
+  }
+  .mobile-project-tools {
+    display: flex;
+    padding: 8px 14px;
+    gap: 6px;
+  }
+  .mobile-project-tools button {
+    min-width: 0;
+  }
+  .mobile-project-tools button:first-child {
+    flex: none;
+  }
+}

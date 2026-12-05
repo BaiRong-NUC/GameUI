@@ -1,0 +1,150 @@
+import { api, button, el, field, handle, notice, select } from '../shared/ui.js';
+import { avatar } from '../identity/avatars.js';
+import { roleName } from '../identity/roles.js';
+import { invite } from './invite.js';
+import { inviteToWorkspace } from './workspace-invites.js';
+import { memberList } from './roster.js';
+
+export function memberSettings(user, projects, initialId, projectLabel) {
+  const panel = el('section', null, 'member-settings');
+  const heading = el('header', null, 'settings-heading');
+  const title = el('div');
+  title.append(el('p', '设置', 'eyebrow'), el('h1', '成员管理'));
+  heading.append(title);
+  if (user.admin) heading.append(button('邀请注册工作台', inviteToWorkspace, 'primary'));
+  panel.append(heading);
+  const directory = el('section', null, 'settings-section');
+  const accounts = el('div', null, 'account-list');
+  let directoryRequest = 0;
+  async function loadAccounts() {
+    if (!user.admin) return;
+    const ticket = ++directoryRequest;
+    try {
+      const [{ members: users }, catalogue] = await Promise.all([
+        api('/settings/members'),
+        api('/projects')
+      ]);
+      if (ticket !== directoryRequest) return;
+      const opened = new Set(
+        [...accounts.querySelectorAll('details[open]')].map((d) => d.dataset.uid)
+      );
+      accounts.replaceChildren();
+      for (const account of users) {
+        const card = el('details', null, 'account-card'),
+          name = el('summary', null, 'account-name');
+        card.dataset.uid = account.id;
+        card.open = opened.has(String(account.id));
+        name.append(avatar(account), el('b', account.name));
+        if (account.admin) name.append(el('small', '工作台管理员'));
+        name.append(
+          el(
+            'span',
+            account.projects.length ? `${account.projects.length} 个项目` : '未加入项目',
+            'project-count'
+          )
+        );
+        const list = el('div', null, 'account-projects');
+        card.append(name, list);
+        if (!account.projects.length) {
+          const row = el('div', null, 'account-project muted');
+          row.append(el('span', '暂无项目权限'));
+          list.append(row);
+        }
+        for (const m of account.projects) {
+          const row = el('div', null, 'account-project');
+          const lead = catalogue.find((p) => p.id === m.id)?.lead;
+          row.append(
+            el('span', projectLabel(m)),
+            el('span', (lead?.id === account.id ? '负责' : '参与') + ' · ' + roleName[m.role])
+          );
+          if (!account.admin) {
+            const role = select(
+              Object.entries(roleName).filter(([key]) => key !== 'owner' || m.role === key),
+              m.role
+            );
+            role.querySelector('[value=owner]')?.setAttribute('disabled', '');
+            role.setAttribute('aria-label', `${account.name} 在 ${projectLabel(m)} 的权限`);
+            const save = button('保存权限', async () => {
+              save.disabled = true;
+              try {
+                await api(`/projects/${m.id}/members/${account.id}`, { role: role.value }, 'PATCH');
+                await refresh();
+                notice(`${account.name} 的项目权限已保存`);
+              } finally {
+                save.disabled = role.value === m.role;
+              }
+            });
+            save.disabled = true;
+            role.onchange = () => {
+              save.disabled = role.value === m.role;
+            };
+            row.append(role, save);
+          }
+          list.append(row);
+        }
+        accounts.append(card);
+      }
+    } catch (error) {
+      if (ticket !== directoryRequest) return;
+      accounts.replaceChildren(
+        el('p', error.message, 'error'),
+        button('重新加载账号', loadAccounts)
+      );
+    }
+  }
+  if (user.admin) {
+    directory.append(el('h2', '工作台账号'), accounts);
+    panel.append(directory);
+    accounts.append(el('p', '正在加载账号…', 'muted'));
+    loadAccounts();
+  }
+  const section = el('section', null, 'settings-section');
+  section.append(el('h2', '项目授权'));
+  panel.append(section);
+  if (!projects.length) {
+    section.append(el('p', '暂无可管理的项目', 'muted'));
+    return panel;
+  }
+  const selector = select(
+    projects.map((p) => [p.id, projectLabel(p)]),
+    projects.some((p) => p.id === initialId) ? initialId : projects[0].id
+  );
+  const bar = el('div', null, 'settings-tools');
+  bar.append(
+    field('管理项目', selector),
+    button('邀请成员', () => {
+      invite(Number(selector.value), selector.selectedOptions[0].textContent);
+      document.querySelector('#dialog').addEventListener('close', refresh, { once: true });
+    })
+  );
+  const roster = el('div');
+  section.append(bar, roster);
+  let request = 0;
+  async function loadMembers() {
+    const pid = Number(selector.value),
+      ticket = ++request;
+    roster.replaceChildren(el('p', '正在加载项目成员…', 'muted'));
+    try {
+      const data = await api(`/projects/${pid}/members`);
+      if (ticket !== request) return;
+      roster.replaceChildren(
+        memberList(pid, data, async () => {
+          await Promise.all([loadMembers(), loadAccounts()]);
+        })
+      );
+    } catch (error) {
+      if (ticket === request)
+        roster.replaceChildren(
+          el('p', error.message, 'error'),
+          button('重新加载成员', loadMembers)
+        );
+    }
+  }
+  async function refresh() {
+    if (panel.isConnected) await Promise.all([loadMembers(), loadAccounts()]);
+  }
+  bar.append(button('刷新成员', refresh));
+  selector.onchange = handle(loadMembers);
+  loadMembers();
+  return panel;
+}

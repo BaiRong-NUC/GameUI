@@ -1,0 +1,476 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
+import { chromium } from 'playwright-core';
+import { unzipSync, zipSync, strToU8, strFromU8 } from 'fflate';
+import { fixture } from './fixture.js';
+import { service } from './service.js';
+
+test('项目库、成员管理和设计文件 · 权限、路由、分组、乱序响应与双尺寸实屏', async (t) => {
+  const root = path.resolve('.test-runs');
+  fs.mkdirSync(root, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(root, 'project-navigation-'));
+  const server = service(path.join(dir, 'data'));
+  await server.start();
+  t.after(server.stop);
+  const browser = await chromium.launch(
+    process.env.GAMEUI_BROWSER
+      ? { executablePath: process.env.GAMEUI_BROWSER }
+      : { channel: 'msedge' }
+  );
+  t.after(() => browser.close());
+  const admin = await browser.newContext({ baseURL: server.url });
+  const ctx = await browser.newContext({
+    baseURL: server.url,
+    locale: 'zh-CN',
+    hasTouch: true,
+    viewport: { width: 1440, height: 900 }
+  });
+  const password = randomUUID();
+  const post = async (context, route, options) => {
+    const response = await context.request.post('/api' + route, options);
+    assert.ok(response.ok(), `${route}: ${await response.text()}`);
+    return response.json();
+  };
+  await post(admin, '/setup', { data: { name: '沈青', password } });
+  const files = await fixture(dir);
+  const entries = unzipSync(fs.readFileSync(files.v1)),
+    manifestPath = Object.keys(entries).find((key) => key.endsWith('manifest.json'));
+  const manifest = JSON.parse(strFromU8(entries[manifestPath]).replace(/^\uFEFF/, ''));
+  const names = ['雾岭勘探', '雾岭勘探', '雾岭勘探外传', '白塔'],
+    docs = [
+      '雾岭勘探 · 营地与工坊交互全状态设计交付稿.psd',
+      '地图界面.psd',
+      '外传界面.psd',
+      '白塔界面.psd'
+    ];
+  const ids = [],
+    releases = [];
+  for (const [i, name] of names.entries()) {
+    const { id } = await post(admin, '/projects', { data: { name } });
+    ids.push(id);
+    entries[manifestPath] = strToU8(JSON.stringify({ ...manifest, document: docs[i] }));
+    const release = await post(admin, `/projects/${id}/import`, {
+      multipart: {
+        note: '界面首版交付',
+        archive: {
+          name: 'delivery.zip',
+          mimeType: 'application/zip',
+          buffer: Buffer.from(zipSync(entries))
+        }
+      }
+    });
+    releases.push(release.id);
+    await post(admin, `/releases/${release.id}/confirm`, { data: {} });
+    if (i < 3) {
+      const { token } = await post(admin, `/projects/${id}/invites`, {
+        data: { role: i === 0 ? 'designer' : 'viewer' }
+      });
+      await post(ctx, `/invites/${token}/accept`, { data: { name: '林舟', password } });
+    }
+  }
+  const labels = [`${names[0]} · #${ids[0]}`, `${names[1]} · #${ids[1]}`, names[2], names[3]];
+  const member = (await (await ctx.request.get('/api/session')).json()).user;
+  const patch = async (url, data) =>
+    assert.ok((await admin.request.patch('/api' + url, { data })).ok());
+  await patch(`/projects/${ids[0]}/lead`, { uid: member.id });
+  await patch(`/projects/${ids[2]}/lead`, { uid: null });
+  const zero = await browser.newContext({ baseURL: server.url });
+  const registration = await post(admin, '/workspace-invites', { data: {} });
+  await post(zero, `/workspace-invites/${registration.token}/accept`, {
+    data: { name: '周宁', password }
+  });
+  const extra = ['龙门工坊入口.psd', '地图导航.psd'];
+  for (const name of extra) {
+    entries[manifestPath] = strToU8(JSON.stringify({ ...manifest, document: name }));
+    const uploaded = await post(admin, `/projects/${ids[0]}/import`, {
+      multipart: {
+        note: '交互设计',
+        archive: {
+          name: 'delivery.zip',
+          mimeType: 'application/zip',
+          buffer: Buffer.from(zipSync(entries))
+        }
+      }
+    });
+    await post(admin, `/releases/${uploaded.id}/confirm`, { data: {} });
+  }
+  const page = await ctx.newPage(),
+    rootPage = await admin.newPage(),
+    errors = [];
+  for (const p of [page, rootPage]) {
+    p.setDefaultTimeout(10000);
+    p.on('pageerror', (e) => errors.push(e.message));
+  }
+  const click = (p, name) => p.getByRole('button', { name, exact: true }).click();
+  const heading = (p, name) => p.getByRole('heading', { name, exact: true }).waitFor();
+  const choices = page.locator('.project-choice');
+  const search = page.getByLabel('搜索项目名称'),
+    sort = page.getByLabel('项目排序');
+  const shot = async (p, name) => {
+    assert.ok(
+      await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      '横向溢出 ' + name
+    );
+    await p.screenshot({ path: path.join(dir, name + '.png') });
+  };
+  async function verifyProjectLabel(p, id, expected, documentName, singleVisible = false) {
+    for (const [size, width, height] of [
+      ['desktop', 1440, 900],
+      ['narrow', 360, 800]
+    ]) {
+      await p.setViewportSize({ width, height });
+      await p.goto('/');
+      const card = p.locator(`.project-choice[data-project="${id}"]`);
+      await card.waitFor();
+      const label = await card.innerText();
+      assert.equal(label, expected);
+      if (singleVisible) assert.equal(await p.locator('.project-choice').count(), 1);
+      const prefix = `${size}-${singleVisible ? 'single' : 'duplicates'}-${id}`;
+      await shot(p, prefix + '-library');
+      await card.click();
+      for (const entry of ['card', 'reload', 'direct']) {
+        if (entry === 'reload') await p.reload();
+        if (entry === 'direct') {
+          await p.goto('/');
+          await p.goto('/?project=' + id);
+        }
+        await heading(p, documentName);
+        assert.equal(new URL(p.url()).searchParams.get('project'), String(id));
+        const rail = p.locator('.project-rail-title'),
+          crumb = p.locator('.project-bar .crumb');
+        assert.equal(await rail.textContent(), label);
+        assert.equal(await rail.isVisible(), size === 'desktop');
+        assert.ok(await crumb.isVisible());
+        assert.equal((await crumb.innerText()).replace(/^设计工作台\s*\/\s*/, ''), label);
+        await shot(p, `${prefix}-${entry}`);
+      }
+      t.diagnostic(`${prefix} 卡片、刷新和直达均显示「${label}」，文件为「${documentName}」`);
+    }
+  }
+  await page.goto('/');
+  await heading(page, '项目库');
+  await sort.click();
+  assert.ok(await sort.evaluate((node) => node.matches(':open')));
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await choices.allTextContents(), labels.slice(0, 3));
+  assert.equal(await page.getByRole('button', { name: '新建项目' }).count(), 0);
+  await search.fill('不存在');
+  await heading(page, '没有匹配的项目');
+  await click(page, '清空搜索');
+  await search.fill('外传');
+  await search.press('Enter');
+  await heading(page, docs[2]);
+  await page.getByText('项目负责人 · 暂未指定', { exact: true }).waitFor();
+  await page.reload();
+  await heading(page, docs[2]);
+  await click(page, '返回项目库');
+  assert.equal(await search.inputValue(), '外传');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), names[2]);
+  await click(page, '清空搜索');
+  await click(page, '置顶 ' + labels[1]);
+  await sort.selectOption('recent');
+  await page.reload();
+  await heading(page, '项目库');
+  await rootPage.goto('/');
+  await heading(rootPage, '项目库');
+  assert.equal(await rootPage.getByLabel('项目排序').inputValue(), 'name');
+  assert.equal(await rootPage.getByRole('button', { name: /^取消置顶/ }).count(), 0);
+  assert.equal(await sort.inputValue(), 'recent');
+  assert.deepEqual(await choices.allTextContents(), [labels[1], labels[2], labels[0]]);
+  await click(page, '取消置顶 ' + labels[1]);
+  await sort.selectOption('name');
+  for (const [size, width, height] of [
+    ['desktop', 1440, 900],
+    ['narrow', 360, 800]
+  ]) {
+    await page.setViewportSize({ width, height });
+    await search.focus();
+    await search.press('ArrowDown');
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), labels[0]);
+    assert.deepEqual(await page.locator('.library-owner').allTextContents(), [
+      '负责人 · 林舟',
+      '负责人 · 沈青',
+      '负责人 · 暂未指定'
+    ]);
+    await shot(page, size + '-library');
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await click(page, labels[0]);
+  await page.getByText('项目负责人 · 林舟', { exact: true }).waitFor();
+  await click(page, '返回项目库');
+  await page.goBack();
+  await page.getByText('项目负责人 · 林舟').waitFor();
+  await page.reload();
+  await page.getByText('项目负责人 · 林舟').waitFor();
+  await page.goForward();
+  await heading(page, '项目库');
+  await click(page, labels[0]);
+  await heading(page, extra[1]);
+  const pane = page.locator('.file-pane:visible');
+  async function group(name) {
+    await click(page, '新建分组');
+    await page.getByLabel('分组名称').fill(name);
+    await click(page, '保存分组');
+    await page.getByRole('dialog', { name: '新建分组' }).waitFor({ state: 'hidden' });
+    await pane.getByRole('button', { name: '管理分组 ' + name, exact: true }).waitFor();
+  }
+  async function move(name, target) {
+    await click(page, '移动文件 ' + name);
+    await page.getByLabel('目标分组').selectOption({ label: target });
+    await click(page, '保存位置');
+    await pane
+      .locator('.file-group')
+      .filter({ has: page.getByText(target, { exact: true }) })
+      .getByRole('button', { name, exact: true })
+      .waitFor();
+  }
+  await group('主线界面');
+  await group('地图与导航');
+  await move(docs[0], '主线界面');
+  await move(extra[0], '主线界面');
+  await move(extra[1], '地图与导航');
+  await page.getByLabel('文件排序').selectOption('updated');
+  let mainGroup = pane
+    .locator('.file-group')
+    .filter({ has: page.getByRole('button', { name: '管理分组 主线界面' }) });
+  await page.waitForFunction(
+    (name) =>
+      [...document.querySelectorAll('.file-group')]
+        .find((g) => g.querySelector('b').textContent === '主线界面')
+        ?.querySelector('.doc-link')?.textContent === name,
+    extra[0]
+  );
+  assert.deepEqual(await mainGroup.locator('.doc-link').allTextContents(), [extra[0], docs[0]]);
+  await page.getByLabel('文件排序').selectOption('name');
+  await page.waitForFunction(
+    (name) =>
+      [...document.querySelectorAll('.file-group')]
+        .find((g) => g.querySelector('b').textContent === '主线界面')
+        ?.querySelector('.doc-link')?.textContent === name,
+    docs[0]
+  );
+  assert.deepEqual(await mainGroup.locator('.doc-link').allTextContents(), [docs[0], extra[0]]);
+  await click(page, docs[0]);
+  await heading(page, docs[0]);
+  const groupToggle = page.getByRole('button', { name: '主线界面，2 个文件' });
+  await groupToggle.click();
+  const fileSearch = page.getByLabel('搜索当前项目文件');
+  await fileSearch.fill('营地');
+  await pane.getByRole('button', { name: docs[0], exact: true }).waitFor();
+  await fileSearch.fill('未命中');
+  await pane.getByText('没有匹配的文件').waitFor();
+  await heading(page, docs[0]);
+  await click(page, '清空搜索');
+  await groupToggle.waitFor();
+  assert.equal(await groupToggle.getAttribute('aria-expanded'), 'false');
+  await groupToggle.click();
+  await page.locator('.surface > img').evaluate((img) => img.decode());
+  await shot(page, 'desktop-files');
+  await page.setViewportSize({ width: 360, height: 800 });
+  const trigger = page.locator('.file-drawer-trigger');
+  await shot(page, 'narrow-workspace');
+  await trigger.click();
+  await shot(page, 'narrow-files');
+  await page.keyboard.press('Escape');
+  assert.ok(await trigger.evaluate((n) => n === document.activeElement));
+  await trigger.click();
+  await click(page, extra[0]);
+  await heading(page, extra[0]);
+  await page.locator('.file-drawer').waitFor({ state: 'hidden' });
+  assert.ok(await trigger.evaluate((n) => n === document.activeElement));
+  await trigger.click();
+  await click(page, '管理分组 主线界面');
+  await click(page, '重命名分组');
+  await page.getByLabel('分组名称').fill('地图与导航');
+  await click(page, '保存分组');
+  await page.locator('#dialog .error').filter({ hasText: /./ }).waitFor();
+  await page.getByLabel('分组名称').fill('营地交互');
+  await click(page, '保存分组');
+  await click(page, '管理分组 营地交互');
+  await click(page, '删除分组');
+  await click(page, '确认删除分组');
+  await pane.getByRole('button', { name: '未分组，2 个文件' }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await trigger.click();
+  await pane.getByRole('button', { name: '未分组，2 个文件' }).waitFor();
+  assert.equal(await pane.getByRole('button', { name: '管理分组 营地交互' }).count(), 0);
+  await page.keyboard.press('Escape');
+  await rootPage.goto('/');
+  await heading(rootPage, '项目库');
+  await rootPage.getByRole('button', { name: '新建项目' }).waitFor();
+  await click(rootPage, '设置');
+  await heading(rootPage, '成员管理');
+  const account = rootPage
+    .locator('.account-card')
+    .filter({ has: rootPage.getByText('林舟', { exact: true }) });
+  assert.equal(await account.locator('.account-project:visible').count(), 0);
+  await account.locator('summary').click();
+  for (const item of [
+    [labels[0], '负责 · 美术'],
+    [labels[1], '参与 · 访客']
+  ])
+    await account
+      .locator('.account-project')
+      .filter({ hasText: item[0] })
+      .getByText(item[1])
+      .waitFor();
+  await rootPage.getByText('未加入项目', { exact: true }).waitFor();
+  const permission = account.getByLabel(`林舟 在 ${labels[1]} 的权限`);
+  await permission.selectOption('developer');
+  await account
+    .locator('.account-project')
+    .filter({ hasText: labels[1] })
+    .getByRole('button', { name: '保存权限' })
+    .click();
+  await account.getByText('参与 · 研发').waitFor();
+  assert.equal((await (await ctx.request.get(`/api/projects/${ids[1]}`)).json()).role, 'developer');
+  await permission.selectOption('viewer');
+  await account
+    .locator('.account-project')
+    .filter({ hasText: labels[1] })
+    .getByRole('button', { name: '保存权限' })
+    .click();
+  await account.getByText('参与 · 访客').waitFor();
+  for (const [size, width, height] of [
+    ['desktop', 1440, 900],
+    ['narrow', 360, 800]
+  ]) {
+    await rootPage.setViewportSize({ width, height });
+    await shot(rootPage, size + '-members');
+  }
+  await click(rootPage, '邀请注册工作台');
+  const pending = Promise.withResolvers();
+  await rootPage.route(
+    '**/api/workspace-invites',
+    async (route) => {
+      await pending.promise;
+      await route.abort();
+    },
+    { times: 1 }
+  );
+  await click(rootPage, '生成注册链接');
+  await rootPage.getByRole('button', { name: '生成中…' }).waitFor();
+  pending.resolve();
+  await rootPage.locator('#dialog .error').filter({ hasText: /./ }).waitFor();
+  await click(rootPage, '生成注册链接');
+  const link = await rootPage.getByLabel('邀请链接').inputValue();
+  await admin.grantPermissions(['clipboard-read', 'clipboard-write']);
+  // Simulate a denied clipboard write, then retry against the real browser clipboard.
+  await rootPage.evaluate(() =>
+    Object.defineProperty(navigator.clipboard, 'writeText', {
+      value: async () => {
+        throw new Error('denied');
+      },
+      configurable: true
+    })
+  );
+  await click(rootPage, '复制链接');
+  await rootPage.getByText('复制失败，请手动复制已选中的链接。').waitFor();
+  assert.ok(
+    await rootPage
+      .getByLabel('邀请链接')
+      .evaluate((box) => box.selectionEnd - box.selectionStart === box.value.length)
+  );
+  await rootPage.evaluate(() => delete navigator.clipboard.writeText);
+  await click(rootPage, '复制链接');
+  await rootPage.getByRole('button', { name: '已复制' }).waitFor();
+  assert.equal(await rootPage.evaluate(() => navigator.clipboard.readText()), link);
+  await click(rootPage, '关闭');
+  assert.equal(await rootPage.evaluate(() => document.activeElement.textContent), '邀请注册工作台');
+  // A library long enough to scroll should restore the card as well as its viewport position.
+  for (let n = 1; n <= 12; n++) await post(admin, '/projects', { data: { name: '归档项目 ' + n } });
+  await rootPage.goto('/');
+  await heading(rootPage, '项目库');
+  const archived = rootPage.getByRole('button', { name: '归档项目 12', exact: true });
+  await archived.scrollIntoViewIfNeeded();
+  const scrollBefore = await rootPage.evaluate(() => scrollY);
+  assert.ok(scrollBefore > 0);
+  await archived.click();
+  await heading(rootPage, '项目还没有可查看的交付');
+  await click(rootPage, '返回项目库');
+  assert.ok(await archived.evaluate((node) => node === document.activeElement));
+  assert.ok(Math.abs((await rootPage.evaluate(() => scrollY)) - scrollBefore) < 2);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await click(page, '返回项目库');
+  for (const endpoint of [`/api/projects/${ids[1]}/documents`, `/api/releases/${releases[1]}`]) {
+    const arrived = Promise.withResolvers(),
+      resume = Promise.withResolvers();
+    await page.route(
+      '**' + endpoint,
+      async (route) => {
+        const response = await route.fetch();
+        arrived.resolve();
+        await resume.promise;
+        await route.fulfill({ response });
+      },
+      { times: 1 }
+    );
+    await click(page, labels[1]);
+    await arrived.promise;
+    await click(page, '返回项目库');
+    await click(page, labels[2]);
+    await heading(page, docs[2]);
+    const finished = page.waitForEvent(
+      'requestfinished',
+      (r) => new URL(r.url()).pathname === endpoint
+    );
+    resume.resolve();
+    await finished;
+    await heading(page, docs[2]);
+    await click(page, '返回项目库');
+  }
+  await page.goto('/?project=' + ids[3]);
+  await heading(page, '项目库');
+  assert.equal(new URL(page.url()).searchParams.has('project'), false);
+  await page.goto('/?settings=members');
+  await heading(page, '项目库');
+  assert.equal(await page.locator('.member-settings').count(), 0);
+  await page.goto('/?project=' + ids[1]);
+  await heading(page, docs[1]);
+  assert.equal(await page.getByRole('button', { name: '新建分组' }).count(), 0);
+  // Legacy non-root owners are provisioned outside the three assignable member roles.
+  const db = new DatabaseSync(path.join(dir, 'data', 'studio.sqlite'));
+  try {
+    db.prepare("UPDATE members SET role='owner' WHERE pid=? AND uid=?").run(ids[0], member.id);
+  } finally {
+    db.close();
+  }
+  await page.reload();
+  await click(page, '设置');
+  await heading(page, '成员管理');
+  assert.deepEqual(await page.getByLabel('管理项目').locator('option').allTextContents(), [
+    labels[0]
+  ]);
+  assert.equal(await page.locator('.account-card').count(), 0);
+  assert.equal(await page.getByRole('button', { name: '邀请注册工作台' }).count(), 0);
+  await click(page, '邀请成员');
+  await click(page, '生成邀请链接');
+  await page.getByLabel('邀请链接').waitFor();
+  await click(page, '关闭');
+  assert.equal((await ctx.request.get('/api/settings/members')).status(), 403);
+  assert.equal((await ctx.request.get(`/api/projects/${ids[1]}/members`)).status(), 403);
+  await click(page, '项目库');
+  for (const id of ids.slice(0, 3))
+    assert.ok((await admin.request.delete(`/api/projects/${id}/members/${member.id}`)).ok());
+  await click(page, labels[0]);
+  await heading(page, '暂无可访问的项目');
+  assert.equal(await choices.count(), 0);
+  await verifyProjectLabel(rootPage, ids[0], labels[0], extra[1]);
+  await verifyProjectLabel(rootPage, ids[1], labels[1], docs[1]);
+  const { token } = await post(admin, `/projects/${ids[1]}/invites`, { data: { role: 'viewer' } });
+  await post(zero, `/invites/${token}/accept`, { data: {} });
+  const singlePage = await zero.newPage();
+  singlePage.on('pageerror', (e) => errors.push(e.message));
+  await verifyProjectLabel(singlePage, ids[1], names[1], docs[1], true);
+  await singlePage.goto('/?project=' + ids[0]);
+  await heading(singlePage, '项目库');
+  assert.equal(new URL(singlePage.url()).searchParams.has('project'), false);
+  assert.deepEqual(await singlePage.locator('.project-choice').allTextContents(), [names[1]]);
+  assert.deepEqual(errors, []);
+  console.log(`项目库、成员与文件验收 ${server.url} ${dir}`);
+});

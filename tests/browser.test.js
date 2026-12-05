@@ -5,6 +5,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { chromium } from 'playwright-core';
 import { checkBrowserCorrections } from './browser-corrections.js';
+import { checkCommentNavigation } from './browser-comment-navigation.js';
 import { checkScopeDialog } from './browser-scope.js';
 import { unzipSync } from 'fflate';
 import { fixture } from './fixture.js';
@@ -45,11 +46,12 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
   const admin = await page();
   await signup(admin, server.url, '项目管理', '建立工作台');
   await admin.getByRole('button', { name: '新建项目', exact: true }).click();
-  await admin.getByLabel('项目名称').fill('雾岭勘探 · 设计组');
+  await admin.getByLabel('项目名称', { exact: true }).fill('雾岭勘探 · 设计组');
   await click(admin, '创建项目');
+  await click(admin, '设置');
   async function join(role, name) {
     await click(admin, '邀请成员');
-    await admin.getByLabel('项目角色').selectOption(role);
+    await admin.getByRole('dialog').getByLabel('项目角色').selectOption(role);
     await click(admin, '生成邀请链接');
     const url = await admin.getByLabel('邀请链接').inputValue();
     await click(admin, '关闭');
@@ -59,6 +61,7 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
   }
   const artist = await join('designer', '美术验收'),
     dev = await join('developer', '研发验收');
+  await click(admin, '返回项目');
   async function publish(zip, note, first) {
     await click(artist, first ? '新增设计文件' : '为此文件导入新版');
     let uploadPath = zip;
@@ -134,6 +137,7 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
   await dev.getByRole('button', { name: /核对地图导航标记/ }).waitFor();
   await layers.selectOption(await option.getAttribute('value'));
   await dev.screenshot({ path: path.join(dir, 'board.png') });
+  await checkCommentNavigation({ admin, artist, dev, dir, click });
   await click(dev, '版本对比');
   await dev.getByRole('heading', { name: /交付 V1/ }).waitFor();
   await dev.waitForFunction(
@@ -159,7 +163,7 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
   await dev.getByText('修改 1 项').click();
   await dev.screenshot({ path: path.join(dir, 'release.png') });
   await checkBrowserCorrections({ admin, artist, dev, dir, click, files });
-  await click(admin, '关闭');
+  await click(admin, '项目库');
   await checkScopeDialog({ page: admin, click, dir, files });
   assert.deepEqual(errors, []);
   console.log('浏览器验收截图和两张切图 ZIP：' + dir);
