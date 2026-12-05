@@ -141,13 +141,29 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
-.comments button {
+.comment-row {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-block: 6px;
+}
+.comment-row .error {
+  flex-basis: 100%;
+}
+.comment-preview {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
   white-space: normal;
   justify-content: flex-start;
   text-align: left;
-  width: 100%;
   font-size: 12px;
-  margin: 4px 0;
+  padding: 7px 9px;
+}
+.comment-row .danger-action {
+  padding: 7px 4px;
+  font-size: 12px;
 }
 .board-strip,
 .asset-tools {

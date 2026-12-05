@@ -1,4 +1,5 @@
 import { createCanvasView } from './canvas-view.js';
+import { boardComments } from './board-comments.js';
 import { el, button, field, select, image, input, assetUrl, api, notice } from './ui.js';
 
 export function boardView(parent, row, permissions, board, changeBoard) {
@@ -28,8 +29,7 @@ export function boardView(parent, row, permissions, board, changeBoard) {
   parent.append(grid);
   let mode = 'inspect',
     start = null,
-    draft = null,
-    disposed = false;
+    draft = null;
   const view = createCanvasView({
     viewport,
     board: surface,
@@ -186,38 +186,21 @@ export function boardView(parent, row, permissions, board, changeBoard) {
     selected.value = hit ? String(hit.i) : '';
     inspect();
   };
-  async function refresh() {
-    const all = await api(`/releases/${row.id}/comments`);
-    if (disposed) return;
-    const comments = all.filter((c) => c.board === board.id);
-    pins.replaceChildren();
-    commentList.replaceChildren();
-    if (!comments.length)
-      commentList.append(
-        el(
-          'p',
-          permissions.includes('comment')
-            ? '选择「标注」后，点击或拖框写下评论。'
-            : '此画板暂无标注。',
-          'muted'
-        )
-      );
-    comments.forEach((c, i) => {
-      const pin = el('span', String(i + 1), 'pin');
-      pin.style.left = (c.x / board.width) * 100 + '%';
-      pin.style.top = (c.y / board.height) * 100 + '%';
-      pins.append(pin);
-      const line = button(`${i + 1}  ${c.author} · ${c.body}`, () => {
-        const box = el('i', null, 'layer-box annotation');
-        position(box, { ...c, width: c.w, height: c.h });
-        overlay.replaceChildren(box);
-      });
-      commentList.append(line);
-    });
-  }
+  const refresh = boardComments({
+    release: row.id,
+    board,
+    canComment: permissions.includes('comment'),
+    list: commentList,
+    pins,
+    selectComment(c) {
+      const box = el('i', null, 'layer-box annotation');
+      position(box, { ...c, width: c.w, height: c.h });
+      overlay.replaceChildren(box);
+      return box;
+    }
+  });
   refresh().catch((e) => notice(e.message));
   return () => {
-    disposed = true;
     view.destroy();
   };
 }

@@ -374,6 +374,41 @@ dialog::backdrop {
 #dialog-body > p {
   margin: 10px 0;
 }
+.member-row,
+.member-edit,
+.invite-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.member-identity {
+  flex: 1 1 90px;
+  min-width: 0;
+  display: grid;
+  overflow-wrap: anywhere;
+}
+.member-row .danger-action {
+  margin-inline-start: auto;
+}
+.danger-action {
+  color: #99422e;
+  background: transparent;
+  border-color: transparent;
+}
+.danger-action:hover {
+  color: #802e21;
+  background: #faf0ec;
+  border-color: #e9c5b7;
+}
+.invites-title {
+  margin-top: 20px;
+}
+@media (max-width: 480px) {
+  .member-identity {
+    flex-basis: 100%;
+  }
+}
 .auth-wrap {
   min-height: 100vh;
   display: grid;
@@ -399,29 +434,10 @@ dialog::backdrop {
   color: #bfd0bd;
 }
 .auth-illustration {
-  position: absolute;
-  bottom: -55px;
-  right: 0;
-  width: 72%;
-  height: 40%;
-  transform: rotate(-17deg);
-}
-.auth-illustration i {
-  position: absolute;
-  inset: 25% 6%;
-  border-radius: 12px;
-  background:
-    repeating-linear-gradient(0deg, transparent 0 25px, #c6e5a630 26px 27px),
-    repeating-linear-gradient(90deg, transparent 0 25px, #c6e5a630 26px 27px), #476b52;
-  border: 1px solid #bdd3ac;
-  transform: skewX(20deg);
-}
-.auth-illustration i:nth-child(2) {
-  translate: -19px -24px;
-}
-.auth-illustration i:nth-child(3) {
-  translate: -38px -48px;
-  background-color: #375a42;
+  flex: 1;
+  margin: 18px -6% -8% 0;
+  background: url('/expedition-terrain.webp') right bottom / contain no-repeat;
+  pointer-events: none;
 }
 .auth-panel {
   margin: auto;
@@ -491,7 +507,9 @@ dialog[open] ~ #toast {
     white-space: normal;
   }
   .auth-illustration {
-    width: 34%;
+    position: absolute;
+    inset: 132px 24px 8px;
+    margin: 0;
   }
   .auth-panel {
     margin: 30px auto;
