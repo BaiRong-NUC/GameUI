@@ -362,7 +362,24 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   }
   await group('主线界面');
   await group('地图与导航');
-  await click(page, '管理分组 地图与导航');
+  const groupTrigger = pane.getByRole('button', { name: '管理分组 地图与导航' });
+  const firstOpen = await groupTrigger.evaluate(async (trigger) => {
+    const menu = trigger.popoverTargetElement;
+    trigger.click();
+    const visibleAtOrigin = () => {
+      const rect = menu.getBoundingClientRect();
+      return getComputedStyle(menu).visibility === 'visible' && rect.x < 2 && rect.y < 2;
+    };
+    const flashed = visibleAtOrigin();
+    await new Promise(requestAnimationFrame);
+    return {
+      flashed,
+      top: menu.getBoundingClientRect().top,
+      anchorBottom: trigger.getBoundingClientRect().bottom
+    };
+  });
+  assert.equal(firstOpen.flashed, false);
+  assert.ok(Math.abs(firstOpen.top - firstOpen.anchorBottom - 6) <= 1);
   await click(page, '新建子分组');
   await page.getByLabel('分组名称').fill('图标');
   await click(page, '保存分组');

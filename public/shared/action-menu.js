@@ -32,8 +32,14 @@ export function actionMenu(trigger, id, align = 'end') {
   menu.dataset.align = align;
   menu.setAttribute('aria-labelledby', trigger.id);
   trigger.setAttribute('popovertarget', id);
-  menu.addEventListener('toggle', () => {
-    if (menu.matches(':popover-open')) position(menu);
+  menu.addEventListener('beforetoggle', (event) => {
+    if (event.newState !== 'open') return;
+    menu.style.visibility = 'hidden';
+    requestAnimationFrame(() => {
+      if (!menu.matches(':popover-open')) return;
+      position(menu);
+      menu.style.removeProperty('visibility');
+    });
   });
   return menu;
 }
