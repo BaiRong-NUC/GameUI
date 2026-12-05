@@ -79,6 +79,8 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
   await click(admin, '设置');
   await click(admin, '邀请成员');
   await admin.getByRole('dialog').getByRole('radio', { name: '研发' }).check();
+  await admin.getByRole('dialog').getByText('查看已交付画板，下载切图').waitFor();
+  await admin.getByRole('dialog').screenshot({ path: path.join(dir, 'project-invite.png') });
   await click(admin, '生成邀请链接');
   const url = await admin.getByLabel('邀请链接').inputValue();
   await click(admin, '关闭');

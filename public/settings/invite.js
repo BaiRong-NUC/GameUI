@@ -1,17 +1,25 @@
 import { api, el, button, input, field, modal, form } from '../shared/ui.js';
 import { roleName } from '../identity/roles.js';
 
-export function invite(pid, projectName) {
-  const body = modal('邀请项目成员');
-  const panel = el('div', null, 'project-invite');
-  const context = el('p', null, 'invite-project-name');
-  context.append(el('span', '加入项目', 'muted'), el('strong', projectName));
+export function invitePanel(title, description) {
+  const body = modal(title);
+  const panel = el('div', null, 'member-invite');
+  const context = el('p', description, 'invite-context');
   const content = el('div', null, 'invite-content');
   panel.append(context, content);
   body.append(panel);
+  return { context, content };
+}
+
+export function invite(pid, projectName) {
+  const { context, content } = invitePanel('邀请项目成员', '加入项目 · ');
+  context.append(el('strong', projectName));
 
   const roles = el('fieldset', null, 'invite-roles');
   roles.append(el('legend', '项目角色'));
+  const options = el('div', null, 'invite-role-options');
+  const hint = el('p', '', 'invite-role-description');
+  hint.setAttribute('aria-live', 'polite');
   for (const [value, description] of [
     ['designer', '上传设计稿，确认版本交付'],
     ['developer', '查看已交付画板，下载切图'],
@@ -21,9 +29,14 @@ export function invite(pid, projectName) {
     const radio = input('role', 'radio', value);
     radio.checked = value === 'designer';
     radio.setAttribute('aria-label', roleName[value]);
-    label.append(el('strong', roleName[value]), el('span', description, 'muted'), radio);
-    roles.append(label);
+    if (radio.checked) hint.textContent = description;
+    radio.onchange = () => {
+      hint.textContent = description;
+    };
+    label.append(radio, el('span', roleName[value]));
+    options.append(label);
   }
+  roles.append(options, hint);
   form(
     content,
     '生成邀请链接',
@@ -31,13 +44,16 @@ export function invite(pid, projectName) {
       const result = await api(`/projects/${pid}/invites`, Object.fromEntries(data));
       const url = new URL(location.pathname, location.origin);
       url.hash = 'invite=' + result.token;
-      context.append(el('span', roleName[data.get('role')], 'invite-role-tag'));
-      showInviteLink(content, url, '链接可使用一次，七天内有效。');
+      context.append(' · ' + roleName[data.get('role')]);
+      showInviteLink(content, url);
     },
     '生成中…'
-  )(roles);
+  )(roles, inviteTerms());
 }
-export function showInviteLink(body, url, message) {
+export function inviteTerms() {
+  return el('small', '7 天有效 · 限用一次', 'invite-terms');
+}
+export function showInviteLink(body, url) {
   const box = input('url', 'text', url.href);
   box.readOnly = true;
   const feedback = el('p', '', 'muted');
@@ -61,6 +77,6 @@ export function showInviteLink(body, url, message) {
     },
     'primary'
   );
-  body.replaceChildren(el('p', message), field('邀请链接', box), copy, feedback);
+  body.replaceChildren(field('邀请链接', box), inviteTerms(), copy, feedback);
   copy.focus();
 }

@@ -420,74 +420,126 @@ select.project-role-picker:is(:hover, :focus-visible) {
     padding: 14px;
   }
 }
-.project-invite .invite-project-name {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  background: #f0f5f1;
-  border-radius: 8px;
+dialog:has(.member-invite) {
+  width: min(416px, calc(100% - 24px));
+  padding: 0;
+  border-radius: 16px;
 }
-.invite-project-name strong {
+dialog:has(.member-invite) .dialog-head {
+  margin: 0;
+  padding: 22px 24px 6px;
+}
+dialog:has(.member-invite) .dialog-head h2 {
+  font-size: 20px;
+  line-height: 1.4;
+}
+dialog:has(.member-invite) .dialog-head button {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--muted);
+  background: var(--paper);
+}
+.invite-context {
+  padding: 0 24px;
+  color: var(--muted);
+  line-height: 1.7;
   overflow-wrap: anywhere;
 }
-.invite-project-name > span {
-  flex-shrink: 0;
+.invite-context strong {
+  color: var(--ink);
 }
-.invite-role-tag {
-  margin-left: auto;
-  color: var(--forest);
-  font-weight: 600;
-}
-.invite-roles {
-  margin: 0;
-  padding: 0;
-  min-width: 0;
-  border: 0;
-}
-.invite-roles legend {
-  padding: 0;
-  margin-bottom: 8px;
-  font-weight: 650;
-}
-.invite-roles label {
+.invite-content,
+.invite-content form {
   display: grid;
-  grid-template-columns: auto 1fr auto;
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  cursor: pointer;
-}
-.invite-roles label + label {
-  margin-top: 6px;
-}
-.invite-roles label:hover {
-  border-color: #91aa99;
-}
-.invite-roles label:has(:checked) {
-  background: #f0f7ef;
-  border-color: var(--forest);
-}
-.invite-roles input {
-  accent-color: var(--forest);
-  margin: 0;
+  gap: 12px;
 }
 .invite-content {
-  display: grid;
-  gap: 12px;
-  margin-top: 16px;
+  margin-top: 20px;
+  padding: 16px 24px;
+  background: #f7f9f7;
+  border-top: 1px solid var(--line);
+}
+.invite-content form,
+.invite-content .field,
+.invite-content .error,
+.invite-content [role='status'],
+.invite-roles {
+  grid-column: 1 / -1;
 }
 .invite-content form {
   margin: 0;
 }
-.invite-content button {
-  justify-self: end;
+.invite-content .error {
+  order: -1;
+}
+.invite-terms {
+  color: var(--muted);
+  font-size: 12px;
+}
+.invite-content .field input {
+  font:
+    13px/1.6 Consolas,
+    monospace;
+  min-width: 0;
 }
 .invite-content [role='status']:empty {
   display: none;
 }
-.invite-content .field input {
-  font-family: Consolas, monospace;
+.invite-roles {
+  margin: 0 0 4px;
+  padding: 0 0 15px;
+  min-width: 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+}
+.invite-roles legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+.invite-role-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  background: #e8eee9;
+  border-radius: 10px;
+}
+.invite-role-options label {
+  position: relative;
+  padding: 8px 4px;
+  border-radius: 7px;
+  text-align: center;
+  color: #50635a;
+  cursor: pointer;
+}
+.invite-role-options label:hover {
+  background: #f2f6f2;
+}
+.invite-role-options label:has(:checked) {
+  color: var(--forest);
+  background: white;
+  box-shadow: 0 1px 4px #26473826;
+  font-weight: 650;
+}
+.invite-role-options input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.invite-role-options label:has(:focus-visible) {
+  outline: 2px solid var(--forest);
+}
+.invite-role-description {
+  margin-top: 9px;
+  color: var(--muted);
+  font-size: 13px;
 }
