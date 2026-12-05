@@ -49,6 +49,8 @@ try {
     m.artboards.length > 100
   )
     throw Error('不是有效的 GameUI Photoshop 交付包');
+  if (m.scope !== undefined && !['selected', 'full'].includes(m.scope))
+    throw Error('交付清单中的 scope 无效');
   const image = async (file) => {
     if (
       typeof file !== 'string' ||
@@ -260,7 +262,7 @@ try {
   parentPort.postMessage({
     document: m.document,
     sourcePreview,
-    scope: m.scope === 'selected' ? 'selected' : 'full',
+    scope: m.scope ?? null,
     artboards,
     warnings
   });

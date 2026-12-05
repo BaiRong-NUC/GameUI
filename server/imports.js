@@ -4,6 +4,7 @@ import { sourceName, matchExtension } from './source-name.js';
 import fs from 'node:fs';
 import sharp from 'sharp';
 import { reject, text, digest } from './storage.js';
+import { checkImportScope, outsideBoards } from './import-scope.js';
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -82,7 +83,7 @@ function importedItems(s, c, doc, parsed, source, prior, user, note) {
     const selectedBoards = new Set(parsed.artboards.map((board) => board.id));
     for (const old of JSON.parse(prior.items)) {
       if (old.kind === 'source' || ids.has(old.kind + ':' + old.key)) continue;
-      if (!selectedBoards.has(old.kind === 'board' ? old.key : old.board)) {
+      if (outsideBoards(old, selectedBoards)) {
         if (old.kind === 'slice' && paths.has(old.path.toLowerCase()))
           reject(409, '新切图路径与保留画板的切图重名');
         items.push(old);
@@ -148,6 +149,13 @@ export function installImports(app, s, c, access) {
           archive: archive.buffer,
           source: metadataSource
         });
+      access(req, pid, 'upload');
+      if (existing) c.checkBase(existing.id, req.body.base);
+      if (!raster) {
+        const review = checkImportScope(req, parsed, base, archive.buffer, source);
+        if (review) return res.json({ review });
+      } else if (req.body.intent || req.body.scope || req.body.reviewToken)
+        reject(400, '独立设计文件无需选择画板范围');
       const fingerprint = existing ? null : deliveryDigest(parsed, source);
       const result = s.transaction(() => {
         access(req, pid, 'upload');
