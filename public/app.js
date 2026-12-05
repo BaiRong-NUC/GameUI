@@ -257,7 +257,14 @@ function render() {
   });
   actions.append(version);
   if (perms.includes('upload'))
-    actions.append(button('导入新版', () => importDelivery(project.id, doc, loadDocs)));
+    if (row.id === doc.releases[0].id)
+      actions.append(button('导入新版', () => importDelivery(project.id, doc, loadDocs)));
+    else
+      actions.append(
+        button(`返回最新版 V${doc.releases[0].number}`, () =>
+          loadDocs({ doc: doc.id, id: doc.releases[0].id })
+        )
+      );
   if (!row.confirmed && perms.includes('confirm') && row.id === doc.releases[0].id)
     actions.append(
       button(
@@ -291,7 +298,10 @@ function render() {
       row.confirmed ? '● 已确认交付' : '● 草稿待确认',
       row.confirmed ? 'status released' : 'status draft'
     ),
-    el('span', `V${row.number}　${row.authorName}　${time(row.created)}`),
+    el(
+      'span',
+      `${row.id === doc.releases[0].id ? '当前最新版' : '历史版本'} V${row.number}　${row.authorName}　${time(row.created)}`
+    ),
     el('strong', row.note)
   );
   content.append(meta);

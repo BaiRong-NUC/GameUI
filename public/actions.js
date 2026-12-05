@@ -81,7 +81,7 @@ export function importDelivery(project, doc, onDone) {
     el(
       'p',
       doc
-        ? '按 PS 图层 ID 更新。新版脚本导出的所选画板只更新这些画板；完整交付和旧版清单会把缺失项列入移除。'
+        ? `基于当前最新版 V${doc.releases[0].number}。按 PS 图层 ID 更新。新版脚本导出的所选画板只更新这些画板；完整交付和旧版清单会把缺失项列入移除。`
         : '在 Photoshop 中运行导出脚本，选择生成的 ZIP 或完整文件夹。',
       'muted'
     )

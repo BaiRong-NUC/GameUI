@@ -261,6 +261,7 @@ export function installImports(app, s, c, access) {
         }
       }
       const result = s.transaction(() => {
+        c.document(req, doc, 'upload');
         c.checkBase(doc, req.body.base);
         if (req.file)
           Object.assign(
