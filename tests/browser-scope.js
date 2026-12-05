@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { unzipSync } from 'fflate';
-import { scopePackage } from './scope-fixture.js';
+import { boardMoveFixture, scopePackage } from './scope-fixture.js';
 
 export async function checkScopeDialog({ page, click, dir, files }) {
   const dual = scopePackage(files.v1),
@@ -19,7 +19,12 @@ export async function checkScopeDialog({ page, click, dir, files }) {
     confirm = dialog.getByRole('button', { name: '确认保存草稿' });
   const versions = page.getByLabel('交付版本'),
     boards = page.getByLabel('画板', { exact: true });
-  async function openImport(first, mode) {
+  async function openImport(
+    first,
+    mode,
+    archive = first ? dual : single,
+    feedback = '核对画板更新范围'
+  ) {
     await click(page, first ? '新增设计文件' : '为此文件导入新版');
     await page.getByLabel('交付格式').selectOption(mode);
     await page.getByLabel('PS 交付包', { exact: true }).setInputFiles(
@@ -28,12 +33,12 @@ export async function checkScopeDialog({ page, click, dir, files }) {
         : {
             name: '旧脚本交付.zip',
             mimeType: 'application/zip',
-            buffer: Buffer.from(first ? dual : single)
+            buffer: Buffer.from(archive)
           }
     );
     await page.getByLabel('版本说明').fill(first ? '首版双画板' : '核对旧单板包');
     await click(page, first ? '导入为草稿' : '检查导入范围');
-    if (!first) await dialog.getByRole('heading', { name: '核对画板更新范围' }).waitFor();
+    if (!first) await dialog.getByText(feedback, { exact: true }).waitFor();
   }
   async function publish() {
     await click(page, '确认交付');
@@ -88,4 +93,23 @@ export async function checkScopeDialog({ page, click, dir, files }) {
   for (const [name, bytes] of Object.entries(actual))
     assert.deepEqual(bytes, expected['slices/' + name]);
   await screenshot('scope-v1-history');
+
+  const { pack, original, moved } = await boardMoveFixture();
+  await click(page, '＋ 新建项目');
+  await page.getByLabel('项目名称').fill('跨画板局部更新');
+  await click(page, '创建项目');
+  await openImport(true, 'zip', pack(['A', 'B'], 'B', original));
+  await publish();
+  await openImport(false, 'zip', pack(['A'], 'A', moved, 'selected'), /#110.*B.*A.*一起导出/);
+  await click(page, '关闭');
+  await openImport(false, 'zip', pack(['A'], 'A', moved));
+  await dialog.getByRole('radio', { name: '仅更新包中画板' }).check();
+  await dialog.getByText(/#110.*B.*A.*一起导出/).waitFor();
+  assert.equal(await confirm.isDisabled(), true);
+  await dialog.getByRole('radio', { name: '完整替换' }).check();
+  assert.equal(await confirm.isEnabled(), true);
+  await confirm.click();
+  await page.getByText('● 草稿待确认').waitFor();
+  await publish();
+  assert.equal(await boards.locator('option').count(), 1);
 }

@@ -9,6 +9,20 @@ export function outsideBoards(item, boardIds) {
   return !boardIds.has(item.kind === 'board' ? item.key : item.board);
 }
 
+export function outsideBoardMove(prior, artboards, boardIds) {
+  const retained = new Map(
+    prior.filter((i) => i.kind === 'slice' && outsideBoards(i, boardIds)).map((i) => [i.key, i])
+  );
+  for (const target of artboards) {
+    for (const slice of target.slices) {
+      const old = retained.get(String(slice.layerId));
+      if (!old) continue;
+      const source = prior.find((i) => i.kind === 'board' && i.key === old.board);
+      return `切图 #${old.key} 从包外画板「${source?.name ?? old.board}」(#${old.board}) 移至画板「${target.name}」(#${target.id})，请将这两个画板一起导出后再局部更新。`;
+    }
+  }
+}
+
 export function checkImportScope(req, parsed, base, archive, source) {
   const { intent, scope, reviewToken } = req.body;
   if (intent !== undefined && intent !== 'review') reject(400, '无效的导入请求');
@@ -50,8 +64,12 @@ export function checkImportScope(req, parsed, base, archive, source) {
   const names = new Map(prior.filter((i) => i.kind === 'board').map((i) => [i.key, i.name]));
   const choices = {};
   for (const choice of parsed.scope ? [parsed.scope] : scopes) {
+    const error =
+      choice === 'selected' ? outsideBoardMove(prior, parsed.artboards, boards) : undefined;
+    if (error && (parsed.scope || scope) === choice) reject(409, error);
     const removed = absent.filter((i) => choice === 'full' || !outsideBoards(i, boards));
     choices[choice] = {
+      error,
       removed: removed.map((i) => ({
         kind: i.kind,
         key: i.key,

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { reject, text, digest } from './storage.js';
-import { checkImportScope, outsideBoards } from './import-scope.js';
+import { checkImportScope, outsideBoardMove, outsideBoards } from './import-scope.js';
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -31,7 +31,14 @@ function deliveryDigest(parsed, source) {
 function importedItems(s, c, doc, parsed, source, prior, user, note) {
   const items = [],
     ids = new Set(),
-    paths = new Set();
+    paths = new Set(),
+    previous = prior ? JSON.parse(prior.items) : [],
+    selectedBoards =
+      prior && parsed.scope === 'selected' ? new Set(parsed.artboards.map((b) => b.id)) : null;
+  if (selectedBoards) {
+    const error = outsideBoardMove(previous, parsed.artboards, selectedBoards);
+    if (error) reject(409, error);
+  }
   function put(kind, key, bytes, fields) {
     const identity = kind + ':' + key;
     if (ids.has(identity)) reject(400, '同一文档中出现重复的 PS 图层 ID');
@@ -77,12 +84,11 @@ function importedItems(s, c, doc, parsed, source, prior, user, note) {
         s.save(parsed.sourcePreview)
       );
   } else if (prior) {
-    const old = JSON.parse(prior.items).find((i) => i.kind === 'source');
+    const old = previous.find((i) => i.kind === 'source');
     if (old) items.push(old);
   }
-  if (prior && parsed.scope === 'selected') {
-    const selectedBoards = new Set(parsed.artboards.map((board) => board.id));
-    for (const old of JSON.parse(prior.items)) {
+  if (selectedBoards) {
+    for (const old of previous) {
       if (old.kind === 'source' || ids.has(old.kind + ':' + old.key)) continue;
       if (outsideBoards(old, selectedBoards)) {
         if (old.kind === 'slice' && paths.has(old.path.toLowerCase()))
@@ -93,9 +99,7 @@ function importedItems(s, c, doc, parsed, source, prior, user, note) {
   }
   if (prior) {
     const oldBoards = new Map(
-      JSON.parse(prior.items)
-        .filter((i) => i.kind === 'board' && i.packs)
-        .map((i) => [i.version, i.packs])
+      previous.filter((i) => i.kind === 'board' && i.packs).map((i) => [i.version, i.packs])
     );
     for (const item of items)
       if (item.kind === 'board' && oldBoards.has(item.version))
