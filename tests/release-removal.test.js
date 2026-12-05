@@ -399,6 +399,18 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
     assert.ok(exists(red));
     assert.ok((await upload(p, red)).doc > first.doc);
   });
+  await t.test('删除第二份设计后重新导入，搜索结果仍显示当前创建者的第二份文件', async () => {
+    const p = await project('文件显示序号');
+    await upload(p, red);
+    const second = await upload(p, blue, undefined, 0, 'second.png');
+    const route = `/documents/${second.doc}`;
+    await ok(route, 'DELETE', { token: (await ok(route + '/removal')).token });
+    const replacement = await upload(p, blue, undefined, 0, 'second.png');
+    const [match] = await ok(`/projects/${p}/documents?q=second`);
+    assert.equal(match.id, replacement.doc);
+    assert.notEqual(match.id, second.doc);
+    assert.equal(match.creatorPosition, 2);
+  });
   await t.test('大 PSD 局部修改复用旧源稿分块，删除底本后仍可取回完整字节', async () => {
     const width = 1024,
       height = 768;

@@ -14,7 +14,11 @@ export function installDocumentList(app, s, c, access) {
     if (sort !== undefined && !['name', 'updated'].includes(sort)) reject(400, '排序方式无效');
     const order = sort === 'name' ? 'd.name COLLATE NOCASE,d.id' : 'd.id DESC';
     const docs = s.all(
-      `${groupTree} ${documentSelect} LEFT JOIN tree t ON t.id=d.groupId WHERE d.pid=? AND (instr(lower(d.name),lower(?))>0 OR
+      `${groupTree}, project_files AS (
+         SELECT f.*, CASE WHEN f.creatorId IS NOT NULL THEN
+           row_number() OVER (PARTITION BY f.creatorId ORDER BY f.id) END AS creatorPosition
+         FROM (${documentSelect} WHERE d.pid=?) f
+       ) SELECT d.* FROM project_files d LEFT JOIN tree t ON t.id=d.groupId WHERE (instr(lower(d.name),lower(?))>0 OR
        instr(lower(coalesce(t.path,'未分组')),lower(?))>0) ORDER BY ${order}`,
       pid,
       pid,

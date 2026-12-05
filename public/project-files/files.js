@@ -224,7 +224,7 @@ export function projectFiles(project, openFile, addFile, reload) {
   function documentLabel(doc) {
     return [
       doc.name,
-      doc.creatorNumber && `#${doc.creatorNumber}`,
+      doc.creatorPosition && `#${doc.creatorPosition}`,
       signature(doc.creatorName, doc.creatorRemoved)
     ]
       .filter(Boolean)
@@ -346,7 +346,7 @@ export function projectFiles(project, openFile, addFile, reload) {
           choice.setAttribute('aria-label', d.name);
           choice.setAttribute('aria-description', choice.title);
           choice.append(el('span', d.name, 'file-name'));
-          if (d.creatorNumber) choice.append(el('small', ` #${d.creatorNumber}`, 'file-id'));
+          if (d.creatorPosition) choice.append(el('small', ` #${d.creatorPosition}`, 'file-id'));
           if (showFileCreator)
             choice.append(
               el(
