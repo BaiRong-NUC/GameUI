@@ -199,9 +199,67 @@ select.project-role-picker:is(:hover, :focus-visible) {
 }
 .project-roster .account-picker {
   margin-top: 14px;
-  padding: 12px;
-  border-radius: 8px;
-  background: #f3f7f3;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #f8faf8;
+}
+.account-picker > summary {
+  padding: 10px 14px;
+}
+.account-picker form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+  margin: 0;
+}
+.account-picker > form,
+.account-picker-results:not(:empty) {
+  padding: 12px 14px;
+  border-top: 1px solid var(--line);
+}
+.account-picker > form button {
+  background: white;
+  color: var(--forest);
+  border-color: #b9cdbf;
+}
+.account-picker > form button:hover {
+  background: #edf3ef;
+}
+.account-picker-results:not(:empty) {
+  background: white;
+  border-radius: 0 0 10px 10px;
+}
+.account-picker-results > p {
+  font-size: 0.88rem;
+}
+.account-picker-results > p + form {
+  margin-top: 10px;
+}
+.account-picker .field {
+  flex: 1 1 12rem;
+  min-width: 0;
+  color: #496152;
+  font-size: 0.82rem;
+}
+.account-picker-results .field:nth-child(2) {
+  flex: 0 1 7rem;
+}
+.account-picker :is(input, select, button) {
+  min-height: 36px;
+  font-size: 0.88rem;
+}
+.account-picker form .error {
+  flex-basis: 100%;
+  order: 1;
+}
+@media (max-width: 540px) {
+  .account-picker-results .field:first-child {
+    flex-basis: 100%;
+  }
+  .account-picker-results button {
+    margin-inline-start: auto;
+  }
 }
 .project-roster .invites-title {
   border-top: 1px solid var(--line);

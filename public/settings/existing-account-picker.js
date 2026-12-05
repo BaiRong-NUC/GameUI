@@ -7,7 +7,7 @@ export function existingAccountPicker(base, members, reload) {
   const query = input('name', 'search');
   query.required = true;
   query.maxLength = 120;
-  const results = el('div');
+  const results = el('div', null, 'account-picker-results');
   let generation = 0;
   query.oninput = () => {
     generation++;
@@ -30,6 +30,7 @@ export function existingAccountPicker(base, members, reload) {
       Object.entries(roleName).filter(([value]) => value !== 'owner'),
       'viewer'
     );
+    role.className = 'project-role-picker';
     form(results, '添加到项目', async () => {
       await api(base + '/members', { uid: Number(candidate.value), role: role.value });
       await reload();

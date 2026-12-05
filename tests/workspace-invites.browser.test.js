@@ -130,7 +130,21 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
     await findAccount();
     await admin.getByLabel('选择账号').selectOption({ label: '远山' });
     await admin.getByLabel('分配角色').selectOption(role);
-    if (role === 'designer') await shot(admin, '05-existing-account-picker');
+    if (role === 'designer') {
+      const fields = admin.locator(
+        '.account-picker-results select, .account-picker-results button'
+      );
+      const bounds = () =>
+        fields.evaluateAll((items) => items.map((item) => item.getBoundingClientRect().toJSON()));
+      const desktop = await bounds();
+      assert.ok(desktop.every((box) => Math.abs(box.bottom - desktop[0].bottom) < 1));
+      await shot(admin, '05-existing-account-picker');
+      await admin.setViewportSize({ width: 360, height: 800 });
+      const mobile = await bounds();
+      assert.ok(mobile[1].top >= mobile[0].bottom);
+      assert.ok(mobile.every((box) => box.left >= 0 && box.right <= 360));
+      await admin.setViewportSize({ width: 1280, height: 800 });
+    }
     await click(admin, '添加到项目');
     const saved = admin.getByLabel('远山的项目角色');
     assert.equal(await saved.inputValue(), role);
