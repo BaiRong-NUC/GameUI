@@ -303,14 +303,24 @@ function render() {
   const canManage = user.admin || managedProjects().length;
   if (state.page !== 'project') {
     const top = el('header', null, 'workspace-bar');
-    top.append(brand());
-    const actions = el('div', null, 'shell-actions');
-    if (state.page === 'settings') {
-      actions.append(button('项目库', () => navigate(null)));
-      if (project) actions.append(button('返回项目', () => navigate(project.id)));
-    } else if (canManage) actions.append(settingsButton());
-    actions.append(profile());
-    top.append(actions);
+    const inner = el('div', null, 'workspace-bar-inner');
+    const nav = el('nav', null, 'workspace-nav');
+    nav.setAttribute('aria-label', '工作台导航');
+    const inSettings = state.page === 'settings';
+    const currentPage = el('span', inSettings ? '设置' : '项目库');
+    currentPage.setAttribute('aria-current', 'page');
+    if (inSettings) {
+      nav.append(
+        button('项目库', () => navigate(null)),
+        currentPage
+      );
+      if (project) nav.append(button('返回项目', () => navigate(project.id)));
+    } else {
+      nav.append(currentPage);
+      if (canManage) nav.append(settingsButton());
+    }
+    inner.append(brand(), nav, profile());
+    top.append(inner);
     root.append(top, state.page === 'settings' ? settings : navigation.panel);
     return;
   }
