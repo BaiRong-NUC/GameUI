@@ -138,6 +138,17 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
         fields.evaluateAll((items) => items.map((item) => item.getBoundingClientRect().toJSON()));
       const desktop = await bounds();
       assert.ok(desktop.every((box) => Math.abs(box.bottom - desktop[0].bottom) < 1));
+      const search = admin.getByLabel('账号名称或前缀');
+      const formBounds = () => admin.locator('.account-picker').boundingBox();
+      const withResults = await formBounds();
+      await search.fill('');
+      assert.deepEqual(await formBounds(), withResults);
+      assert.ok(await admin.getByRole('button', { name: '添加到项目' }).isDisabled());
+      await search.fill('远山');
+      await click(admin, '查找账号');
+      await admin.getByLabel('选择账号').selectOption({ label: '远山' });
+      await admin.getByLabel('分配角色').selectOption(role);
+      assert.deepEqual(await formBounds(), withResults);
       await shot(admin, '05-existing-account-picker');
       await admin.setViewportSize({ width: 360, height: 800 });
       const mobile = await bounds();
@@ -151,7 +162,7 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
     await shot(admin, role === 'designer' ? '06-project-a' : '07-project-b');
     await findAccount();
     await admin.getByText(/“远山”已在本项目/).waitFor();
-    assert.equal(await admin.getByRole('button', { name: '添加到项目' }).count(), 0);
+    assert.ok(await admin.getByRole('button', { name: '添加到项目' }).isDisabled());
     if (role === 'designer') await shot(admin, '08-duplicate');
     await click(admin, '返回项目');
   }

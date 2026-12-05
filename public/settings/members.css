@@ -6,6 +6,10 @@
 .settings-heading {
   margin-bottom: 24px;
 }
+html:has(.member-settings),
+.account-list {
+  scrollbar-gutter: stable;
+}
 .settings-columns {
   display: grid;
   align-items: start;
@@ -293,7 +297,7 @@ select.project-role-picker:is(:hover, :focus-visible) {
 .account-picker-results > p {
   font-size: 0.88rem;
 }
-.account-picker-results > p + form {
+.account-picker-results > p:not([hidden]) + form {
   margin-top: 10px;
 }
 .account-picker .field {
