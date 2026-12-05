@@ -1,17 +1,20 @@
 import { canManageDesign } from '../documents/documents.js';
+import { capabilities } from '../identity/auth.js';
 import fs from 'node:fs';
 import { digest, reject } from '../infra/storage.js';
 
 function impact(s, c, req) {
   const row = c.release(req, req.params.id);
-  if (!req.user.admin && (row.confirmed || row.author !== req.user.id))
-    reject(403, '只能删除自己创建的未发布草稿');
-  const { doc } = c.document(req, row.doc, 'upload');
+  const { doc, role } = c.document(req, row.doc, 'preview');
+  if (role !== 'owner' && row.author !== req.user.id)
+    reject(403, '只有管理员、项目管理员或版本提交人可以删除此版本');
   const history = s.all(
-    'SELECT id,number,confirmed,parentNumber FROM releases WHERE doc=? ORDER BY number',
+    `SELECT r.id,r.number,r.confirmed,r.parentNumber,r.created,u.name authorName,u.removed authorRemoved
+     FROM releases r JOIN users u ON u.id=r.author WHERE r.doc=? ORDER BY number`,
     doc.id
   );
-  const others = history.filter((r) => r.id !== row.id);
+  const branches = history.filter((r) => r.confirmed || capabilities[role].includes('upload'));
+  const others = branches.filter((r) => r.id !== row.id);
   const previous = others.findLast((r) => r.number < row.number && r.confirmed);
   const affected = [];
   if (row.confirmed) {
@@ -32,11 +35,16 @@ function impact(s, c, req) {
     confirmed: !!row.confirmed,
     comments: comments.n,
     latestAfter: others.at(-1)?.number ?? null,
+    branches,
     children: others.filter((r) => r.parentNumber === row.number).map((r) => r.number),
     comparisonBaseAfter: previous?.number ?? null,
     affected
   };
-  return { row, review, token: digest(JSON.stringify([review, comments.newest, row.revision])) };
+  return {
+    row,
+    review,
+    token: digest(JSON.stringify([review, history, comments.newest, row.revision]))
+  };
 }
 
 // Only resources mentioned by the deleted snapshot are candidates. JSON snapshots can
@@ -169,6 +177,11 @@ export function installReleaseRemoval(app, s, c) {
       const { row, token } = impact(s, c, req);
       if (!req.body?.token || req.body.token !== token)
         reject(409, '删除影响已变化，请重新核对后确认');
+      s.run(
+        'UPDATE releases SET parentNumber=0 WHERE doc=? AND parentNumber=?',
+        row.doc,
+        row.number
+      );
       removeRelease(s, row);
     });
     res.json({ ok: true, cleanupPending: collect(s) });

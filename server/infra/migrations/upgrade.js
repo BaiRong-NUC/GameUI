@@ -19,6 +19,12 @@ export function upgrade(db, transaction) {
       UPDATE releases AS r SET parentNumber=coalesce(sourceNumber, CASE WHEN number=1 THEN 0 ELSE
         (SELECT p.number FROM releases p WHERE p.doc=r.doc AND p.number=r.number-1) END)`);
   });
+  // Earlier deletions left the old parent's number in each surviving child.
+  transaction(() =>
+    db.exec(`UPDATE releases AS child SET parentNumber=0
+    WHERE parentNumber>0 AND NOT EXISTS (SELECT 1 FROM releases AS parent
+      WHERE parent.doc=child.doc AND parent.number=child.parentNumber)`)
+  );
   transaction(() => {
     if (
       db

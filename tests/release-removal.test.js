@@ -161,6 +161,17 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
         db.prepare(
           "UPDATE members SET role='owner' WHERE uid=(SELECT id FROM users WHERE name='owner')"
         ).run();
+      if (role === 'owner') {
+        assert.equal(
+          (await send(`/releases/${second.id}/removal`, 'GET', undefined, role)).status,
+          200
+        );
+        assert.equal(
+          (await send(`/releases/${otherFirst.id}/removal`, 'GET', undefined, role)).status,
+          403
+        );
+        continue;
+      }
       for (const [suffix, method] of [
         ['/removal', 'GET'],
         ['', 'DELETE']
@@ -391,6 +402,14 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
     assert.equal((await release(second.id)).parentNumber, 1);
     assert.equal((await release(third.id)).parentNumber, 1);
     assert.equal((await send(route, 'DELETE', { token: removal.token })).status, 409);
+    await confirm(third.id);
+    const fourth = await upload(p, green, first.doc, third.id);
+    const impact = await review(first.id);
+    assert.deepEqual(impact.children, [2, 3]);
+    assert.equal((await remove(first.id, impact.token)).status, 200);
+    assert.equal((await release(second.id)).parentNumber, 0);
+    assert.equal((await release(third.id)).parentNumber, 0);
+    assert.equal((await release(fourth.id)).parentNumber, 3);
     assert.equal(
       (await send(route, 'DELETE', { token: (await ok(route + '/removal')).token })).status,
       200
