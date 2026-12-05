@@ -1,13 +1,38 @@
-import { api, button, el } from './ui.js';
+import { api, button, el, field, select } from './ui.js';
 
 export function boardComments({ release, board, canComment, list, pins, selectComment }) {
   const endpoint = `/releases/${release}/comments`;
   const pending = new Set();
   const failures = new Map();
   const deleted = new Set();
+  const author = select([['', '全部用户']]);
+  list.before(field('按用户筛选', author));
   let comments = [],
     generation = 0,
     highlight;
+
+  function setCurrent(id, current) {
+    const selector = `[data-comment-id="${id}"]`;
+    list.querySelector(`${selector} .comment-preview`)?.setAttribute('aria-current', current);
+    pins.querySelector(selector)?.setAttribute('aria-current', current);
+  }
+
+  function clearSelection() {
+    if (!highlight) return;
+    setCurrent(highlight.id, 'false');
+    highlight.box.remove();
+    highlight = null;
+  }
+
+  function activate(c, preview, fromPin) {
+    clearSelection();
+    highlight = { id: c.id, box: selectComment(c) };
+    setCurrent(c.id, 'true');
+    if (fromPin) {
+      preview.focus({ preventScroll: true });
+      preview.scrollIntoView({ block: 'start', inline: 'nearest' });
+    }
+  }
 
   async function remove(c, number, trigger) {
     if (
@@ -25,15 +50,14 @@ export function boardComments({ release, board, canComment, list, pins, selectCo
       await api(`${endpoint}/${c.id}`, null, 'DELETE');
       deleted.add(c.id);
       if (!list.isConnected) return;
-      const index = comments.findIndex((item) => item.id === c.id);
+      const index = [...list.children].findIndex((row) => row.dataset.commentId === String(c.id));
       comments = comments.filter((item) => item.id !== c.id);
-      if (highlight?.id === c.id) highlight.box.remove();
       const restoreFocus =
         document.activeElement === document.body || document.activeElement === trigger;
       render();
       if (restoreFocus) {
         const targets = list.querySelectorAll('.comment-preview');
-        (targets[index] || targets[index - 1] || list).focus();
+        (targets[index] || targets[index - 1] || author).focus();
       }
     } catch (error) {
       if (list.isConnected) {
@@ -48,6 +72,13 @@ export function boardComments({ release, board, canComment, list, pins, selectCo
   }
 
   function render() {
+    const uid = author.value;
+    const authors = new Map(comments.map((c) => [String(c.uid), c.author]));
+    author.replaceChildren(new Option('全部用户', ''));
+    for (const [id, name] of authors) author.add(new Option(name, id));
+    author.value = authors.has(uid) ? uid : '';
+    const visible = (c) => !author.value || String(c.uid) === author.value;
+    if (highlight && !comments.some((c) => c.id === highlight.id && visible(c))) clearSelection();
     list.replaceChildren();
     pins.replaceChildren();
     if (!comments.length)
@@ -55,22 +86,30 @@ export function boardComments({ release, board, canComment, list, pins, selectCo
         el('p', canComment ? '选择「标注」后，点击或拖框写下评论。' : '此画板暂无标注。', 'muted')
       );
     comments.forEach((c, index) => {
+      if (!visible(c)) return;
       const number = index + 1;
-      const pin = el('span', number, 'pin');
+      const preview = button(
+        `${number}  ${c.author} · ${c.body}`,
+        () => activate(c, preview, false),
+        'comment-preview'
+      );
+      const pin = button(
+        number,
+        (e) => {
+          e.stopPropagation();
+          activate(c, preview, true);
+        },
+        'pin'
+      );
+      pin.dataset.commentId = c.id;
+      pin.setAttribute('aria-label', `定位第 ${number} 条评论，${c.author}`);
+      pin.onpointerdown = (e) => e.stopPropagation();
       pin.style.left = (c.x / board.width) * 100 + '%';
       pin.style.top = (c.y / board.height) * 100 + '%';
       pins.append(pin);
       const row = el('div', null, 'comment-row');
       row.dataset.commentId = c.id;
-      row.append(
-        button(
-          `${number}  ${c.author} · ${c.body}`,
-          () => {
-            highlight = { id: c.id, box: selectComment(c) };
-          },
-          'comment-preview'
-        )
-      );
+      row.append(preview);
       if (c.canDelete === true) {
         const trigger = button(
           pending.has(c.id) ? '删除中…' : failures.has(c.id) ? '重试删除' : '删除',
@@ -89,14 +128,16 @@ export function boardComments({ release, board, canComment, list, pins, selectCo
       }
       list.append(row);
     });
+    if (highlight) setCurrent(highlight.id, 'true');
   }
 
-  list.tabIndex = -1;
-  return async function refresh() {
+  author.onchange = render;
+  async function refresh() {
     const current = ++generation;
     const all = await api(endpoint);
     if (!list.isConnected || current !== generation) return;
     comments = all.filter((c) => c.board === board.id && !deleted.has(c.id));
     render();
-  };
+  }
+  return { refresh, clearSelection };
 }
