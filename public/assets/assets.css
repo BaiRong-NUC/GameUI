@@ -95,8 +95,10 @@
   font-size: 12px;
   padding: 5px 9px;
 }
-.asset-source-title {
-  margin: 22px 0 8px;
+.asset-sources {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 22px;
 }
 .asset-source {
   flex-direction: row;

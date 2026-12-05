@@ -47,6 +47,14 @@ export function assetView(parent, row, permissions, versionPicker) {
     for (const item of row.summary[type]) changes.set(item.id, type);
   const boards = row.items.filter((item) => item.kind === 'board');
   const slices = row.items.filter((item) => item.kind === 'slice');
+  const sources = row.items.filter((item) => item.kind === 'source');
+  if (sources.length) {
+    const section = el('section', null, 'asset-sources');
+    section.append(el('h2', '交付源稿'));
+    for (const source of sources)
+      section.append(assetCard(row, source, permissions, changes.get(source.id) ?? 'retained'));
+    parent.append(section);
+  }
   const canExport = permissions.includes('slice');
   const header = el('header', null, 'asset-heading');
   const title = el('div');
@@ -130,12 +138,6 @@ export function assetView(parent, row, permissions, versionPicker) {
   }
   filter.onchange = renderGroups;
   renderGroups();
-  for (const source of row.items.filter((item) => item.kind === 'source')) {
-    parent.append(
-      el('h3', '交付源稿', 'asset-source-title'),
-      assetCard(row, source, permissions, changes.get(source.id) ?? 'retained')
-    );
-  }
 }
 export async function history(row, i, permissions) {
   const rows = await api(`/releases/${row.id}/assets/${i.id}/history`),
