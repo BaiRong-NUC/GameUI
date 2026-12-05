@@ -54,21 +54,27 @@ export function importDelivery(project, doc, onDone) {
   const body = modal(doc ? '导入新版交付' : '导入 PS 交付');
   const mode = select([
     ['zip', 'ZIP 压缩包'],
-    ['folder', '导出文件夹']
+    ['folder', '导出文件夹'],
+    ['image', '独立源图（PNG / JPEG）']
   ]);
   const archive = input('archive', 'file'),
     source = input('source', 'file'),
     note = input('note');
   archive.accept = '.zip';
   archive.required = true;
-  source.accept = '.psd,.psb';
+  source.accept = '.psd,.psb,.png,.jpg,.jpeg';
+  const archiveField = field('PS 交付包', archive),
+    sourceField = field('关联源稿（可选）', source);
   note.required = true;
   note.maxLength = 1000;
   mode.onchange = () => {
     archive.value = '';
     archive.toggleAttribute('webkitdirectory', mode.value === 'folder');
     archive.multiple = mode.value === 'folder';
-    archive.accept = mode.value === 'zip' ? '.zip' : '';
+    archive.accept =
+      mode.value === 'zip' ? '.zip' : mode.value === 'image' ? '.png,.jpg,.jpeg' : '';
+    sourceField.hidden = mode.value === 'image';
+    archiveField.firstChild.textContent = mode.value === 'image' ? '源图' : 'PS 交付包';
   };
   body.append(
     link('下载 Photoshop 导出脚本', '/photoshop/GameUI-Export.jsx', 'text-link'),
@@ -87,8 +93,11 @@ export function importDelivery(project, doc, onDone) {
       for (const f of archive.files)
         entries[f.webkitRelativePath] = new Uint8Array(await f.arrayBuffer());
       data.append('archive', new Blob([zipSync(entries, { level: 0 })]), 'delivery.zip');
+    } else if (mode.value === 'image') {
+      data.set('format', 'image');
+      data.append('source', archive.files[0]);
     } else data.append('archive', archive.files[0]);
-    if (source.files[0]) data.append('source', source.files[0]);
+    if (mode.value !== 'image' && source.files[0]) data.append('source', source.files[0]);
     data.append('note', values.get('note'));
     if (doc) {
       data.append('doc', doc.id);
@@ -101,12 +110,7 @@ export function importDelivery(project, doc, onDone) {
       const report = modal('导入提示');
       result.warnings.forEach((w) => report.append(el('p', w)));
     } else notice(result.duplicate ? '内容相同，已定位现有版本' : '草稿已保存');
-  })(
-    field('交付格式', mode),
-    field('PS 交付包', archive),
-    field('关联源稿（可选）', source),
-    field('版本说明', note)
-  );
+  })(field('交付格式', mode), archiveField, sourceField, field('版本说明', note));
 }
 export function updateAsset(doc, rid, item, onDone) {
   const body = modal('更新素材'),
@@ -114,7 +118,7 @@ export function updateAsset(doc, rid, item, onDone) {
     path = input('path', 'text', item.path),
     file = input('file', 'file'),
     note = input('note');
-  file.accept = item.kind === 'source' ? '.psd,.psb' : '.png';
+  file.accept = item.kind === 'source' ? '.psd,.psb,.png,.jpg,.jpeg' : '.png';
   note.required = true;
   name.required = true;
   path.required = true;

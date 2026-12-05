@@ -270,7 +270,7 @@ function render() {
         'primary'
       )
     );
-  if (row.confirmed && perms.includes('slice'))
+  if (row.confirmed && perms.includes('slice') && row.items.some((item) => item.kind === 'slice'))
     actions.append(link('下载切图包', `/api/releases/${row.id}/slices.zip`, 'button primary'));
   const meta = el('div', null, 'release-meta');
   meta.append(

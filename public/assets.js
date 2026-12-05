@@ -7,12 +7,12 @@ export function assetView(parent, row, doc, permissions, reload) {
     picked = new Set(),
     bar = el('div', null, 'asset-tools');
   const batch = link('下载全部切图', `/api/releases/${row.id}/slices.zip`, 'button primary');
-  if (permissions.includes('slice')) bar.append(batch);
+  if (permissions.includes('slice') && items.some((i) => i.kind === 'slice')) bar.append(batch);
   parent.append(bar, grid);
   for (const i of items) {
     const card = el('article', null, 'asset-card'),
       preview = el('div', null, 'asset-preview');
-    if (i.kind === 'slice') preview.append(image(assetUrl(row.id, i.id), i.name));
+    if (i.kind === 'slice' || i.hasPreview) preview.append(image(assetUrl(row.id, i.id), i.name));
     else preview.append(el('strong', 'Ps', 'ps-icon'));
     const top = el('div', null, 'asset-meta');
     top.append(el('span', kindName[i.kind]), el('span', 'V' + i.number, 'pill'));
@@ -125,7 +125,8 @@ export async function compare(parent, doc, row) {
       const i = r.items.find((i) => i.id === Number(asset.value)),
         p = el('article', null, 'compare-card'),
         frame = el('div', null, 'compare-preview');
-      if (i && i.kind !== 'source') frame.append(image(assetUrl(r.id, i.id), i.name));
+      if (i && (i.kind !== 'source' || i.hasPreview))
+        frame.append(image(assetUrl(r.id, i.id), i.name));
       else frame.append(el('p', i ? '源稿通过关联画板预览' : '此版本没有该素材'));
       p.append(
         frame,
