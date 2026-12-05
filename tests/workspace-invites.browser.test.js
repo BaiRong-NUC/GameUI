@@ -187,6 +187,7 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
   const authors = member.getByLabel('按用户筛选');
   await authors.selectOption({ label: '远山' });
   await chooseProject(member, '项目 B');
+  await member.getByRole('tab', { name: /^评论/ }).click();
   await member.getByText('此画板暂无标注。').waitFor();
   assert.deepEqual(await authors.locator('option').allTextContents(), ['全部用户']);
   assert.equal(await member.locator('.pin, .comment-row, .overlay .annotation').count(), 0);

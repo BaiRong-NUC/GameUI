@@ -96,12 +96,11 @@ async function checkCanvas({ admin, member, click, shot }) {
   await member.getByText('联合验收 V4', { exact: true }).waitFor();
   const surface = member.locator('.surface');
   await surface.locator('img').evaluate((img) => img.decode());
-  const zoom = member.getByLabel('缩放');
-  const initialZoom = Number(await zoom.inputValue());
+  const initialZoom = Number(await surface.getAttribute('data-scale'));
   await surface.hover();
   await member.mouse.wheel(0, -105);
   await member.waitForFunction(
-    (z) => Number(document.querySelector('[name="zoom"]').value) > z,
+    (z) => Number(document.querySelector('.surface').dataset.scale) > z,
     initialZoom
   );
   await click(member, '适配');
@@ -114,7 +113,7 @@ async function checkCanvas({ admin, member, click, shot }) {
   await member.mouse.up();
   assert.ok(Number(await surface.getAttribute('data-pan-x')) > startX);
   await click(member, '适配');
-  await member.getByLabel('选择图层').selectOption({ index: 1 });
+  await member.getByLabel('选择图层').getByRole('button').first().click();
   await member.locator('.props dd').first().waitFor();
   await click(member, '标注');
   const rect = await surface.boundingBox();
@@ -137,6 +136,7 @@ async function checkCanvas({ admin, member, click, shot }) {
   await click(member, '保存标注');
   await member.getByRole('button', { name: /临时标注，待管理员清理/ }).waitFor();
   await admin.reload();
+  await admin.getByRole('tab', { name: /^评论/ }).click();
   await admin.getByRole('button', { name: /临时标注，待管理员清理/ }).click();
   admin.once('dialog', (confirm) => confirm.accept());
   await click(admin, '删除第 2 条评论');
@@ -197,6 +197,7 @@ async function removeMiddleVersion({ admin, member, click, shot }) {
   );
   await shot(admin, '15-remaining-versions');
   await click(member, '画板检查');
+  await member.getByRole('tab', { name: /^评论/ }).click();
   await member.getByRole('button', { name: /远山 · 核对两版共用图标/ }).click();
   await member.locator('.overlay .annotation').waitFor();
 }

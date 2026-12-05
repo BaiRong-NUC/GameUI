@@ -6,7 +6,6 @@ export const zoomAround = (state, next, point) => ({
 export function createCanvasView({
   viewport,
   board,
-  slider,
   label,
   getVersion,
   isDrawing,
@@ -26,9 +25,7 @@ export function createCanvasView({
     space = false,
     hand = false,
     suppressClickUntil = 0;
-  slider.min = '1';
-  slider.max = '800';
-  slider.step = '1';
+  let autoFit = true;
   function paint() {
     const v = getVersion();
     if (!v) return;
@@ -36,7 +33,6 @@ export function createCanvasView({
     board.style.height = v.height * state.scale + 'px';
     board.style.transform = `translate(${state.x}px, ${state.y}px)`;
     viewport.style.backgroundPosition = `${state.x}px ${state.y}px`;
-    slider.value = Math.round(state.scale * 100);
     label.textContent = (state.scale * 100).toFixed(state.scale < 0.1 ? 1 : 0) + '%';
     board.dataset.panX = state.x;
     board.dataset.panY = state.y;
@@ -46,9 +42,10 @@ export function createCanvasView({
   function fit() {
     const v = getVersion();
     if (!v) return;
+    autoFit = true;
     state.scale = Math.max(
       0.01,
-      Math.min(1, (viewport.clientWidth - 80) / v.width, (viewport.clientHeight - 80) / v.height)
+      Math.min(8, (viewport.clientWidth * 0.9) / v.width, (viewport.clientHeight * 0.86) / v.height)
     );
     state.x = (viewport.clientWidth - v.width * state.scale) / 2;
     state.y = (viewport.clientHeight - v.height * state.scale) / 2;
@@ -56,6 +53,7 @@ export function createCanvasView({
   }
   function zoom(scale, point = { x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 }) {
     if (pan || hasDraft?.()) return;
+    autoFit = false;
     state = zoomAround(state, Math.min(8, Math.max(0.01, scale)), point);
     paint();
   }
@@ -86,6 +84,7 @@ export function createCanvasView({
     if (!pan.moved) {
       if (Math.hypot(e.clientX - pan.x, e.clientY - pan.y) < 4) return;
       pan.moved = true;
+      autoFit = false;
       viewport.setPointerCapture(e.pointerId);
       viewport.classList.add('panning');
     }
@@ -151,7 +150,7 @@ export function createCanvasView({
     endPan();
     paint();
   });
-  const observer = new ResizeObserver(() => paint());
+  const observer = new ResizeObserver(() => (autoFit ? fit() : paint()));
   observer.observe(viewport);
   return {
     destroy() {

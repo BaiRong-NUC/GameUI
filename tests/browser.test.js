@@ -110,24 +110,23 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
   await publish(files.v1, '首版画板与四张游戏切图', true);
   await publish(files.v2, '调整导航标记配色', false);
   await dev.reload();
-  await dev.getByRole('heading', { name: '画板检查' }).waitFor();
+  await dev.getByRole('tab', { name: '图层检查' }).waitFor();
   assert.equal(await dev.getByRole('button', { name: '确认交付', exact: true }).count(), 0);
   const surface = dev.locator('.surface'),
-    scale = dev.getByRole('slider', { name: '缩放' }),
-    before = Number(await scale.inputValue());
+    before = Number(await surface.getAttribute('data-scale'));
   await surface.hover();
   await dev.mouse.wheel(0, -110);
   await dev.waitForFunction(
-    (v) => Number(document.querySelector('input[type=range]').value) > v,
+    (v) => Number(document.querySelector('.surface').dataset.scale) > v,
     before
   );
   await click(dev, '适配');
-  const layers = dev.getByLabel('选择图层');
-  const option = layers
-    .locator('option')
-    .filter({ hasText: files.real ? '图层 · 指北针' : '图层 · 背景' })
+  const layer = dev
+    .getByRole('button', { name: files.real ? '图层 · 指北针' : '图层 · 背景', exact: true })
     .first();
-  await layers.selectOption(await option.getAttribute('value'));
+  await layer.click();
+  assert.equal(await layer.getAttribute('aria-pressed'), 'true');
+  await dev.locator('.inspector-footer').getByRole('link', { name: '导出 Unity 布局' }).waitFor();
   await dev.locator('.props dd').first().waitFor();
   await click(dev, '标注');
   const box = await surface.boundingBox();
@@ -138,7 +137,8 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
   await dev.getByPlaceholder('写下这处标注的说明').fill('核对地图导航标记');
   await click(dev, '保存标注');
   await dev.getByRole('button', { name: /核对地图导航标记/ }).waitFor();
-  await layers.selectOption(await option.getAttribute('value'));
+  await dev.getByRole('tab', { name: '图层检查' }).click();
+  await layer.click();
   await dev.screenshot({ path: path.join(dir, 'board.png') });
   await checkCommentNavigation({ admin, artist, dev, dir, click });
   await click(dev, '版本对比');

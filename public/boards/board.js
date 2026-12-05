@@ -1,7 +1,9 @@
-import { api, el, notice, button, input, field, select, image } from '../shared/ui.js';
+import { api, el, notice, button, field, select, image, link } from '../shared/ui.js';
 import { assetUrl } from '../assets/asset-info.js';
 import { createCanvasView } from './canvas-view.js';
 import { boardComments } from '../comments/board-comments.js';
+import { boardPacks } from '../releases/packs.js';
+import { layerInspector } from './layer-inspector.js';
 
 export function boardView(parent, row, permissions, board, changeBoard) {
   const boards = row.items.filter((i) => i.kind === 'board');
@@ -12,7 +14,6 @@ export function boardView(parent, row, permissions, board, changeBoard) {
     bar = el('div', null, 'canvas-bar'),
     viewport = el('div', null, 'viewport'),
     surface = el('div', null, 'surface'),
-    zoom = input('zoom', 'range'),
     scale = el('output'),
     picker = select(
       boards.map((b) => [b.id, b.name]),
@@ -20,7 +21,6 @@ export function boardView(parent, row, permissions, board, changeBoard) {
     );
   picker.setAttribute('aria-label', '画板');
   picker.onchange = () => changeBoard(Number(picker.value));
-  zoom.setAttribute('aria-label', '缩放');
   const overlay = el('div', null, 'overlay'),
     pins = el('div', null, 'pins');
   surface.append(image(assetUrl(row.id, board.id), board.name), overlay, pins);
@@ -34,7 +34,6 @@ export function boardView(parent, row, permissions, board, changeBoard) {
   const view = createCanvasView({
     viewport,
     board: surface,
-    slider: zoom,
     label: scale,
     getVersion: () => board,
     isDrawing: () => mode === 'mark',
@@ -42,45 +41,91 @@ export function boardView(parent, row, permissions, board, changeBoard) {
     hasDraft: () => !!start
   });
   const fit = button('适配', () => view.fit()),
-    hand = button('平移', () => setMode(mode === 'pan' ? 'inspect' : 'pan')),
-    mark = button('标注', () => setMode(mode === 'mark' ? 'inspect' : 'mark'));
+    hand = button('平移', () => setMode(mode === 'pan' ? 'inspect' : 'pan'), 'pan-tool'),
+    mark = button('标注', () => setMode(mode === 'mark' ? 'inspect' : 'mark'), 'mark-tool');
   function setMode(v) {
     mode = v;
     view.setHand(v === 'pan');
     hand.classList.toggle('active', v === 'pan');
     mark.classList.toggle('active', v === 'mark');
     viewport.classList.toggle('marking', v === 'mark');
+    hand.setAttribute('aria-pressed', String(v === 'pan'));
+    mark.setAttribute('aria-pressed', String(v === 'mark'));
+    if (v === 'mark') showPanel(true);
   }
   const controls = el('div', null, 'controls');
   controls.append(hand);
   if (permissions.includes('comment')) controls.append(mark);
-  controls.append(fit, zoom, scale);
-  bar.append(picker, controls);
-  zoom.oninput = () => view.zoom(Number(zoom.value) / 100);
-  view.setDocument(board);
+  function zoomButton(label, sign, step) {
+    const control = button(sign, () => view.zoom(view.getScale() * step), 'zoom-step');
+    control.setAttribute('aria-label', label);
+    return control;
+  }
+  controls.append(fit, zoomButton('缩小', '−', 1 / 1.2), scale, zoomButton('放大', '+', 1.2));
+  const boardChoice = el('div', null, 'board-choice');
+  boardChoice.append(
+    picker,
+    el('span', `${boards.indexOf(board) + 1} / ${boards.length}`, 'muted')
+  );
+  bar.append(boardChoice, controls);
   const slices = row.items.filter((i) => i.kind === 'slice' && i.board === board.key);
   const layers = [...slices.map((i) => ({ ...i, type: 'slice' })), ...board.layers];
-  const selected = select([
-    ['', '选择图层或点击画面'],
-    ...layers.map((l, i) => [
-      i,
-      (l.type === 'text' ? '文字 · ' : l.type === 'slice' ? '切图 · ' : '图层 · ') +
-        (l.text || l.name).slice(0, 55)
-    ])
-  ]);
-  selected.setAttribute('aria-label', '选择图层');
-  const props = el('dl', null, 'props'),
-    commentList = el('div', null, 'comments'),
+  const inspector = layerInspector(board, layers, inspect);
+  const layerTab = button('图层检查', () => showPanel(false));
+  const commentTab = button('评论', () => showPanel(true));
+  const tabs = el('div', null, 'inspector-tabs');
+  tabs.setAttribute('role', 'tablist');
+  tabs.setAttribute('aria-label', '画板侧栏');
+  const scroll = el('div', null, 'inspector-scroll');
+  const commentsPanel = el('section');
+  const commentList = el('div', null, 'comments'),
     editor = el('div');
-  side.append(
-    el('h3', '画板检查'),
-    el('p', `${board.name} · ${board.width} × ${board.height} px`, 'muted'),
-    selected,
-    props,
-    el('h3', '标注评论'),
-    editor,
-    commentList
-  );
+  commentsPanel.append(editor, commentList);
+  for (const [tab, panel, id] of [
+    [layerTab, inspector.panel, 'layers'],
+    [commentTab, commentsPanel, 'comments']
+  ]) {
+    tab.id = `board-tab-${id}`;
+    panel.id = `board-panel-${id}`;
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-controls', panel.id);
+    panel.setAttribute('role', 'tabpanel');
+    panel.setAttribute('aria-labelledby', tab.id);
+    tabs.append(tab);
+    scroll.append(panel);
+  }
+  tabs.onkeydown = (event) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const comments = event.key === 'End' || (event.key !== 'Home' && event.target === layerTab);
+    showPanel(comments);
+    (comments ? commentTab : layerTab).focus();
+  };
+  side.append(tabs, scroll);
+  if (permissions.includes('slice')) {
+    const footer = el('div', null, 'inspector-footer');
+    boardPacks(footer, row, board, permissions);
+    footer.append(
+      link(
+        '导出 Unity 布局',
+        `/api/releases/${row.id}/boards/${board.id}/unity.zip`,
+        'button unity-export'
+      )
+    );
+    side.append(footer);
+  }
+  function showPanel(comments) {
+    inspector.panel.hidden = comments;
+    commentsPanel.hidden = !comments;
+    for (const [tab, active] of [
+      [layerTab, !comments],
+      [commentTab, comments]
+    ]) {
+      tab.tabIndex = active ? 0 : -1;
+      tab.setAttribute('aria-selected', String(active));
+    }
+    if (!comments && mode === 'mark') setMode('inspect');
+  }
   function position(node, r) {
     for (const [key, v] of Object.entries({
       left: r.x / board.width,
@@ -90,26 +135,18 @@ export function boardView(parent, row, permissions, board, changeBoard) {
     }))
       node.style[key] = v * 100 + '%';
   }
-  function inspect() {
+  function inspect(index) {
+    showPanel(false);
     clearSelection();
-    props.replaceChildren();
+    inspector.show(index);
     overlay.replaceChildren();
-    if (selected.value === '') return;
-    const l = layers[Number(selected.value)],
-      box = el('i', null, 'layer-box');
+    const l = layers[index];
+    if (!l) return;
+    const box = el('i', null, 'layer-box selected-layer');
+    box.dataset.label = l.name || l.text;
     position(box, l);
     overlay.append(box);
-    const details = [
-      ['名称', l.text || l.name],
-      ['位置', `X ${l.x}   Y ${l.y}`],
-      ['尺寸', `${l.width} × ${l.height} px`]
-    ];
-    if (l.type === 'text')
-      details.push(['字体', l.font || '未提供'], ['字号', `${l.fontSize} px`], ['颜色', l.color]);
-    if (l.path) details.push(['路径', l.path]);
-    for (const [key, value] of details) props.append(el('dt', key), el('dd', value));
   }
-  selected.onchange = inspect;
   function point(e) {
     const rect = surface.getBoundingClientRect();
     const clamp = (n, max) => Math.max(0, Math.min(max, Math.round(n)));
@@ -146,6 +183,7 @@ export function boardView(parent, row, permissions, board, changeBoard) {
     const r = rect(start, point(e));
     start = null;
     position(draft, r);
+    showPanel(true);
     editor.replaceChildren();
     const form = el('form'),
       body = el('textarea');
@@ -186,8 +224,7 @@ export function boardView(parent, row, permissions, board, changeBoard) {
       .map((l, i) => ({ l, i }))
       .filter(({ l }) => p.x >= l.x && p.y >= l.y && p.x < l.x + l.width && p.y < l.y + l.height)
       .sort((a, b) => a.l.width * a.l.height - b.l.width * b.l.height)[0];
-    selected.value = hit ? String(hit.i) : '';
-    inspect();
+    inspect(hit?.i);
   };
   const { refresh, clearSelection } = boardComments({
     release: row.id,
@@ -195,13 +232,21 @@ export function boardView(parent, row, permissions, board, changeBoard) {
     canComment: permissions.includes('comment'),
     list: commentList,
     pins,
+    updateCount(count) {
+      commentTab.textContent = `评论 ${count}`;
+    },
     selectComment(c) {
+      showPanel(true);
+      inspector.show(undefined);
       const box = el('i', null, 'layer-box annotation');
       position(box, { ...c, width: c.w, height: c.h });
       overlay.replaceChildren(box);
       return box;
     }
   });
+  showPanel(false);
+  setMode('inspect');
+  view.setDocument(board);
   refresh().catch((e) => notice(e.message));
   return () => {
     view.destroy();

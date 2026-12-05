@@ -76,7 +76,7 @@ export async function checkCommentNavigation({ admin, artist, dev, dir, click })
     await filter.selectOption(String(all.find((c) => String(c.uid) !== uid).uid));
     await filter.selectOption(filtered ? uid : '');
     await checkVisible(filtered ? own : all);
-    await dev.locator('.inspector').evaluate((n) => (n.scrollTop = 0));
+    await dev.locator('.inspector-scroll').evaluate((n) => (n.scrollTop = 0));
     await pin.scrollIntoViewIfNeeded();
     const before = await bounds();
     assert.ok(before.top >= before.max, '目标行起初必须完全低于可读视口');
@@ -104,6 +104,7 @@ export async function checkCommentNavigation({ admin, artist, dev, dir, click })
 
   await dev.reload();
   await pin.waitFor();
+  await dev.getByRole('tab', { name: '评论 37', exact: true }).click();
   assert.equal(await filter.inputValue(), '');
   assert.deepEqual(await filter.locator('option').allTextContents(), [
     '全部用户',
@@ -168,6 +169,7 @@ export async function checkCommentNavigation({ admin, artist, dev, dir, click })
   await post(dev, other.id, 2, 2, body);
   await boards.selectOption(String(boardId));
   await boards.selectOption(String(other.id));
+  await dev.getByRole('tab', { name: /^评论/ }).click();
   await filter.selectOption(uid);
   await pins.click();
   dev.once('dialog', (d) => d.accept());
@@ -177,6 +179,7 @@ export async function checkCommentNavigation({ admin, artist, dev, dir, click })
   assert.deepEqual(await rows.allTextContents(), [`1  ${adminName} · 仅在第二画板出现的作者`]);
   assert.deepEqual(await pins.allTextContents(), ['1']);
   await version.selectOption({ index: 1 });
+  await dev.getByRole('tab', { name: '评论 0', exact: true }).click();
   await dev.getByText('选择「标注」后，点击或拖框写下评论。').waitFor();
   assert.deepEqual(await filter.locator('option').allTextContents(), ['全部用户']);
   assert.equal(await pins.count(), 0);
@@ -184,4 +187,5 @@ export async function checkCommentNavigation({ admin, artist, dev, dir, click })
   await version.selectOption(release);
   await boards.selectOption(String(boardId));
   await dev.locator('.pin').first().waitFor();
+  await dev.getByRole('tab', { name: /^评论/ }).click();
 }

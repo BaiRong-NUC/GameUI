@@ -20,7 +20,6 @@ import { loadStorage } from '../releases/storage-usage.js';
 import { projectLibrary } from '../project-library/library.js';
 import { memberSettings } from '../settings/members.js';
 import { confirmDelivery } from '../releases/confirm.js';
-import { boardPacks } from '../releases/packs.js';
 import { newProject } from '../project-library/new-project.js';
 import { importDelivery } from '../imports/import-delivery.js';
 import { auth } from '../identity/login.js';
@@ -318,6 +317,7 @@ function render(compareFrom) {
   back.setAttribute('aria-label', '返回项目库');
   back.title = '返回项目库';
   const name = el('h2', projectLabel, 'project-rail-title');
+  name.setAttribute('aria-label', '当前项目');
   name.title = projectLabel;
   context.append(back, name);
   const host = el('div', null, 'file-host');
@@ -375,7 +375,8 @@ function render(compareFrom) {
   const heading = el('section', null, 'file-heading'),
     title = el('div'),
     actions = el('div', null, 'heading-actions');
-  title.append(el('span', '设计交付', 'eyebrow'), el('h1', doc.name));
+  title.className = 'file-heading-title';
+  title.append(el('h1', doc.name));
   if (doc.creatorName)
     title.append(
       el('small', `文件创建人 · ${signature(doc.creatorName, doc.creatorRemoved)}`, 'muted')
@@ -468,7 +469,7 @@ function render(compareFrom) {
     el('strong', row.note)
   );
   if (row.sourceNumber) meta.append(el('span', `源自 V${row.sourceNumber}`, 'lineage'));
-  content.append(meta);
+  title.insertBefore(meta, title.children[1] ?? null);
   const tabs = el('div', null, 'tabs');
   content.append(tabs);
   for (const [key, label] of [
@@ -498,16 +499,6 @@ function render(compareFrom) {
       state.board = id;
       render();
     });
-    if (board) {
-      const thumb = el('div', null, 'board-strip');
-      thumb.append(el('span', `${boards.length} 个画板`, 'muted'));
-      if (perms.includes('slice'))
-        thumb.append(
-          link('导出 Unity 布局', `/api/releases/${row.id}/boards/${board.id}/unity.zip`)
-        );
-      boardPacks(thumb, row, board, perms);
-      body.append(thumb);
-    }
   }
   if (state.tab === 'assets') assetView(body, row, perms, version);
   if (state.tab === 'compare')

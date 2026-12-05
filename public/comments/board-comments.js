@@ -1,7 +1,15 @@
 import { signature } from '../identity/signature.js';
 import { api, el, button, field, select } from '../shared/ui.js';
 
-export function boardComments({ release, board, canComment, list, pins, selectComment }) {
+export function boardComments({
+  release,
+  board,
+  canComment,
+  list,
+  pins,
+  selectComment,
+  updateCount
+}) {
   const endpoint = `/releases/${release}/comments`;
   const pending = new Set();
   const failures = new Map();
@@ -75,6 +83,7 @@ export function boardComments({ release, board, canComment, list, pins, selectCo
   }
 
   function render() {
+    updateCount(comments.length);
     const uid = author.value;
     const authors = new Map(
       comments.map((c) => [String(c.uid), signature(c.author, c.authorRemoved)])
