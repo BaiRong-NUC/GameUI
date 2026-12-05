@@ -317,7 +317,7 @@ function render(compareFrom) {
   const headerMeta = el('div', null, 'project-header-meta');
   headerMeta.append(
     el('span', '项目' + ownerLabel(project), 'header-owner'),
-    projectPeople(project)
+    projectPeople(project, user.admin ? refreshAccess : undefined)
   );
   if (canManage) headerMeta.append(settingsButton());
   header.append(crumb, headerMeta);

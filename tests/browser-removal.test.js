@@ -198,7 +198,7 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
     404
   );
   await click(root, '查看项目成员，共 2 人');
-  await dialog.getByText('root', { exact: true }).waitFor();
+  await dialog.locator('.person-line').getByText('root', { exact: true }).waitFor();
   await click(root, '关闭');
   assert.equal((await artist.request.delete(`/api/documents/${first.doc}`)).status(), 403);
   assert.equal(

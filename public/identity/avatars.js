@@ -1,4 +1,4 @@
-import { button, el, modal } from '../shared/ui.js';
+import { api, button, close, el, field, form, modal, notice, select } from '../shared/ui.js';
 import { roleName } from './roles.js';
 
 export function avatar(person) {
@@ -9,7 +9,7 @@ export function avatar(person) {
   return mark;
 }
 
-export function projectPeople(project) {
+export function projectPeople(project, onLeadChanged) {
   const people = [...project.members].sort(
     (a, b) => Number(b.id === project.lead?.id) - Number(a.id === project.lead?.id)
   );
@@ -27,6 +27,24 @@ export function projectPeople(project) {
         list.append(entry);
       }
       if (!people.length) list.append(el('p', '本项目暂无成员', 'muted'));
+      if (onLeadChanged && people.length) {
+        const lead = select(
+          [['', '暂未指定'], ...people.map((person) => [person.id, person.name])],
+          project.lead?.id ?? ''
+        );
+        lead.setAttribute('aria-label', '项目负责人');
+        form(list, '保存负责人', async () => {
+          const uid = lead.value ? Number(lead.value) : null;
+          await api(`/projects/${project.id}/lead`, { uid }, 'PATCH');
+          close();
+          await onLeadChanged();
+          notice(
+            uid === null
+              ? '已清除项目负责人'
+              : `项目负责人已更新为 ${lead.selectedOptions[0].textContent}`
+          );
+        })(field('项目负责人', lead));
+      }
     },
     'people-trigger'
   );

@@ -76,7 +76,6 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   const member = (await (await ctx.request.get('/api/session')).json()).user;
   const patch = async (url, data) =>
     assert.ok((await admin.request.patch('/api' + url, { data })).ok());
-  await patch(`/projects/${ids[0]}/lead`, { uid: member.id });
   await patch(`/projects/${ids[2]}/lead`, { uid: null });
   const zero = await browser.newContext({ baseURL: server.url });
   const registration = await post(admin, '/workspace-invites', { data: {} });
@@ -165,6 +164,10 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await search.press('Enter');
   await heading(page, docs[2]);
   await page.getByText('项目负责人 · 暂未指定', { exact: true }).waitFor();
+  await page.locator('.project-header-meta .people-trigger').click();
+  await heading(page, '项目成员');
+  assert.equal(await page.getByRole('button', { name: '保存负责人' }).count(), 0);
+  await click(page, '关闭');
   await page.reload();
   await heading(page, docs[2]);
   await click(page, '返回项目库');
@@ -177,6 +180,15 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await heading(page, '项目库');
   await rootPage.goto('/');
   await heading(rootPage, '项目库');
+  await click(rootPage, labels[0]);
+  await rootPage.locator('.project-header-meta .people-trigger').click();
+  await rootPage.getByLabel('项目负责人', { exact: true }).selectOption({ label: '林舟' });
+  await click(rootPage, '保存负责人');
+  await rootPage.getByText('项目负责人 · 林舟', { exact: true }).waitFor();
+  await click(rootPage, '返回项目库');
+  await rootPage.getByText('负责人 · 林舟', { exact: true }).waitFor();
+  await page.reload();
+  await heading(page, '项目库');
   assert.equal(await rootPage.getByLabel('项目排序').inputValue(), 'name');
   assert.equal(await rootPage.getByRole('button', { name: /^取消置顶/ }).count(), 0);
   assert.equal(await sort.inputValue(), 'recent');

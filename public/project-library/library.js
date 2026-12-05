@@ -141,7 +141,7 @@ export function projectLibrary(user, refresh, choose, create) {
       pin.setAttribute('aria-label', pin.title);
       pin.setAttribute('aria-pressed', String(isPinned));
       const team = el('div', null, 'library-team');
-      team.append(owner, projectPeople(p));
+      team.append(owner, projectPeople(p, user.admin ? refresh : undefined));
       card.append(choice, team, pin);
       list.append(card);
     }
