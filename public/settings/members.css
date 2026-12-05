@@ -267,6 +267,14 @@ select.project-role-picker:is(:hover, :focus-visible) {
 .member-removal h2 {
   font-size: 1.2rem;
 }
+.workspace-removal-person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 16px;
+}
 .removal-person {
   display: flex;
   align-items: center;

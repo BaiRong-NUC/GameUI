@@ -1,8 +1,9 @@
-import { api, button, close, el, field, input, modal, notice } from '../shared/ui.js';
+import { api, button, close, el, field, input, notice } from '../shared/ui.js';
+import { removalDialog } from '../shared/removal-dialog.js';
 
 export async function reviewProjectRemoval(project, refresh) {
   const path = `/projects/${project.id}`;
-  const body = modal('核对项目删除范围');
+  const body = removalDialog('核对项目删除范围');
   const message = el('p', '正在核对项目内容…');
   body.append(message);
   let review;
@@ -14,25 +15,38 @@ export async function reviewProjectRemoval(project, refresh) {
     return;
   }
   if (!message.closest('dialog[open]')) return;
-  const target = `「${review.name}」 · #${review.id}`;
-  message.textContent = `将永久删除项目 ${target}，包括 ${review.groups} 个分组、${review.documents} 份设计文件、${review.versions} 个交付版本和 ${review.comments} 条标注。`;
+  const target = el('strong', review.name, 'removal-project-name');
+  message.replaceWith(target);
+  const stats = el('dl', null, 'removal-stats');
+  for (const [label, count] of [
+    ['分组', review.groups],
+    ['设计文件', review.documents],
+    ['交付版本', review.versions],
+    ['标注', review.comments]
+  ]) {
+    const item = el('div');
+    item.append(el('dt', label), el('dd', count));
+    stats.append(item);
+  }
   body.append(
-    el('p', `该项目的 ${review.members} 位成员将失去项目访问权限，项目邀请同时失效。`, 'muted')
+    stats,
+    el('p', `删除后，${review.members} 位成员将失去项目访问权限，项目邀请也将失效。`, 'muted')
   );
   const cancel = button('取消', close);
-  const actions = el('div', null, 'project-removal-actions');
+  const actions = el('div', null, 'removal-footer');
   actions.append(
     cancel,
     button(
       '继续删除',
       () => {
-        const final = modal('确认永久删除项目');
+        const final = removalDialog('确认永久删除项目');
         const name = input('projectName');
         name.autocomplete = 'off';
         const remove = button(
           '永久删除项目',
           async () => {
             remove.disabled = true;
+            name.readOnly = true;
             let result;
             try {
               result = await api(path, { token: review.token, name: name.value }, 'DELETE');
@@ -40,7 +54,10 @@ export async function reviewProjectRemoval(project, refresh) {
               if (err.status === 409 || err.status === 404) {
                 if (name.closest('dialog[open]')) close();
                 await refresh();
-              } else remove.disabled = name.value !== review.name;
+              } else {
+                name.readOnly = false;
+                remove.disabled = name.value !== review.name;
+              }
               throw err;
             }
             if (name.closest('dialog[open]')) close();
@@ -51,22 +68,23 @@ export async function reviewProjectRemoval(project, refresh) {
                 : `已删除项目「${review.name}」`
             );
           },
-          'project-delete-confirm'
+          'danger-confirm'
         );
         remove.disabled = true;
         name.oninput = () => {
           remove.disabled = name.value !== review.name;
         };
-        const buttons = el('div', null, 'project-removal-actions');
+        const buttons = el('div', null, 'removal-footer');
         buttons.append(button('取消', close), remove);
         final.append(
-          el('p', `删除 ${target} 后无法恢复。`),
+          target,
+          el('p', '项目及其内容删除后无法恢复。', 'muted'),
           field('输入完整项目名称', name),
           buttons
         );
         name.focus();
       },
-      'remove-release'
+      'danger-action'
     )
   );
   body.append(actions);

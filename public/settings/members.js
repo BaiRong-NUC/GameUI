@@ -1,10 +1,11 @@
-import { api, button, close, el, form, input, modal, notice } from '../shared/ui.js';
+import { api, button, close, el, form, input, notice } from '../shared/ui.js';
 import { avatar, openProjectPeople, roleBadges } from '../identity/avatars.js';
 import { invite } from './invite.js';
 import { inviteToWorkspace } from './workspace-invites.js';
 import { memberList, projectRolePicker } from './roster.js';
 import { resetPassword } from './reset-password.js';
 import { managedProjectPicker } from './project-picker.js';
+import { removalDialog } from '../shared/removal-dialog.js';
 
 export function memberSettings(
   user,
@@ -45,22 +46,33 @@ export function memberSettings(
   search.oninput = filterAccounts;
   let directoryRequest = 0;
   function removeAccount(account) {
-    const body = modal('移出工作台');
-    const add = form(body, '确认移除', async () => {
-      await api(`/settings/members/${account.id}`, null, 'DELETE');
-      close();
-      notice(`已将 ${account.name} 移出工作台`);
-      await Promise.all([refresh(), refreshProjects()]);
-    });
-    const cancel = button('取消', close);
-    add(
-      el('strong', account.name),
+    const body = removalDialog('移出工作台');
+    const person = el('div', null, 'workspace-removal-person');
+    person.append(avatar(account), el('strong', account.name));
+    const actions = el('div', null, 'removal-footer');
+    body.append(
+      person,
+      el('p', '该成员将立即退出登录，并失去所有项目的访问和管理权限。'),
       el(
         'p',
-        '此账号将立即退出登录，并从所有项目的成员和项目管理员名单中移除。设计文件、交付和评论保留原署名。该成员创建的文件仅可由工作台或项目管理员删除。'
+        '设计文件、交付和评论保留原署名。该成员创建的文件仅可由工作台或项目管理员删除。',
+        'muted'
       ),
-      cancel
+      actions
     );
+    const add = form(
+      actions,
+      '确认移除',
+      async () => {
+        await api(`/settings/members/${account.id}`, null, 'DELETE');
+        if (body.closest('dialog[open]')) close();
+        notice(`已将 ${account.name} 移出工作台`);
+        await Promise.all([refresh(), refreshProjects()]);
+      },
+      '正在移除…'
+    );
+    const cancel = button('取消', close);
+    add(cancel);
     body.querySelector('[type=submit]').className = 'danger-confirm';
     cancel.focus();
   }

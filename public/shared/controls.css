@@ -74,6 +74,57 @@ button.danger-confirm {
 button.danger-confirm:hover {
   background: #922c32;
 }
+dialog:has(.removal-content) {
+  width: min(428px, calc(100% - 24px));
+  border-radius: 16px;
+  padding: 0;
+}
+dialog:has(.removal-content) .dialog-head {
+  padding: 20px 22px 0;
+  margin-bottom: 14px;
+}
+dialog:has(.removal-content) .dialog-head h2 {
+  font-size: 18px;
+}
+dialog:has(.removal-content) .dialog-head button {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--muted);
+}
+.removal-content {
+  display: grid;
+  gap: 12px;
+  padding: 0 22px;
+  overflow-wrap: anywhere;
+}
+.removal-content > .muted {
+  font-size: 13px;
+  line-height: 1.7;
+}
+.removal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 5px -22px 0;
+  padding: 12px 22px;
+  border-top: 1px solid var(--line);
+  background: #f8faf9;
+}
+.removal-footer form {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 0;
+}
+.removal-footer .error {
+  order: -1;
+  width: 100%;
+}
 .action-menu {
   position: fixed;
   inset: auto;

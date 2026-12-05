@@ -230,16 +230,31 @@
   border-top: 1px solid var(--line);
   color: #913f38;
 }
-.project-removal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 16px;
+.removal-project-name {
+  font-size: 17px;
+  line-height: 1.45;
 }
-button.project-delete-confirm {
-  color: white;
-  background: #973b36;
-  border-color: #973b36;
+.removal-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  padding: 12px 0;
+  border-radius: 10px;
+  background: #f1f5f2;
+  text-align: center;
+}
+.removal-stats > div + div {
+  border-left: 1px solid var(--line);
+}
+.removal-stats dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+.removal-stats dd {
+  margin: 2px 0 0;
+  font-size: 20px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
 }
 .library-empty p {
   margin-top: 8px;
