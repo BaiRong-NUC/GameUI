@@ -261,12 +261,24 @@ async function loadDocs(result, retryMissingRelease = true) {
 }
 function profile(project) {
   const footer = el('footer', null, 'account-bar');
-  footer.append(
-    avatar(user),
+  const identity = el('span', null, 'profile-identity');
+  identity.append(
     el(
       'span',
       `${user.name} · ${roleName[project?.role] ?? (user.admin ? '管理员' : projects.length ? '工作台成员' : '暂无项目')}`
-    ),
+    )
+  );
+  if (
+    project &&
+    !user.admin &&
+    project.role !== 'owner' &&
+    project.permissions.includes('invite')
+  ) {
+    identity.append(el('small', '项目管理员', 'profile-admin'));
+  }
+  footer.append(
+    avatar(user),
+    identity,
     button(
       '退出',
       async () => {

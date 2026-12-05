@@ -163,6 +163,10 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await search.press('Enter');
   await heading(page, docs[2]);
   assert.equal(
+    await page.locator('.account-bar').getByText('项目管理员', { exact: true }).count(),
+    0
+  );
+  assert.equal(
     await page
       .locator('.project-header-meta')
       .getByText(/负责人/)
@@ -239,6 +243,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await click(page, labels[0]);
   await heading(page, extra[1]);
   const pane = page.locator('.file-pane:visible');
+  await page.locator('.account-bar').getByText('项目管理员', { exact: true }).waitFor();
   await pane
     .getByRole('button', { name: docs[0], exact: true })
     .getByText('创建人 · 林舟')
