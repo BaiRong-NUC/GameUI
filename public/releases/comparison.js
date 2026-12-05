@@ -1,6 +1,8 @@
 import { api, el, select, time, image } from '../shared/ui.js';
 import { kindName, assetUrl } from '../assets/asset-info.js';
 
+const labels = { added: '新增', changed: '修改', removed: '删除', retained: '沿用' };
+
 export function summary(parent, row) {
   const block = el('section', null, 'summary');
   block.append(el('h3', '相对上次确认交付'));
@@ -10,6 +12,7 @@ export function summary(parent, row) {
     ['removed', '移除']
   ]) {
     const d = el('details');
+    d.dataset.change = key;
     d.append(el('summary', `${title} ${row.summary[key].length} 项`));
     for (const i of row.summary[key])
       d.append(el('p', `${kindName[i.kind]} · ${i.name}　${i.path}`));
@@ -21,7 +24,8 @@ export async function compare(parent, doc, row) {
   const controls = el('div', null, 'compare-controls'),
     preview = el('div', null, 'compare-grid'),
     details = el('div', null, 'compare-note');
-  parent.append(controls, preview, details);
+  const counts = el('div', null, 'compare-counts');
+  parent.append(controls, counts, preview, details);
   const versions = doc.releases.map((r) => [r.id, 'V' + r.number + ' · ' + r.note]);
   if (versions.length < 2) {
     preview.append(el('p', '导入第二个版本后，即可按素材并排查看变化。', 'empty'));
@@ -45,23 +49,45 @@ export async function compare(parent, doc, row) {
     [left, right] = pair;
     const previous = asset.value;
     const pool = new Map([...left.items, ...right.items].map((i) => [i.id, i]));
-    const changes = (i) =>
-      JSON.stringify(left.items.find((x) => x.id === i.id)) !==
-      JSON.stringify(right.items.find((x) => x.id === i.id));
-    const sorted = [...pool.values()].sort((x, y) => Number(changes(y)) - Number(changes(x)));
+    const before = new Map(left.items.map((i) => [i.id, i]));
+    const after = new Map(right.items.map((i) => [i.id, i]));
+    const totals = { added: 0, changed: 0, removed: 0, retained: 0 };
+    const sorted = [...pool.values()]
+      .map((item) => {
+        const old = before.get(item.id),
+          next = after.get(item.id);
+        const status = !old
+          ? 'added'
+          : !next
+            ? 'removed'
+            : JSON.stringify(old) !== JSON.stringify(next)
+              ? 'changed'
+              : 'retained';
+        totals[status]++;
+        return { item, status };
+      })
+      .sort((a, b) => Number(a.status === 'retained') - Number(b.status === 'retained'));
+    counts.replaceChildren();
+    for (const [key, count] of Object.entries(totals)) {
+      const badge = el('span', `${labels[key]} ${count}`, 'change-badge');
+      badge.dataset.change = key;
+      counts.append(badge);
+    }
     asset.replaceChildren();
-    for (const i of sorted) {
+    for (const { item: i, status } of sorted) {
       const option = el(
         'option',
-        (changes(i) ? '有变更 · ' : '') + kindName[i.kind] + ' · ' + i.name + ' #' + i.key
+        labels[status] + ' · ' + kindName[i.kind] + ' · ' + i.name + ' #' + i.key
       );
       option.value = i.id;
+      option.dataset.change = status;
       asset.append(option);
     }
     if ([...asset.options].some((o) => o.value === previous)) asset.value = previous;
     paint();
   }
   function paint() {
+    asset.dataset.change = asset.selectedOptions[0]?.dataset.change || 'retained';
     preview.replaceChildren();
     details.replaceChildren();
     for (const r of [left, right]) {

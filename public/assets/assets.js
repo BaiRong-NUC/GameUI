@@ -27,7 +27,9 @@ export function assetView(parent, row, doc, permissions, reload) {
       : row.summary.changed.some((x) => x.id === i.id)
         ? '修改'
         : '沿用';
-    top.append(el('span', status, 'delta ' + (status === '沿用' ? 'retained' : 'changed')));
+    const badge = el('span', status, 'change-badge');
+    badge.dataset.change = status === '新增' ? 'added' : status === '修改' ? 'changed' : 'retained';
+    top.append(badge);
     info.append(top, el('h3', i.name), el('p', i.path, 'mono'));
     if (i.kind === 'slice')
       info.append(

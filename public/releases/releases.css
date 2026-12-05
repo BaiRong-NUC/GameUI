@@ -21,6 +21,51 @@
 .compare-controls {
   margin: 0 0 15px;
 }
+.compare-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: -3px 0 14px;
+}
+[data-change='added'] {
+  --diff-ink: #176538;
+  --diff-bg: #e2f5e8;
+}
+[data-change='changed'] {
+  --diff-ink: #914810;
+  --diff-bg: #fff0d7;
+}
+[data-change='removed'] {
+  --diff-ink: #a92e3a;
+  --diff-bg: #ffe6e8;
+}
+[data-change='retained'] {
+  --diff-ink: #56645d;
+  --diff-bg: #edf1ee;
+}
+.change-badge,
+select[data-change],
+option[data-change],
+.summary details > summary {
+  color: var(--diff-ink);
+  background-color: var(--diff-bg);
+}
+.change-badge {
+  font-size: 12px;
+  font-weight: 650;
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+.summary details > summary {
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-weight: 600;
+}
+.lineage {
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+}
 .compare-controls select {
   max-width: min(260px, 100%);
 }
