@@ -12,10 +12,13 @@ const upload = multer({
 });
 function parse(archive, source) {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./delivery-worker.js', import.meta.url), {
-      workerData: { archive, source },
-      resourceLimits: { maxOldGenerationSizeMb: 512 }
-    });
+    const worker = new Worker(
+      new URL(archive ? './delivery-worker.js' : './source-worker.js', import.meta.url),
+      {
+        workerData: { archive, source },
+        resourceLimits: { maxOldGenerationSizeMb: 512 }
+      }
+    );
     const timer = setTimeout(() => {
       worker.terminate();
       reject(Object.assign(Error('PS 交付解析超时'), { status: 400 }));
@@ -35,8 +38,9 @@ function parse(archive, source) {
   });
 }
 function sourceName(file) {
-  if (!/\.ps[db]$/i.test(file.originalname) || file.buffer.toString('ascii', 0, 4) !== '8BPS')
-    reject(400, '源稿须为 PSD 或 PSB');
+  const psd = file.buffer.toString('ascii', 0, 4) === '8BPS';
+  if (!(psd ? /\.ps[db]$/i : /\.(png|jpe?g)$/i).test(file.originalname))
+    reject(400, '源稿须为 PSD、PSB、PNG 或 JPEG');
   return path.basename(file.originalname);
 }
 function safePath(input) {
@@ -92,7 +96,17 @@ function importedItems(s, c, doc, parsed, source, prior, user, note) {
   }
   if (source) {
     const name = sourceName(source);
-    put('source', 'source', source.buffer, { name, path: name });
+    put('source', 'source', source.buffer, {
+      name,
+      path: name,
+      hasPreview: !!parsed.sourcePreview
+    });
+    if (parsed.sourcePreview)
+      s.run(
+        'INSERT OR IGNORE INTO source_previews VALUES(?,?)',
+        items.at(-1).version,
+        s.save(parsed.sourcePreview)
+      );
   } else if (prior) {
     const old = JSON.parse(prior.items).find((i) => i.kind === 'source');
     if (old) items.push(old);
@@ -112,6 +126,9 @@ function importedItems(s, c, doc, parsed, source, prior, user, note) {
 }
 export function installImports(app, s, c, access) {
   s.run(
+    'CREATE TABLE IF NOT EXISTS source_previews(version INTEGER PRIMARY KEY REFERENCES versions,hash TEXT NOT NULL)'
+  );
+  s.run(
     'CREATE TABLE IF NOT EXISTS initial_imports(pid INTEGER,digest TEXT,doc INTEGER REFERENCES documents,release INTEGER REFERENCES releases,PRIMARY KEY(pid,digest))'
   );
   const canUpload = (req, res, next) => {
@@ -130,7 +147,9 @@ export function installImports(app, s, c, access) {
         archive = req.files.archive?.[0],
         source = req.files.source?.[0],
         note = text(req.body.note, '版本说明', 1000);
-      if (!archive) reject(400, '请选择 PS 导出 ZIP 或文件夹');
+      const raster = req.body.format === 'image';
+      if (raster && !source) reject(400, '请选择 PNG 或 JPEG 源图');
+      if (!raster && !archive) reject(400, '请选择 PS 导出 ZIP 或文件夹');
       if (source) sourceName(source);
       const existing = req.body.doc ? c.document(req, req.body.doc, 'upload').doc : null;
       if (existing && existing.pid !== Number(pid)) reject(404, '目标文件不在当前项目');
@@ -139,7 +158,43 @@ export function installImports(app, s, c, access) {
         base && !source ? JSON.parse(base.items).find((i) => i.kind === 'source') : null;
       const metadataSource =
         source?.buffer ?? (previousSource ? fs.readFileSync(c.file(previousSource)) : undefined);
-      const parsed = await parse(archive.buffer, metadataSource);
+      let parsed;
+      if (raster) {
+        if (base && !JSON.parse(base.items).some((i) => i.kind === 'board' && i.key === 'image'))
+          reject(400, '此文档使用 PS 交付包，请选择 ZIP 或文件夹');
+        const image = sharp(source.buffer, { limitInputPixels: 40000000 });
+        const metadata = await image.metadata().catch(() => null);
+        if (!['png', 'jpeg'].includes(metadata?.format))
+          reject(400, '源图须为可读取的 PNG 或 JPEG');
+        const { data: preview, info } = await image
+          .rotate()
+          .png()
+          .toBuffer({ resolveWithObject: true });
+        const name = sourceName(source);
+        parsed = {
+          document: name,
+          scope: 'full',
+          warnings: [],
+          sourcePreview: await sharp(preview)
+            .resize({ width: 1680, height: 1680, fit: 'inside', withoutEnlargement: true })
+            .webp({ lossless: true })
+            .toBuffer(),
+          artboards: [
+            {
+              id: 'image',
+              name,
+              x: 0,
+              y: 0,
+              width: info.width,
+              height: info.height,
+              preview,
+              slices: [],
+              texts: [],
+              layers: []
+            }
+          ]
+        };
+      } else parsed = await parse(archive.buffer, metadataSource);
       const fingerprint = existing ? null : deliveryDigest(parsed, source);
       const result = s.transaction(() => {
         access(req, pid, 'upload');
@@ -191,9 +246,12 @@ export function installImports(app, s, c, access) {
         )
       )
         reject(409, '同类素材中已存在此路径');
+      let sourcePreview;
       if (req.file) {
         if (item.kind === 'source') {
           sourceName(req.file);
+          sourcePreview = (await parse(null, req.file.buffer)).preview;
+          updated.hasPreview = !!sourcePreview;
         } else {
           const image = sharp(req.file.buffer, { limitInputPixels: 40000000, failOn: 'error' });
           const m = await image.metadata().catch(() => null);
@@ -208,6 +266,12 @@ export function installImports(app, s, c, access) {
           Object.assign(
             updated,
             c.version(doc, item.kind, item.key, s.save(req.file.buffer), req.user.id, note)
+          );
+        if (sourcePreview)
+          s.run(
+            'INSERT OR IGNORE INTO source_previews VALUES(?,?)',
+            updated.version,
+            s.save(sourcePreview)
           );
         items[index] = updated;
         return c.draft(doc, prior, items, req.user.id, note);

@@ -56,7 +56,11 @@ export function installReleases(app, s, c, access) {
   };
   app.get('/api/releases/:id/assets/:aid/preview', async (req, res) => {
     const item = itemFor(c.release(req, req.params.id), req.params.aid);
-    if (item.kind === 'source') reject(400, '请在关联画板查看源稿预览');
+    if (item.kind === 'source') {
+      const preview = s.one('SELECT hash FROM source_previews WHERE version=?', item.version);
+      if (!preview) reject(404, '该源稿没有可读取的合成预览');
+      return res.type('webp').sendFile(s.blob(preview.hash), { dotfiles: 'allow' });
+    }
     const buffer = await sharp(c.file(item))
       .resize({ width: 1680, height: 1680, fit: 'inside', withoutEnlargement: true })
       .webp({ quality: 86 })
