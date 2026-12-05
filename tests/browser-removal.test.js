@@ -174,6 +174,12 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   assert.equal(await root.getByLabel('右侧版本').inputValue(), String(v6.id));
   assert.equal(await root.getByLabel('左侧版本').inputValue(), String(v3.id));
   await node('V4，源自 V2').click();
+  await root.getByRole('button', { name: '复制 V4 为草稿' }).waitFor();
+  assert.equal(await selected.inputValue(), String(v4.id));
+  assert.equal(new URL(root.url()).searchParams.get('version'), String(v4.id));
+  await root.reload();
+  await node('V4，源自 V2').waitFor();
+  assert.equal(await node('V4，源自 V2').getAttribute('aria-current'), 'true');
   assert.equal(await root.getByLabel('左侧版本').inputValue(), String(v2.id));
   assert.equal(await root.getByLabel('右侧版本').inputValue(), String(v4.id));
   await root.getByRole('link', { name: '查看 V4 画板' }).click();

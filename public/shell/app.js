@@ -248,7 +248,7 @@ async function loadDocs(result, retryMissingRelease = true) {
     return;
   }
   loadingDocs = false;
-  render();
+  render(result?.compareFrom);
 }
 function profile(project) {
   const footer = el('footer', null, 'account-bar');
@@ -272,7 +272,7 @@ function profile(project) {
 function settingsButton() {
   return button('设置', () => navigate(state.project, 'settings'));
 }
-function render() {
+function render(compareFrom) {
   cleanup();
   cleanup = () => {};
   root.replaceChildren();
@@ -456,7 +456,14 @@ function render() {
     }
   }
   if (state.tab === 'assets') assetView(body, row, doc, perms, loadDocs);
-  if (state.tab === 'compare') compare(body, doc, row).catch((e) => notice(e.message));
+  if (state.tab === 'compare')
+    compare(
+      body,
+      doc,
+      row,
+      (id, from) => loadDocs({ doc: doc.id, id, compareFrom: from }),
+      compareFrom
+    ).catch((e) => notice(e.message));
   if (state.tab === 'release')
     timeline(
       body,

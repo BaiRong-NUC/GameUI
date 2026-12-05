@@ -21,18 +21,15 @@ export function summary(parent, row) {
   }
   parent.append(block);
 }
-export async function compare(parent, doc, row) {
+export async function compare(parent, doc, row, selectRelease, compareFrom) {
   const controls = el('div', null, 'compare-controls'),
     preview = el('div', null, 'compare-grid'),
     details = el('div', null, 'compare-note');
   const counts = el('div', null, 'compare-counts');
-  const graph = versionGraph(doc.releases, (release) => {
-    graph.select(release);
-    if (doc.releases.length < 2) return;
-    b.value = release.id;
-    a.value = doc.releases.find((r) => r.number === release.parentNumber)?.id ?? '';
-    return load();
-  });
+  const parentId = (release) => doc.releases.find((r) => r.number === release.parentNumber)?.id;
+  const graph = versionGraph(doc.releases, (release) =>
+    selectRelease(release.id, parentId(release) ?? '')
+  );
   parent.append(graph.panel, controls, counts, preview, details);
   graph.select(row);
   const versions = doc.releases.map((r) => [r.id, 'V' + r.number + ' · ' + r.note]);
@@ -43,9 +40,7 @@ export async function compare(parent, doc, row) {
   const index = doc.releases.findIndex((v) => v.id === row.id),
     a = select(
       [['', '选择对比版本'], ...versions],
-      doc.releases.find((r) => r.number === row.parentNumber)?.id ??
-        doc.releases[index + 1]?.id ??
-        ''
+      compareFrom ?? parentId(row) ?? doc.releases[index + 1]?.id ?? ''
     ),
     b = select(versions, row.id),
     asset = select([]);
@@ -54,11 +49,9 @@ export async function compare(parent, doc, row) {
   asset.setAttribute('aria-label', '对比素材');
   controls.append(el('span', '从'), a, el('span', '到'), b, asset);
   let left,
-    right,
     epoch = 0;
   async function load() {
     const stamp = ++epoch;
-    graph.select(doc.releases.find((r) => String(r.id) === b.value));
     asset.hidden = !a.value;
     if (!a.value) {
       counts.replaceChildren();
@@ -67,13 +60,13 @@ export async function compare(parent, doc, row) {
       return;
     }
     details.textContent = '';
-    const pair = await Promise.all([api('/releases/' + a.value), api('/releases/' + b.value)]);
+    const base = Number(a.value) === row.id ? row : await api('/releases/' + a.value);
     if (stamp !== epoch) return;
-    [left, right] = pair;
+    left = base;
     const previous = asset.value;
-    const pool = new Map([...left.items, ...right.items].map((i) => [i.id, i]));
+    const pool = new Map([...left.items, ...row.items].map((i) => [i.id, i]));
     const before = new Map(left.items.map((i) => [i.id, i]));
-    const after = new Map(right.items.map((i) => [i.id, i]));
+    const after = new Map(row.items.map((i) => [i.id, i]));
     const totals = { added: 0, changed: 0, removed: 0, retained: 0 };
     const sorted = [...pool.values()]
       .map((item) => {
@@ -113,7 +106,7 @@ export async function compare(parent, doc, row) {
     asset.dataset.change = asset.selectedOptions[0]?.dataset.change || 'retained';
     preview.replaceChildren();
     details.replaceChildren();
-    for (const r of [left, right]) {
+    for (const r of [left, row]) {
       const i = r.items.find((i) => i.id === Number(asset.value)),
         p = el('article', null, 'compare-card'),
         frame = el('div', null, 'compare-preview');
@@ -129,7 +122,8 @@ export async function compare(parent, doc, row) {
       preview.append(p);
     }
   }
-  a.onchange = b.onchange = () =>
+  b.onchange = () => selectRelease(Number(b.value), a.value);
+  a.onchange = () =>
     load().catch((e) => {
       details.textContent = e.message;
     });
