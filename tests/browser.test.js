@@ -129,12 +129,25 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
   await dev.locator('.inspector-footer').getByRole('link', { name: '导出 Unity 布局' }).waitFor();
   await dev.locator('.props dd').first().waitFor();
   await click(dev, '标注');
+  await surface.click({ position: { x: 20, y: 20 } });
+  await dev.getByLabel('标注说明').waitFor();
+  await surface.click({ position: { x: 55, y: 40 } });
+  assert.equal(await dev.locator('.draft-mark, .annotation-form, .pin').count(), 0);
+  assert.equal(
+    await dev.getByRole('button', { name: '平移', exact: true }).getAttribute('aria-pressed'),
+    'true'
+  );
+  await click(dev, '标注');
   const box = await surface.boundingBox();
   await dev.mouse.move(box.x + box.width * 0.18, box.y + box.height * 0.4);
   await dev.mouse.down();
   await dev.mouse.move(box.x + box.width * 0.26, box.y + box.height * 0.5, { steps: 4 });
   await dev.mouse.up();
   await dev.getByPlaceholder('写下这处标注的说明').fill('核对地图导航标记');
+  await dev.getByRole('heading', { name: '标注评论' }).click();
+  assert.equal(await dev.locator('.draft-mark, .annotation-form, .pin').count(), 0);
+  await click(dev, '标注');
+  assert.equal(await dev.getByLabel('标注说明').inputValue(), '核对地图导航标记');
   await click(dev, '保存标注');
   await dev.getByRole('button', { name: /核对地图导航标记/ }).waitFor();
   await dev.getByRole('tab', { name: '图层检查' }).click();

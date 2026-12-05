@@ -1,4 +1,5 @@
 import { signature } from '../identity/signature.js';
+import { actionMenu } from '../shared/action-menu.js';
 import { api, button, close, el, field, form, input, modal, select } from '../shared/ui.js';
 
 export function projectFiles(project, openFile, addFile, reload) {
@@ -164,12 +165,20 @@ export function projectFiles(project, openFile, addFile, reload) {
       }
     );
   }
-  function groupMenu(group) {
-    const body = modal('管理分组');
+  function groupMenu(group, trigger) {
+    const body = actionMenu(trigger, `group-actions-${group.id}`, 'center');
+    body.classList.add('group-actions');
+    body.addEventListener(
+      'click',
+      (event) => {
+        if (event.target.closest('button')) body.hidePopover();
+      },
+      true
+    );
     body.append(el('p', group.path, 'group-path'));
     if (group.canCreateChild)
-      body.append(button('新建子分组', () => editGroup(null, group), 'primary'));
-    if (group.canDelete) body.append(button('重命名分组', () => editGroup(group)));
+      body.append(button('新建子分组', () => editGroup(null, group), 'group-add'));
+    if (group.canDelete) body.append(button('重命名分组', () => editGroup(group), 'group-rename'));
     if (group.canDelete && groups.some((child) => child.parentId === group.id)) {
       body.append(el('p', '删除此分组前，请先处理其中的子分组。', 'muted'));
     } else if (group.canDelete)
@@ -187,6 +196,7 @@ export function projectFiles(project, openFile, addFile, reload) {
           'danger-action'
         )
       );
+    return body;
   }
   function move(doc) {
     const target = select(
@@ -327,9 +337,10 @@ export function projectFiles(project, openFile, addFile, reload) {
       bar.append(toggle);
       block.append(bar);
       if (group.canDelete || group.canCreateChild) {
-        const manage = button('···', () => groupMenu(group), 'file-more');
+        const manage = el('button', '···', 'file-more');
+        manage.type = 'button';
         manage.setAttribute('aria-label', '管理分组 ' + group.name);
-        bar.append(manage);
+        bar.append(manage, groupMenu(group, manage));
       }
       if (expanded) {
         for (const d of items) {

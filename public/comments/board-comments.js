@@ -1,5 +1,6 @@
 import { signature } from '../identity/signature.js';
-import { api, el, button, field, select } from '../shared/ui.js';
+import { api, el, button, select } from '../shared/ui.js';
+import { actionMenu } from '../shared/action-menu.js';
 
 export function boardComments({
   release,
@@ -14,8 +15,11 @@ export function boardComments({
   const pending = new Set();
   const failures = new Map();
   const deleted = new Set();
-  const author = select([['', '全部用户']]);
-  list.before(field('按用户筛选', author));
+  const author = select([['', '全部成员']]);
+  author.setAttribute('aria-label', '按用户筛选');
+  const heading = el('div', null, 'comments-heading');
+  heading.append(el('h3', '标注评论'), author);
+  list.before(heading);
   let comments = [],
     generation = 0,
     highlight;
@@ -75,7 +79,7 @@ export function boardComments({
         failures.set(c.id, `删除失败。${error.message}`);
         pending.delete(c.id);
         render();
-        list.querySelector(`[data-comment-id="${c.id}"] .danger-action`)?.focus();
+        list.querySelector(`[data-comment-id="${c.id}"] .comment-more`)?.focus();
       }
     } finally {
       pending.delete(c.id);
@@ -88,7 +92,7 @@ export function boardComments({
     const authors = new Map(
       comments.map((c) => [String(c.uid), signature(c.author, c.authorRemoved)])
     );
-    author.replaceChildren(new Option('全部用户', ''));
+    author.replaceChildren(new Option('全部成员', ''));
     for (const [id, name] of authors) author.add(new Option(name, id));
     author.value = authors.has(uid) ? uid : '';
     const visible = (c) => !author.value || String(c.uid) === author.value;
@@ -102,10 +106,13 @@ export function boardComments({
     comments.forEach((c, index) => {
       if (!visible(c)) return;
       const number = index + 1;
-      const preview = button(
-        `${number}  ${signature(c.author, c.authorRemoved)} · ${c.body}`,
-        () => activate(c, preview, false),
-        'comment-preview'
+      const preview = button('', () => activate(c, preview, false), 'comment-preview');
+      const name = signature(c.author, c.authorRemoved);
+      preview.setAttribute('aria-label', `${number} ${name} · ${c.body}`);
+      preview.append(
+        el('span', number, 'comment-number'),
+        el('strong', name),
+        el('span', c.body, 'comment-body')
       );
       const pin = button(
         number,
@@ -136,7 +143,13 @@ export function boardComments({
         trigger.disabled = pending.has(c.id);
         const action = pending.has(c.id) ? '正在删除' : trigger.textContent;
         trigger.setAttribute('aria-label', `${action}第 ${number} 条评论`);
-        row.append(trigger);
+        const more = el('button', '···', 'comment-more');
+        more.type = 'button';
+        more.setAttribute('aria-label', `第 ${number} 条评论的更多操作`);
+        const menu = actionMenu(more, `comment-actions-${c.id}`);
+        trigger.addEventListener('click', () => menu.hidePopover(), { capture: true });
+        menu.append(trigger);
+        row.append(more, menu);
         if (failures.has(c.id)) {
           const message = el('p', failures.get(c.id), 'error');
           message.setAttribute('role', 'alert');

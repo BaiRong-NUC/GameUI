@@ -270,6 +270,23 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   const ownPath = `/api/releases/${own.id}`;
   await peer.goto(`/?project=${pid}&doc=${v1.doc}&tab=compare`);
   await click(peer, '更多草稿操作');
+  const size = peer.viewportSize();
+  async function checkDraftMenu() {
+    await peer.waitForFunction(() => {
+      const menu = document.querySelector('#draft-actions:popover-open')?.getBoundingClientRect();
+      const trigger = document.querySelector('.release-more').getBoundingClientRect();
+      return (
+        menu &&
+        Math.abs(menu.right - trigger.right) < 2 &&
+        Math.abs(menu.top - trigger.bottom - 6) < 2
+      );
+    });
+  }
+  await checkDraftMenu();
+  await peer.setViewportSize({ width: 720, height: size.height });
+  await peer.evaluate(() => window.scrollBy(0, 30));
+  await checkDraftMenu();
+  await peer.setViewportSize(size);
   await click(peer, '删除 V7 草稿');
   await click(peer, '确认删除');
   await peer.getByText(/当前最新版 V6/).waitFor();

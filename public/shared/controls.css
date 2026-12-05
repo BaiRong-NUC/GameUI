@@ -74,3 +74,17 @@ button.danger-confirm {
 button.danger-confirm:hover {
   background: #922c32;
 }
+.action-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 5px;
+  max-width: calc(100vw - 12px);
+  max-height: calc(100dvh - 12px);
+  overflow: auto;
+  background: white;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 6px 24px #17342626;
+}

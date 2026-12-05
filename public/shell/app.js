@@ -1,3 +1,4 @@
+import { actionMenu } from '../shared/action-menu.js';
 import { signature } from '../identity/signature.js';
 import {
   $,
@@ -437,10 +438,7 @@ function render(compareFrom) {
     more.type = 'button';
     more.title = '更多草稿操作';
     more.setAttribute('aria-label', more.title);
-    const menu = el('div', null, 'release-actions-popover');
-    menu.id = 'draft-actions';
-    menu.popover = 'auto';
-    more.setAttribute('popovertarget', menu.id);
+    const menu = actionMenu(more, 'draft-actions');
     const remove = removeReleaseButton(row, loadDocs, `删除 V${row.number} 草稿`);
     remove.addEventListener('click', () => menu.hidePopover(), { capture: true });
     menu.append(remove);

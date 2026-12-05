@@ -1,4 +1,4 @@
-import { api, el, notice, button, field, select, image, link } from '../shared/ui.js';
+import { api, el, notice, button, select, image, link } from '../shared/ui.js';
 import { assetUrl } from '../assets/asset-info.js';
 import { createCanvasView } from './canvas-view.js';
 import { boardComments } from '../comments/board-comments.js';
@@ -30,7 +30,9 @@ export function boardView(parent, row, permissions, board, changeBoard) {
   parent.append(grid);
   let mode = 'inspect',
     start = null,
-    draft = null;
+    draft = null,
+    activeDraft = null,
+    savedDraft = null;
   const view = createCanvasView({
     viewport,
     board: surface,
@@ -44,6 +46,7 @@ export function boardView(parent, row, permissions, board, changeBoard) {
     hand = button('平移', () => setMode(mode === 'pan' ? 'inspect' : 'pan'), 'pan-tool'),
     mark = button('标注', () => setMode(mode === 'mark' ? 'inspect' : 'mark'), 'mark-tool');
   function setMode(v) {
+    if (v !== 'mark' && activeDraft) dismissEditor(true);
     mode = v;
     view.setHand(v === 'pan');
     hand.classList.toggle('active', v === 'pan');
@@ -51,7 +54,10 @@ export function boardView(parent, row, permissions, board, changeBoard) {
     viewport.classList.toggle('marking', v === 'mark');
     hand.setAttribute('aria-pressed', String(v === 'pan'));
     mark.setAttribute('aria-pressed', String(v === 'mark'));
-    if (v === 'mark') showPanel(true);
+    if (v === 'mark') {
+      showPanel(true);
+      if (savedDraft) openEditor(savedDraft.region, savedDraft.text);
+    }
   }
   const controls = el('div', null, 'controls');
   controls.append(hand);
@@ -164,10 +170,11 @@ export function boardView(parent, row, permissions, board, changeBoard) {
     };
   }
   surface.onpointerdown = (e) => {
-    if (mode !== 'mark' || e.button !== 0 || view.isPanning()) return;
+    if (mode !== 'mark' || editor.firstChild || e.button !== 0 || view.isPanning()) return;
     clearSelection();
     start = point(e);
-    draft = el('i', null, 'layer-box annotation');
+    draft = el('i', null, 'layer-box annotation draft-mark');
+    position(draft, rect(start, start));
     overlay.replaceChildren(draft);
     surface.setPointerCapture(e.pointerId);
   };
@@ -182,16 +189,48 @@ export function boardView(parent, row, permissions, board, changeBoard) {
     if (!start) return;
     const r = rect(start, point(e));
     start = null;
+    openEditor(r);
+  };
+  function dismissEditor(remember) {
+    const { region, body, save } = activeDraft;
+    savedDraft =
+      remember && !save.disabled && body.value.trim() ? { region, text: body.value } : null;
+    activeDraft = null;
+    editor.replaceChildren();
+    draft.remove();
+  }
+  function openEditor(r, text = '') {
+    savedDraft = null;
+    draft = el('i', null, 'layer-box annotation draft-mark');
+    overlay.replaceChildren(draft);
     position(draft, r);
     showPanel(true);
     editor.replaceChildren();
-    const form = el('form'),
+    const form = el('form', null, 'annotation-form'),
       body = el('textarea');
     body.required = true;
     body.maxLength = 1500;
     body.placeholder = '写下这处标注的说明';
+    body.setAttribute('aria-label', '标注说明');
+    body.value = text;
+    const header = el('div', null, 'annotation-heading');
+    header.append(
+      el('strong', '新标注'),
+      el('small', `X ${r.x}　Y ${r.y} · ${r.width} × ${r.height} px`)
+    );
     const save = el('button', '保存标注', 'primary');
-    form.append(field(`标注位置 ${r.x}, ${r.y} · ${r.width} × ${r.height}`, body), save);
+    save.type = 'submit';
+    activeDraft = { region: r, body, save };
+    const actions = el('div', null, 'annotation-actions');
+    actions.append(
+      button('取消', () => {
+        dismissEditor(false);
+        setMode('pan');
+        mark.focus();
+      }),
+      save
+    );
+    form.append(header, body, actions);
     editor.append(form);
     body.focus();
     form.onsubmit = async (ev) => {
@@ -206,9 +245,10 @@ export function boardView(parent, row, permissions, board, changeBoard) {
           h: r.height,
           body: body.value
         });
-        editor.replaceChildren();
-        overlay.replaceChildren();
-        setMode('inspect');
+        if (editor.contains(form)) {
+          dismissEditor(false);
+          setMode('inspect');
+        }
         await refresh();
       } catch (e) {
         notice(e.message);
@@ -216,7 +256,7 @@ export function boardView(parent, row, permissions, board, changeBoard) {
         save.disabled = false;
       }
     };
-  };
+  }
   surface.onclick = (e) => {
     if (mode !== 'inspect' || view.isPanning() || view.suppressContextMenu()) return;
     const p = point(e);
@@ -236,6 +276,7 @@ export function boardView(parent, row, permissions, board, changeBoard) {
       commentTab.textContent = `评论 ${count}`;
     },
     selectComment(c) {
+      if (mode === 'mark') setMode('inspect');
       showPanel(true);
       inspector.show(undefined);
       const box = el('i', null, 'layer-box annotation');
@@ -244,11 +285,24 @@ export function boardView(parent, row, permissions, board, changeBoard) {
       return box;
     }
   });
+  function outsidePress(event) {
+    if (event.button !== 0 || editor.contains(event.target)) return;
+    if (
+      activeDraft &&
+      !activeDraft.save.disabled &&
+      !mark.contains(event.target) &&
+      !hand.contains(event.target)
+    )
+      setMode('pan');
+    if (!event.target.closest('.comment-row, .pin')) clearSelection();
+  }
+  document.addEventListener('pointerdown', outsidePress, true);
   showPanel(false);
   setMode('inspect');
   view.setDocument(board);
   refresh().catch((e) => notice(e.message));
   return () => {
+    document.removeEventListener('pointerdown', outsidePress, true);
     view.destroy();
   };
 }

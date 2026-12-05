@@ -125,7 +125,7 @@ async function checkCanvas({ admin, member, click, shot }) {
   await click(member, '保存标注');
   await member.getByRole('button', { name: /远山 · 核对两版共用图标/ }).click();
   await member.locator('.overlay .annotation').waitFor();
-  await member.getByRole('button', { name: '删除第 1 条评论' }).waitFor();
+  await click(member, '第 1 条评论的更多操作');
   await shot(member, '13-canvas-comment');
   member.once('dialog', (confirm) => confirm.dismiss());
   await click(member, '删除第 1 条评论');
@@ -139,6 +139,7 @@ async function checkCanvas({ admin, member, click, shot }) {
   await admin.getByRole('tab', { name: /^评论/ }).click();
   await admin.getByRole('button', { name: /临时标注，待管理员清理/ }).click();
   admin.once('dialog', (confirm) => confirm.accept());
+  await click(admin, '第 2 条评论的更多操作');
   await click(admin, '删除第 2 条评论');
   await admin
     .getByRole('button', { name: /临时标注，待管理员清理/ })

@@ -107,7 +107,7 @@ export async function checkCommentNavigation({ admin, artist, dev, dir, click })
   await dev.getByRole('tab', { name: '评论 37', exact: true }).click();
   assert.equal(await filter.inputValue(), '');
   assert.deepEqual(await filter.locator('option').allTextContents(), [
-    '全部用户',
+    '全部成员',
     devName,
     artistName
   ]);
@@ -138,6 +138,7 @@ export async function checkCommentNavigation({ admin, artist, dev, dir, click })
 
   // Remove an earlier visible comment, then the selected one, while the list is filtered.
   dev.once('dialog', (d) => d.accept());
+  await rows.nth(1).locator('.comment-more').click();
   await rows.nth(1).locator('.danger-action').click();
   await dev.getByRole('button', { name: `定位第 36 条评论，${devName}` }).waitFor();
   const renumbered = dev.locator(`.pin[data-comment-id="${target}"]`);
@@ -146,9 +147,11 @@ export async function checkCommentNavigation({ admin, artist, dev, dir, click })
   await renumbered.click();
   assert.equal(await preview.evaluate((n) => n === document.activeElement), true);
   dev.once('dialog', (d) => d.dismiss());
+  await row.locator('.comment-more').click();
   await row.locator('.danger-action').click();
   assert.equal(await preview.getAttribute('aria-current'), 'true');
   dev.once('dialog', (d) => d.accept());
+  await row.locator('.comment-more').click();
   await row.locator('.danger-action').click();
   await row.waitFor({ state: 'detached' });
   assert.equal(
@@ -164,7 +167,7 @@ export async function checkCommentNavigation({ admin, artist, dev, dir, click })
   await boards.selectOption(String(other.id));
   await filter.locator('option', { hasText: adminName }).waitFor({ state: 'attached' });
   assert.equal(await filter.inputValue(), '');
-  assert.deepEqual(await filter.locator('option').allTextContents(), ['全部用户', adminName]);
+  assert.deepEqual(await filter.locator('option').allTextContents(), ['全部成员', adminName]);
   assert.equal(await rows.count(), 1);
   await post(dev, other.id, 2, 2, body);
   await boards.selectOption(String(boardId));
@@ -173,15 +176,16 @@ export async function checkCommentNavigation({ admin, artist, dev, dir, click })
   await filter.selectOption(uid);
   await pins.click();
   dev.once('dialog', (d) => d.accept());
+  await rows.locator('.comment-more').click();
   await rows.locator('.danger-action').click();
   await filter.locator(`option[value="${uid}"]`).waitFor({ state: 'detached' });
   assert.equal(await filter.inputValue(), '');
-  assert.deepEqual(await rows.allTextContents(), [`1  ${adminName} · 仅在第二画板出现的作者`]);
+  assert.deepEqual(await rows.allTextContents(), [`1${adminName}仅在第二画板出现的作者`]);
   assert.deepEqual(await pins.allTextContents(), ['1']);
   await version.selectOption({ index: 1 });
   await dev.getByRole('tab', { name: '评论 0', exact: true }).click();
   await dev.getByText('选择「标注」后，点击或拖框写下评论。').waitFor();
-  assert.deepEqual(await filter.locator('option').allTextContents(), ['全部用户']);
+  assert.deepEqual(await filter.locator('option').allTextContents(), ['全部成员']);
   assert.equal(await pins.count(), 0);
   await dev.setViewportSize(size);
   await version.selectOption(release);

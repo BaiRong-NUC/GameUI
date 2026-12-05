@@ -358,3 +358,39 @@
     height: 44px;
   }
 }
+.group-actions {
+  width: min(184px, 92vw);
+}
+.group-actions p {
+  padding: 6px 9px;
+  font-size: 12px;
+}
+.file-pane .group-actions button {
+  display: flex;
+  width: 100%;
+  gap: 9px;
+  padding: 7px 9px;
+  color: var(--ink);
+}
+.file-pane .group-actions button:hover {
+  background: #eff5ef;
+  color: var(--forest);
+}
+.group-actions .group-add::before {
+  content: '⊞' / '';
+}
+.group-actions .group-rename::before {
+  content: '✎' / '';
+}
+.file-pane .group-actions .danger-action {
+  color: #a13c31;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 6px 6px;
+}
+.group-actions .danger-action::before {
+  content: '⌫' / '';
+}
+.file-group-head:has(.group-actions:popover-open) {
+  background: #345847;
+  border-radius: 7px;
+}

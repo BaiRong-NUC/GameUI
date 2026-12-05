@@ -357,16 +357,16 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await move(extra[1], '地图与导航');
   await post(admin, `/projects/${ids[0]}/groups`, { data: { name: '管理员目录' } });
   await page.reload();
-  await pane.getByText('管理员目录', { exact: true }).waitFor();
+  await pane.getByRole('button', { name: '管理分组 管理员目录' }).waitFor();
   await click(page, '管理分组 管理员目录');
   assert.equal(await page.getByRole('button', { name: '新建子分组' }).count(), 0);
-  await click(page, '关闭');
+  await page.keyboard.press('Escape');
   assert.equal(await pane.locator('.group-creator').filter({ hasText: '林舟' }).count(), 2);
   await click(page, '排序与筛选');
   await page.getByLabel('分组创建人').selectOption({ label: '林舟' });
   await page.getByLabel('文件排序').selectOption('updated');
   await click(page, '应用');
-  await pane.getByText('管理员目录', { exact: true }).waitFor({ state: 'hidden' });
+  await pane.getByRole('button', { name: '管理分组 管理员目录' }).waitFor({ state: 'hidden' });
   let mainGroup = pane
     .locator('.file-group')
     .filter({ has: page.getByRole('button', { name: '管理分组 主线界面' }) });

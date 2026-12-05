@@ -1,50 +1,150 @@
+﻿.pin,
+.comment-number,
+.annotation-heading strong::before {
+  background: #a86c0d;
+  color: white;
+  border-radius: 50% 50% 50% 3px;
+}
 .pin {
   position: absolute;
   pointer-events: auto;
-  transform: translate(-50%, -50%);
+  translate: -50% -100%;
   border: 2px solid white;
-  background: #c56627;
-  color: white;
   border-radius: 50%;
   min-width: 24px;
   height: 24px;
-  padding: 0 3px;
-  text-align: center;
-  font: 600 12px/16px sans-serif;
+  padding: 0 4px;
+  font: 650 12px/1 sans-serif;
+  box-shadow: 0 2px 4px #26352940;
+}
+.pin::after {
+  content: '';
+  position: absolute;
+  bottom: -5px;
+  border-inline: 4px solid transparent;
+  border-top: 5px solid white;
 }
 .pin:hover,
 .pin[aria-current='true'] {
-  background: #843c14;
+  background: #875307;
+  color: white;
   border-color: white;
-  box-shadow: 0 0 0 2px #843c14;
+}
+.annotation-form {
+  margin: 0 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  gap: 10px;
+}
+.annotation-heading,
+.comments-heading,
+.annotation-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+}
+.annotation-heading strong::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 7px;
+  transform: rotate(-45deg);
+}
+.annotation-heading small {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.annotation-form textarea {
+  width: 100%;
+  min-height: 76px;
+  resize: vertical;
+}
+.annotation-form textarea:focus {
+  outline: 1px solid #6f9f80;
+  outline-offset: 0;
+}
+.annotation-actions {
+  justify-content: flex-end;
+}
+.annotation-actions button {
+  padding: 5px 10px;
+}
+.annotation-actions button:first-child {
+  border-color: transparent;
+}
+.comments-heading {
+  margin-bottom: 8px;
+}
+.comments-heading h3 {
+  margin: 0;
+}
+.inspector .comments-heading select {
+  margin: 0;
+  width: auto;
+  max-width: 58%;
+  padding: 4px 8px;
 }
 .comment-row {
-  display: flex;
-  align-items: flex-start;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-block: 6px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 3px;
+  border-top: 1px solid var(--line);
+  padding-block: 5px;
 }
 .comment-row .error {
-  flex-basis: 100%;
+  grid-column: 1 / -1;
 }
 .comment-preview {
-  flex: 1;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+  align-items: baseline;
   min-width: 0;
+  border-color: transparent;
   overflow-wrap: anywhere;
   white-space: normal;
-  justify-content: flex-start;
   text-align: left;
-  font-size: 12px;
-  padding: 7px 9px;
+  padding: 5px;
   scroll-margin-block: 10px;
 }
-.comment-preview[aria-current='true'] {
-  border-color: var(--forest);
-  background: #e5f1de;
-  box-shadow: inset 3px 0 var(--forest);
-}
-.comment-row .danger-action {
-  padding: 7px 4px;
+.comment-number {
+  min-width: 20px;
+  padding-inline: 4px;
+  text-align: center;
   font-size: 12px;
+}
+.comment-body {
+  grid-column: 2;
+  font-weight: 400;
+  white-space: pre-wrap;
+}
+.comment-preview[aria-current='true'] {
+  background: #e5f1de;
+}
+.comment-more {
+  border-color: transparent;
+  padding: 4px 7px;
+}
+.layer-box.annotation {
+  background: #e9b94a29;
+  border-color: #daa039;
+}
+.draft-mark::before {
+  content: '+';
+  position: absolute;
+  left: -9px;
+  top: -9px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 1px solid white;
+  background: #a86c0d;
+  color: white;
+  font: 600 14px/16px sans-serif;
+  text-align: center;
 }
