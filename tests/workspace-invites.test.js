@@ -244,7 +244,24 @@ test('工作台邀请注册与跨项目成员管理', async (t) => {
     await request(404, 'root', route, undefined, 'DELETE');
     for (const user of ['new', 'second']) await request(401, user, '/projects');
     await request(401, 'new', '/login', { name: account.name, password });
-    await request(409, 'new', accept(await generate()), { name: account.name, password });
+    const workspaceRegistration = accept(await generate());
+    const projectInvite = await request(201, 'root', projectA + '/invites', { role: 'viewer' });
+    const projectRegistration = `/invites/${projectInvite.token}/accept`;
+    for (const registration of [workspaceRegistration, projectRegistration]) {
+      const result = await request(409, 'anon', registration, { name: account.name, password });
+      assert.match(result.error, /账号名已停用/);
+    }
+    const replacement = await request(201, 'replacement', workspaceRegistration, {
+      name: '接任同事',
+      password
+    });
+    assert.notEqual(replacement.id, uid);
+    assert.deepEqual(await request(200, 'replacement', '/projects'), []);
+    await request(200, 'guest', projectRegistration, { name: '新访客', password });
+    assert.deepEqual(
+      (await request(200, 'guest', '/projects')).map((p) => [p.id, p.role]),
+      [[a, 'viewer']]
+    );
     for (const project of [projectA, projectB]) {
       const detail = await request(200, 'root', project);
       assert.ok(!detail.members.some((m) => m.id === uid));
