@@ -84,7 +84,7 @@ export async function reviewProjectRemoval(project, refresh) {
         );
         name.focus();
       },
-      'danger-action'
+      'danger-confirm'
     )
   );
   body.append(actions);
