@@ -8,6 +8,12 @@ import { matchExtension, storedExtensions } from './source-name.js';
 import { reject, text } from './storage.js';
 
 export function installReleases(app, s, c, access) {
+  const previousConfirmed = (row) =>
+    s.one(
+      'SELECT id,number,items FROM releases WHERE doc=? AND number<? AND confirmed IS NOT NULL ORDER BY number DESC LIMIT 1',
+      row.doc,
+      row.number
+    );
   app.get('/api/projects/:pid/documents', (req, res) => {
     const role = access(req, req.params.pid),
       canEdit = capabilities[role].includes('upload');
@@ -24,16 +30,12 @@ export function installReleases(app, s, c, access) {
             )
             .map(c.describe)
         }))
-        .filter((doc) => doc.releases.length)
+        .filter((doc) => canEdit || doc.releases.length)
     );
   });
   app.get('/api/releases/:id', (req, res) => {
     const row = c.release(req, req.params.id);
-    const prior = s.one(
-      'SELECT id,number,items FROM releases WHERE doc=? AND number<? AND confirmed IS NOT NULL ORDER BY number DESC LIMIT 1',
-      row.doc,
-      row.number
-    );
+    const prior = previousConfirmed(row);
     res.json({
       ...row,
       comparisonBase: prior ? { id: prior.id, number: prior.number } : null,
@@ -45,6 +47,11 @@ export function installReleases(app, s, c, access) {
       const row = c.release(req, req.params.id, 'confirm');
       if (row.confirmed) return;
       if (c.latest(row.doc).id !== row.id) reject(409, '请确认最新草稿');
+      if (
+        req.body?.comparisonBase !== undefined &&
+        req.body.comparisonBase !== (previousConfirmed(row)?.id ?? null)
+      )
+        reject(409, '比较底本已变化，请重新核对后确认交付');
       s.run(
         'UPDATE releases SET confirmed=?,confirmer=? WHERE id=?',
         new Date().toISOString(),

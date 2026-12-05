@@ -54,6 +54,7 @@ export function invite(pid) {
 }
 export function importDelivery(project, doc, onDone) {
   const body = modal(doc ? '为此文件导入新版' : '新增设计文件');
+  const latest = doc?.releases[0];
   const mode = select([
     ['zip', 'ZIP 压缩包'],
     ['folder', '导出文件夹'],
@@ -77,20 +78,20 @@ export function importDelivery(project, doc, onDone) {
     sourceField.hidden = mode.value === 'image';
     archiveField.firstChild.textContent = mode.value === 'image' ? '独立设计文件' : 'PS 交付包';
     body.querySelector('button[type=submit]').textContent =
-      doc && mode.value !== 'image' ? '检查导入范围' : '导入为草稿';
+      latest && mode.value !== 'image' ? '检查导入范围' : '导入为草稿';
   };
   body.append(
     el(
       'strong',
       doc
-        ? `${project.name} / ${doc.name} · 交付 V${doc.releases[0].number}`
+        ? `${project.name} / ${doc.name} · ${latest ? '交付 V' + latest.number : '暂无交付版本'}`
         : `目标项目 · ${project.name}`
     ),
     link('下载 Photoshop 导出脚本', '/photoshop/GameUI-Export.jsx', 'text-link'),
     el(
       'p',
-      doc
-        ? `基于当前最新版 V${doc.releases[0].number}。导入交付包前先核对画板和切图的移除清单。旧包需自行选择更新范围。`
+      latest
+        ? `基于当前最新版 V${latest.number}。导入交付包前先核对画板和切图的移除清单。旧包需自行选择更新范围。`
         : '在 Photoshop 中运行导出脚本，选择生成的 ZIP 或完整文件夹。',
       'muted'
     )
@@ -103,7 +104,7 @@ export function importDelivery(project, doc, onDone) {
       result.warnings.forEach((w) => report.append(el('p', w)));
     } else notice(result.duplicate ? '内容相同，已定位现有版本' : '草稿已保存');
   }
-  form(body, doc ? '检查导入范围' : '导入为草稿', async (values) => {
+  form(body, latest ? '检查导入范围' : '导入为草稿', async (values) => {
     const data = new FormData();
     const format = mode.value;
     if (format === 'folder') {
@@ -119,10 +120,10 @@ export function importDelivery(project, doc, onDone) {
     data.append('note', values.get('note'));
     if (doc) {
       data.append('doc', doc.id);
-      data.append('base', doc.releases[0].id);
+      data.append('base', latest?.id ?? 0);
     }
     const url = `/projects/${project.id}/import`;
-    if (doc && format !== 'image') {
+    if (latest && format !== 'image') {
       data.set('intent', 'review');
       const { review } = await api(url, data);
       if (!mode.closest('dialog[open]')) return;

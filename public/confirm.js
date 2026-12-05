@@ -65,7 +65,17 @@ export async function confirmDelivery(row, reload) {
     button(
       '确认并发布',
       async () => {
-        await api(`/releases/${row.id}/confirm`, {});
+        try {
+          await api(`/releases/${row.id}/confirm`, {
+            comparisonBase: row.comparisonBase?.id ?? null
+          });
+        } catch (error) {
+          if (error.status === 404 || error.status === 409) {
+            close();
+            await reload();
+          }
+          throw error;
+        }
         close();
         await reload();
         notice('交付已发布');

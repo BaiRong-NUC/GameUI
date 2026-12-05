@@ -9,6 +9,7 @@ import { installUnity } from './unity.js';
 import { installPacks } from './packs.js';
 import { installImports } from './imports.js';
 import { installReleases } from './releases.js';
+import { installReleaseRemoval } from './release-removal.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const directory = path.resolve(process.env.GAMEUI_DATA || path.join(root, 'data'));
@@ -32,6 +33,7 @@ const access = installAuth(app, store),
 installImports(app, store, repository, access);
 installReleases(app, store, repository, access);
 installPacks(app, store, repository);
+installReleaseRemoval(app, store, repository);
 installUnity(app, store, repository);
 app.use('/api', (req, res) => res.status(404).json({ error: '接口不存在' }));
 app.use(express.static(path.join(root, 'public'), { index: 'index.html' }));
