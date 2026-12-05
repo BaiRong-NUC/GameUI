@@ -29,11 +29,15 @@ export function installReleases(app, s, c, access) {
   app.get('/api/releases/:id', (req, res) => {
     const row = c.release(req, req.params.id);
     const prior = s.one(
-      'SELECT items FROM releases WHERE doc=? AND number<? AND confirmed IS NOT NULL ORDER BY number DESC LIMIT 1',
+      'SELECT id,number,items FROM releases WHERE doc=? AND number<? AND confirmed IS NOT NULL ORDER BY number DESC LIMIT 1',
       row.doc,
       row.number
     );
-    res.json({ ...row, summary: differences(prior ? JSON.parse(prior.items) : [], row.items) });
+    res.json({
+      ...row,
+      comparisonBase: prior ? { id: prior.id, number: prior.number } : null,
+      summary: differences(prior ? JSON.parse(prior.items) : [], row.items)
+    });
   });
   app.post('/api/releases/:id/confirm', (req, res) => {
     s.transaction(() => {

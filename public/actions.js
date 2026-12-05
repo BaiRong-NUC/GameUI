@@ -11,6 +11,7 @@ import {
   link,
   notice,
   roleName,
+  kindName,
   button
 } from './ui.js';
 
@@ -51,7 +52,7 @@ export function invite(pid) {
   })(field('项目角色', role));
 }
 export function importDelivery(project, doc, onDone) {
-  const body = modal(doc ? '导入新版交付' : '导入 PS 交付');
+  const body = modal(doc ? '为此文件导入新版' : '新增设计文件');
   const mode = select([
     ['zip', 'ZIP 压缩包'],
     ['folder', '导出文件夹'],
@@ -76,6 +77,12 @@ export function importDelivery(project, doc, onDone) {
     archiveField.firstChild.textContent = mode.value === 'image' ? '独立设计文件' : 'PS 交付包';
   };
   body.append(
+    el(
+      'strong',
+      doc
+        ? `${project.name} / ${doc.name} · 交付 V${doc.releases[0].number}`
+        : `目标项目 · ${project.name}`
+    ),
     link('下载 Photoshop 导出脚本', '/photoshop/GameUI-Export.jsx', 'text-link'),
     el(
       'p',
@@ -102,7 +109,7 @@ export function importDelivery(project, doc, onDone) {
       data.append('doc', doc.id);
       data.append('base', doc.releases[0].id);
     }
-    const result = await api(`/projects/${project}/import`, data);
+    const result = await api(`/projects/${project.id}/import`, data);
     close();
     await onDone(result);
     if (result.warnings?.length) {
@@ -111,20 +118,24 @@ export function importDelivery(project, doc, onDone) {
     } else notice(result.duplicate ? '内容相同，已定位现有版本' : '草稿已保存');
   })(field('交付格式', mode), archiveField, sourceField, field('版本说明', note));
 }
-export function updateAsset(doc, rid, item, onDone) {
-  const body = modal('更新素材'),
+export function updateAsset(doc, row, item, onDone) {
+  const body = modal('更新此' + kindName[item.kind]),
     name = input('name', 'text', item.name),
     path = input('path', 'text', item.path),
     file = input('file', 'file'),
     note = input('note');
+  body.append(
+    el('strong', `${doc.name} / 交付 V${row.number} / ${item.name} · 素材 V${item.number}`),
+    el('p', item.path, 'mono')
+  );
   file.accept = item.kind === 'source' ? '.psd,.psb,.png,.jpg,.jpeg,.webp' : '.png';
   note.required = true;
   name.required = true;
   path.required = true;
   form(body, '保存为草稿', async (values) => {
-    values.set('base', rid);
+    values.set('base', row.id);
     if (!file.files.length) values.delete('file');
-    const r = await api(`/documents/${doc}/assets/${item.id}`, values);
+    const r = await api(`/documents/${doc.id}/assets/${item.id}`, values);
     close();
     await onDone(r);
     notice(r.duplicate ? '素材内容与路径相同' : '素材已更新');

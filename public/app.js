@@ -16,6 +16,7 @@ import {
   close,
   handle
 } from './ui.js';
+import { confirmDelivery } from './confirm.js';
 import { newProject, invite, importDelivery, updateAsset } from './actions.js';
 import { members } from './members.js';
 import { boardPacks } from './packs.js';
@@ -191,7 +192,7 @@ function render() {
     );
   if (perms.includes('upload'))
     side.append(
-      button('＋ 导入设计文件', () => importDelivery(project.id, null, loadDocs), 'rail-action')
+      button('＋ 新增设计文件', () => importDelivery(project, null, loadDocs), 'rail-action')
     );
   const profile = el('footer');
   profile.append(
@@ -236,7 +237,7 @@ function render() {
       empty.append(button('新建项目', () => newProject(loadProjects), 'primary'));
     if (project && perms.includes('upload'))
       empty.append(
-        button('导入 PS 交付', () => importDelivery(project.id, null, loadDocs), 'primary')
+        button('新增设计文件', () => importDelivery(project, null, loadDocs), 'primary')
       );
     content.append(empty);
     return;
@@ -248,7 +249,7 @@ function render() {
   heading.append(title, actions);
   content.append(heading);
   const version = select(
-    doc.releases.map((r) => [r.id, `V${r.number} · ${r.confirmed ? '已确认' : '草稿'}`]),
+    doc.releases.map((r) => [r.id, `交付 V${r.number} · ${r.confirmed ? '已确认' : '草稿'}`]),
     row.id
   );
   version.setAttribute('aria-label', '交付版本');
@@ -259,7 +260,7 @@ function render() {
   actions.append(version);
   if (perms.includes('upload'))
     if (row.id === doc.releases[0].id)
-      actions.append(button('导入新版', () => importDelivery(project.id, doc, loadDocs)));
+      actions.append(button('为此文件导入新版', () => importDelivery(project, doc, loadDocs)));
     else
       actions.append(
         button(`返回最新版 V${doc.releases[0].number}`, () =>
@@ -267,31 +268,11 @@ function render() {
         )
       );
   if (!row.confirmed && perms.includes('confirm') && row.id === doc.releases[0].id)
-    actions.append(
-      button(
-        '确认交付',
-        () => {
-          const body = modal('确认交付 V' + row.number);
-          body.append(el('p', '确认后，研发可查看此版本并下载切图。'));
-          summary(body, row);
-          body.append(
-            button(
-              '确认并发布',
-              async () => {
-                await api(`/releases/${row.id}/confirm`, {});
-                close();
-                await loadDocs();
-                notice('交付已发布');
-              },
-              'primary'
-            )
-          );
-        },
-        'primary'
-      )
-    );
+    actions.append(button('确认交付', () => confirmDelivery(row, loadDocs), 'primary'));
   if (row.confirmed && perms.includes('slice') && row.items.some((item) => item.kind === 'slice'))
-    actions.append(link('下载切图包', `/api/releases/${row.id}/slices.zip`, 'button primary'));
+    actions.append(
+      link(`下载交付 V${row.number} 切图包`, `/api/releases/${row.id}/slices.zip`, 'button primary')
+    );
   const meta = el('div', null, 'release-meta');
   meta.append(
     el(
@@ -341,7 +322,7 @@ function render() {
         button('画板版本', () => history(row, board, perms))
       );
       if (perms.includes('upload') && row.id === doc.releases[0].id)
-        thumb.append(button('更新画板', () => updateAsset(doc.id, row.id, board, loadDocs)));
+        thumb.append(button('更新画板', () => updateAsset(doc, row, board, loadDocs)));
       if (perms.includes('slice'))
         thumb.append(
           link('导出 Unity 布局', `/api/releases/${row.id}/boards/${board.id}/unity.zip`)
