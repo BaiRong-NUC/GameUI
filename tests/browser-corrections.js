@@ -68,7 +68,7 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
     assert.equal(await artist.getByRole('button', { name: '编辑源稿附件' }).count(), 0);
     const [sourceFile] = await Promise.all([
       artist.waitForEvent('download'),
-      artist.getByRole('link', { name: '下载', exact: true }).click()
+      artist.locator('.asset-source').getByRole('link', { name: '下载', exact: true }).click()
     ]);
     assert.equal(sourceFile.suggestedFilename(), path.basename(files.source));
     assert.deepEqual(fs.readFileSync(await sourceFile.path()), fs.readFileSync(files.source));

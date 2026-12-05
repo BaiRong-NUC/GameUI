@@ -173,12 +173,16 @@ export function installImports(app, s, c, access) {
         source?.buffer ?? (previousSource ? s.sources.read(c.hash(previousSource)) : undefined);
       let parsed;
       if (raster) {
-        if (base && !JSON.parse(base.items).some((i) => i.kind === 'board' && i.key === 'image'))
-          reject(400, '此文档使用 PS 交付包，请选择 ZIP 或文件夹');
         parsed = await runWorker(new URL('./standalone-worker.js', import.meta.url), {
           source: source.buffer,
           name: sourceName(source)
         });
+        if (
+          base &&
+          parsed.artboards.every((b) => b.id === 'image') &&
+          !JSON.parse(base.items).some((i) => i.kind === 'board' && i.key === 'image')
+        )
+          reject(400, '此文档含 Photoshop 画板，请上传含画板的 PSD 或交付包');
       } else
         parsed = await runWorker(new URL('./delivery-worker.js', import.meta.url), {
           archive: archive.buffer,

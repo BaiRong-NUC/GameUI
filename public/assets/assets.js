@@ -1,65 +1,140 @@
 import { signature } from '../identity/signature.js';
-import { api, el, button, link, modal, time, image } from '../shared/ui.js';
-import { kindName, assetUrl } from './asset-info.js';
+import { api, el, button, link, modal, time, image, select } from '../shared/ui.js';
+import { assetUrl } from './asset-info.js';
+import { boardPacks } from '../releases/packs.js';
 
-export function assetView(parent, row, permissions) {
-  const items = row.items.filter((i) => i.kind !== 'board'),
-    grid = el('div', null, 'asset-grid'),
-    picked = new Set(),
-    bar = el('div', null, 'asset-tools');
-  const batch = link(
-    `下载交付 V${row.number} 全部切图`,
-    `/api/releases/${row.id}/slices.zip`,
-    'button primary'
+function assetCard(row, item, permissions, change, onPick) {
+  const slice = item.kind === 'slice';
+  const card = el('article', null, slice ? 'asset-card' : 'asset-card asset-source');
+  const preview = el('div', null, 'asset-preview');
+  if (slice || item.hasPreview) {
+    const thumbnail = image(assetUrl(row.id, item.id), item.name);
+    thumbnail.loading = 'lazy';
+    preview.append(thumbnail);
+  } else preview.append(el('strong', '源稿'));
+  const info = el('div', null, 'asset-info');
+  const meta = el('div', null, 'asset-meta');
+  const badge = el(
+    'span',
+    { added: '新增', changed: '修改', retained: '沿用' }[change],
+    'change-badge'
   );
-  if (permissions.includes('slice') && items.some((i) => i.kind === 'slice')) bar.append(batch);
-  parent.append(bar, grid);
-  for (const i of items) {
-    const card = el('article', null, 'asset-card'),
-      preview = el('div', null, 'asset-preview');
-    if (i.kind === 'slice' || i.hasPreview) preview.append(image(assetUrl(row.id, i.id), i.name));
-    else preview.append(el('strong', 'Ps', 'ps-icon'));
-    const top = el('div', null, 'asset-meta');
-    top.append(el('span', kindName[i.kind]), el('span', '素材 V' + i.number, 'pill'));
-    const info = el('div', null, 'asset-info');
-    const status = row.summary.added.some((x) => x.id === i.id)
-      ? '新增'
-      : row.summary.changed.some((x) => x.id === i.id)
-        ? '修改'
-        : '沿用';
-    const badge = el('span', status, 'change-badge');
-    badge.dataset.change = status === '新增' ? 'added' : status === '修改' ? 'changed' : 'retained';
-    top.append(badge);
-    info.append(top, el('h3', i.name), el('p', i.path, 'mono'));
-    if (i.kind === 'slice')
-      info.append(
+  badge.dataset.change = change;
+  meta.append(el('span', `素材 V${item.number}`), badge);
+  info.append(el('h3', item.name), meta);
+  if (slice)
+    info.append(el('small', `${item.width} × ${item.height} px · 图层 #${item.key}`, 'muted'));
+  if (item.path !== item.name) info.append(el('small', item.path, 'mono'));
+  const tools = el('div', null, 'asset-tools');
+  tools.append(button('版本记录', () => history(row, item, permissions)));
+  if (permissions.includes(slice ? 'slice' : 'source')) {
+    tools.append(link('下载', assetUrl(row.id, item.id, 'file')));
+    if (slice) {
+      const checkbox = el('input');
+      checkbox.type = 'checkbox';
+      checkbox.setAttribute('aria-label', '选取 ' + item.name);
+      checkbox.onchange = () => onPick(item.id, checkbox.checked);
+      preview.append(checkbox);
+    }
+  }
+  card.append(preview, info, tools);
+  return card;
+}
+
+export function assetView(parent, row, permissions, versionPicker) {
+  const changes = new Map();
+  for (const type of ['added', 'changed'])
+    for (const item of row.summary[type]) changes.set(item.id, type);
+  const boards = row.items.filter((item) => item.kind === 'board');
+  const slices = row.items.filter((item) => item.kind === 'slice');
+  const canExport = permissions.includes('slice');
+  const header = el('header', null, 'asset-heading');
+  const title = el('div');
+  title.append(
+    el('h2', '图层切图'),
+    el('small', `${boards.length} 个画板 · ${slices.length} 张独立切图`, 'muted')
+  );
+  const controls = el('div', null, 'asset-controls');
+  controls.append(versionPicker);
+  const filter = select(
+    [
+      ['all', '全部切图'],
+      ['changes', '仅新增和修改']
+    ],
+    'all'
+  );
+  filter.setAttribute('aria-label', '切图变更筛选');
+  filter.title = row.comparisonBase ? `与已确认的 V${row.comparisonBase.number} 比较` : '首次交付';
+  if (slices.length) controls.append(filter);
+  const archive = `/api/releases/${row.id}/slices.zip`;
+  const batch = link('', archive, 'button primary');
+  if (canExport) controls.append(batch);
+  header.append(title, controls);
+  const groups = el('div', null, 'slice-groups');
+  parent.append(header, groups);
+
+  const picked = new Set();
+  let visible;
+  function updateExport() {
+    batch.hidden = !visible.length;
+    const ids = picked.size ? [...picked] : visible.map((item) => item.id);
+    batch.href = archive + (ids.length === slices.length ? '' : '?ids=' + ids.join(','));
+    batch.textContent = picked.size
+      ? `下载所选 ${picked.size} 张`
+      : filter.value === 'changes'
+        ? `导出变更切图（${visible.length}）`
+        : `下载交付 V${row.number} 切图包`;
+  }
+  function onPick(id, checked) {
+    if (checked) picked.add(id);
+    else picked.delete(id);
+    updateExport();
+  }
+  function renderGroups() {
+    visible = slices.filter((item) => filter.value === 'all' || changes.has(item.id));
+    picked.clear();
+    groups.replaceChildren();
+    updateExport();
+    if (!visible.length)
+      groups.append(
         el(
-          'small',
-          `${row.items.find((b) => b.kind === 'board' && b.key === i.board)?.name} · 图层 #${i.key}`
+          'p',
+          slices.length ? '此版本没有新增或修改的切图。' : '此交付未包含独立图层切图。',
+          'slice-empty'
         )
       );
-    const tools = el('div', null, 'asset-tools');
-    tools.append(button('版本记录', () => history(row, i, permissions)));
-    if (permissions.includes(i.kind === 'slice' ? 'slice' : 'source'))
-      tools.append(link('下载', assetUrl(row.id, i.id, 'file')));
-    if (i.kind === 'slice' && permissions.includes('slice')) {
-      const cb = el('input');
-      cb.type = 'checkbox';
-      cb.setAttribute('aria-label', '选取 ' + i.name);
-      cb.onchange = () => {
-        cb.checked ? picked.add(i.id) : picked.delete(i.id);
-        batch.href =
-          `/api/releases/${row.id}/slices.zip` +
-          (picked.size ? '?ids=' + [...picked].join(',') : '');
-        batch.textContent = picked.size
-          ? `下载所选 ${picked.size} 张`
-          : `下载交付 V${row.number} 全部切图`;
-      };
-      preview.append(cb);
+    for (const board of boards) {
+      const items = visible.filter((item) => item.board === board.key);
+      const hasPacks = canExport && board.packs?.length && filter.value === 'all';
+      if (!items.length && !hasPacks) continue;
+      const section = el('section', null, 'slice-board');
+      const heading = el('header', null, 'slice-board-heading');
+      heading.append(el('h3', board.name), el('small', `${items.length} 张独立切图`, 'muted'));
+      section.append(heading);
+      if (items.length) {
+        const grid = el('div', null, 'asset-grid');
+        for (const item of items)
+          grid.append(
+            assetCard(row, item, permissions, changes.get(item.id) ?? 'retained', onPick)
+          );
+        section.append(grid);
+      }
+      if (hasPacks) {
+        const packs = el('div', null, 'asset-controls');
+        packs.append(el('span', '历史切图包', 'muted'));
+        boardPacks(packs, row, board, permissions);
+        section.append(packs);
+      }
+      groups.append(section);
     }
-    info.append(tools);
-    card.append(preview, info);
-    grid.append(card);
+  }
+  filter.onchange = renderGroups;
+  renderGroups();
+  for (const source of row.items.filter((item) => item.kind === 'source')) {
+    parent.append(
+      el('h3', '交付源稿', 'asset-source-title'),
+      assetCard(row, source, permissions, changes.get(source.id) ?? 'retained')
+    );
   }
 }
 export async function history(row, i, permissions) {

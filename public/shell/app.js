@@ -402,9 +402,12 @@ function render(compareFrom) {
   version.setAttribute('aria-label', '交付版本');
   version.onchange = handle(() => {
     state.release = Number(version.value);
+    if (state.tab === 'assets') {
+      body.replaceChildren(el('p', '正在读取所选版本的切图…', 'slice-empty'));
+    }
     return loadDocs();
   });
-  actions.append(version);
+  if (state.tab !== 'assets') actions.append(version);
   const pending = doc.releases.find((release) => !release.confirmed);
   const canCreate = doc.canEdit && !pending;
   const latest = doc.releases[0];
@@ -437,7 +440,12 @@ function render(compareFrom) {
     actions.append(removeReleaseButton(row, loadDocs, `删除 V${row.number} 草稿`));
   if (doc.canEdit && perms.includes('confirm') && row.id === pending?.id)
     actions.append(button('确认交付', () => confirmDelivery(row, loadDocs), 'primary'));
-  if (row.confirmed && perms.includes('slice') && row.items.some((item) => item.kind === 'slice'))
+  if (
+    state.tab !== 'assets' &&
+    row.confirmed &&
+    perms.includes('slice') &&
+    row.items.some((item) => item.kind === 'slice')
+  )
     actions.append(
       link(`下载交付 V${row.number} 切图包`, `/api/releases/${row.id}/slices.zip`, 'button primary')
     );
@@ -496,7 +504,7 @@ function render(compareFrom) {
       body.append(thumb);
     }
   }
-  if (state.tab === 'assets') assetView(body, row, perms);
+  if (state.tab === 'assets') assetView(body, row, perms, version);
   if (state.tab === 'compare')
     compare(
       body,

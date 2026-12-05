@@ -163,4 +163,62 @@ export async function checkCorrections({
       input
     );
   }
+  // The board preview is white; the independently decoded slice must stay translucent.
+  function layeredPsd(red) {
+    return writePsdBuffer({
+      width: 4,
+      height: 3,
+      imageData,
+      children: [
+        {
+          id: 10,
+          name: '图标',
+          artboard: { rect: { left: 1, top: 1, right: 4, bottom: 3 } },
+          children: [
+            {
+              id: 20,
+              name: '-h-信号',
+              left: 2,
+              top: 1,
+              imageData: {
+                width: 1,
+                height: 1,
+                data: Uint8ClampedArray.of(red, 40, 70, 128)
+              }
+            }
+          ]
+        }
+      ]
+    });
+  }
+  const direct = new FormData();
+  direct.set('format', 'image');
+  direct.set('note', '分层设计稿');
+  direct.set('source', new Blob([layeredPsd(200)]), '分层.psd');
+  const first = await artist(endpoint, direct);
+  const original = await artist('/releases/' + first.id);
+  const slice = original.items.find((i) => i.kind === 'slice');
+  assert.deepEqual(
+    [slice.key, slice.board, slice.x, slice.y, slice.width, slice.height],
+    ['20', '10', 0, -1, 4, 4]
+  );
+  const pixels = await sharp(
+    await artist(`/releases/${first.id}/assets/${slice.id}/file`, undefined, 200, true)
+  )
+    .raw()
+    .toBuffer();
+  assert.deepEqual([...pixels.subarray(20, 24)], [200, 40, 70, 128]);
+  assert.equal(pixels[3], 0);
+  await artist(`/releases/${first.id}/confirm`, {});
+  direct.set('base', first.id);
+  direct.set('doc', first.doc);
+  direct.set('source', new Blob([layeredPsd(90)]), '分层.psd');
+  const nextPsd = await artist(endpoint, direct);
+  assert.equal(nextPsd.number, 2);
+  assert.deepEqual(nextPsd.summary.changed.map((i) => i.kind).sort(), ['slice', 'source']);
+  direct.set('editDraft', '1');
+  direct.set('base', nextPsd.id);
+  direct.set('source', new Blob([layeredPsd(75)]), '分层.psd');
+  const edited = await artist(endpoint, direct);
+  assert.equal(edited.id, nextPsd.id);
 }

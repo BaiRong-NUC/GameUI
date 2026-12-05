@@ -60,7 +60,7 @@ export function importDelivery(
         ? `可直接修改版本说明，或上传改好的设计稿。保存到 V${base.number} 后可继续检查，再确认交付。`
         : latest
           ? `基于${latest.id === base.id ? '当前最新版' : '历史版本'} V${base.number}。导入交付包前先核对画板和切图的移除清单。旧包需自行选择更新范围。`
-          : '在 Photoshop 中运行导出脚本，选择生成的 ZIP 或完整文件夹。',
+          : '可直接选择 PSD 或 PSB，识别画板以及 -h-、-s- 标记的切图，也可导入 Photoshop 导出的交付包。',
       'muted'
     )
   );
@@ -139,7 +139,14 @@ export function importDelivery(
     field('版本说明', note)
   );
   if (editDraft) {
-    if (base.items.some((i) => i.kind === 'board' && i.key === 'image')) mode.value = 'image';
+    if (
+      base.items.some(
+        (i) =>
+          (i.kind === 'board' && i.key === 'image') ||
+          (i.kind === 'source' && i.hasPreview && /\.ps[db]$/i.test(i.name))
+      )
+    )
+      mode.value = 'image';
     mode.onchange();
   }
 }

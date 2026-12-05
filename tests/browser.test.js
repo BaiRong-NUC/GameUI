@@ -162,6 +162,41 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
   await download.saveAs(archive);
   assert.equal(Object.keys(unzipSync(fs.readFileSync(archive))).length, 2);
   await dev.screenshot({ path: path.join(dir, 'assets.png') });
+  // The same layer has different pixels in the two deliveries. Check the ZIP payloads too.
+  for (const [number, original] of [
+    [2, files.v2],
+    [1, files.v1]
+  ]) {
+    const picker = dev.locator('.asset-heading').getByLabel('交付版本');
+    await picker.selectOption({ label: `交付 V${number} · 已确认` });
+    await dev.getByText(number === 2 ? /当前最新版 V2/ : /历史版本 V1/).waitFor();
+    const filter = dev.getByLabel('切图变更筛选');
+    await filter.selectOption('changes');
+    const expected = unzipSync(fs.readFileSync(original));
+    const manifest = Object.keys(expected).find((key) => key.endsWith('manifest.json'));
+    const boards = JSON.parse(
+      Buffer.from(expected[manifest])
+        .toString()
+        .replace(/^\uFEFF/, '')
+    ).artboards;
+    const slices = number === 2 ? [boards[0].slices[0]] : boards.flatMap((board) => board.slices);
+    assert.equal(await dev.locator('.asset-grid .asset-card').count(), slices.length);
+    assert.equal(await dev.locator('.asset-grid input:checked').count(), 0);
+    const [exported] = await Promise.all([
+      dev.waitForEvent('download'),
+      dev.getByRole('link', { name: `导出变更切图（${slices.length}）` }).click()
+    ]);
+    const actual = unzipSync(fs.readFileSync(await exported.path()));
+    assert.equal(Object.keys(actual).length, slices.length);
+    for (const slice of slices) {
+      assert.deepEqual(
+        actual[slice.file.replace(/^slices\//, '')],
+        expected[manifest.slice(0, -13) + slice.file]
+      );
+    }
+  }
+  await click(dev, '返回最新版 V2');
+  await dev.getByText(/当前最新版 V2/).waitFor();
   await click(dev, '交付记录');
   await dev.getByText('修改 1 项').click();
   await dev.screenshot({ path: path.join(dir, 'release.png') });
