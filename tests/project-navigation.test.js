@@ -259,6 +259,11 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   const groupToggle = page.getByRole('button', { name: '主线界面，2 个文件' });
   await groupToggle.click();
   const fileSearch = page.getByLabel('搜索当前项目文件');
+  await fileSearch.fill('主线');
+  await pane.getByRole('button', { name: extra[0], exact: true }).waitFor();
+  await pane.getByRole('button', { name: '管理分组 地图与导航' }).waitFor({ state: 'hidden' });
+  await fileSearch.fill('未分组');
+  await pane.getByRole('button', { name: '未分组，0 个文件' }).waitFor();
   await fileSearch.fill('营地');
   await pane.getByRole('button', { name: docs[0], exact: true }).waitFor();
   await fileSearch.fill('未命中');

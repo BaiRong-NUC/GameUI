@@ -8,7 +8,7 @@ export function projectFiles(project, openFile, addFile, reload, canDelete) {
   const title = el('h2', '设计文件');
   heading.append(title);
   const search = input('files', 'search');
-  search.placeholder = '搜索当前项目文件';
+  search.placeholder = '搜索当前项目文件或分组';
   search.setAttribute('aria-label', search.placeholder);
   const sort = select([
     ['name', '按名称'],
@@ -148,12 +148,15 @@ export function projectFiles(project, openFile, addFile, reload, canDelete) {
   }
   function draw() {
     list.replaceChildren();
-    const filtering = !!search.value.trim();
+    const query = search.value.trim().toLowerCase();
+    const filtering = Boolean(query);
+    const sections = [...groups, { id: null, name: '未分组' }];
+    const matchesGroup = (group) => group.name.toLowerCase().includes(query);
     const nameCounts = new Map();
     for (const file of files) nameCounts.set(file.name, (nameCounts.get(file.name) || 0) + 1);
-    if (filtering && !files.length) {
+    if (filtering && !files.length && !sections.some(matchesGroup)) {
       list.append(
-        el('p', '没有匹配的文件'),
+        el('p', '没有匹配的文件或分组'),
         button('清空搜索', () => {
           search.value = '';
           search.focus();
@@ -162,9 +165,9 @@ export function projectFiles(project, openFile, addFile, reload, canDelete) {
       );
       return;
     }
-    for (const group of [...groups, { id: null, name: '未分组' }]) {
+    for (const group of sections) {
       const items = files.filter((d) => d.groupId === group.id);
-      if (filtering && !items.length) continue;
+      if (filtering && !items.length && !matchesGroup(group)) continue;
       const block = el('section', null, 'file-group'),
         bar = el('div', null, 'file-group-head');
       const expanded = filtering || !collapsed.has(group.id);

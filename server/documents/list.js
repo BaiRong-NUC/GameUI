@@ -10,8 +10,10 @@ export function installDocumentList(app, s, c, access) {
     if (sort !== undefined && !['name', 'updated'].includes(sort)) reject(400, '排序方式无效');
     const order = sort === 'name' ? 'name COLLATE NOCASE,id' : 'id DESC';
     const docs = s.all(
-      `SELECT * FROM documents WHERE pid=? AND instr(lower(name),lower(?))>0 ORDER BY ${order}`,
+      `SELECT * FROM documents WHERE pid=? AND (instr(lower(name),lower(?))>0 OR
+       instr(lower(coalesce((SELECT g.name FROM document_groups g WHERE g.id=documents.groupId), '未分组')),lower(?))>0) ORDER BY ${order}`,
       pid,
+      q.trim(),
       q.trim()
     );
     const visible = [];
