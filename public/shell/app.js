@@ -129,6 +129,7 @@ async function refreshAccess() {
 }
 function navigate(pid, page = pid ? 'project' : 'library') {
   const url = new URL(location.href);
+  for (const key of ['doc', 'version', 'tab']) url.searchParams.delete(key);
   if (pid) url.searchParams.set('project', pid);
   else url.searchParams.delete('project');
   if (page === 'settings') url.searchParams.set('settings', 'members');
@@ -171,6 +172,9 @@ function applyLocation() {
   if (page === 'settings')
     settings = memberSettings(user, managedProjects(), pid, navigation.projectLabel);
   if (page === 'project') {
+    state.doc = Number(query.get('doc')) || null;
+    state.release = Number(query.get('version')) || null;
+    if (['assets', 'compare', 'release'].includes(query.get('tab'))) state.tab = query.get('tab');
     navigation.visit(pid);
     files = projectFiles(
       project,
@@ -190,6 +194,19 @@ function applyLocation() {
   if (page === 'library') navigation.restore(window.history.state?.library);
   else window.scrollTo(0, 0);
   if (page === 'project') return loadDocs();
+}
+function rememberView(doc) {
+  const url = new URL(location.href);
+  const selection = {
+    doc: doc?.id,
+    version: row && row.id !== doc?.releases[0]?.id ? row.id : null,
+    tab: state.tab === 'board' ? null : state.tab
+  };
+  for (const [key, value] of Object.entries(selection)) {
+    if (value) url.searchParams.set(key, value);
+    else url.searchParams.delete(key);
+  }
+  window.history.replaceState(window.history.state, '', url);
 }
 async function loadDocs(result, retryMissingRelease = true) {
   const ticket = ++generation;
@@ -218,6 +235,7 @@ async function loadDocs(result, retryMissingRelease = true) {
     state.doc = doc?.id;
     state.release = release?.id;
     row = current;
+    rememberView(doc);
     loadError = '';
   } catch (error) {
     if (ticket !== generation) return;
@@ -235,6 +253,7 @@ async function loadDocs(result, retryMissingRelease = true) {
 function profile(project) {
   const footer = el('footer', null, 'account-bar');
   footer.append(
+    avatar(user),
     el(
       'span',
       `${user.name} · ${roleName[project?.role] ?? (user.admin ? '管理员' : projects.length ? '工作台成员' : '暂无项目')}`
@@ -255,7 +274,6 @@ function settingsButton() {
 }
 function render() {
   cleanup();
-    avatar(user),
   cleanup = () => {};
   root.replaceChildren();
   const project = projects.find((p) => p.id === state.project),
@@ -360,10 +378,13 @@ function render() {
   });
   actions.append(version);
   if (perms.includes('upload'))
+    actions.append(button(`从 V${row.number} 创建新版`, () => forkRelease(doc, row, loadDocs)));
+  if (perms.includes('upload'))
     if (row.id === doc.releases[0].id)
       actions.append(button('为此文件导入新版', () => importDelivery(project, doc, loadDocs)));
     else
       actions.append(
+        button(`基于 V${row.number} 导入新版`, () => importDelivery(project, doc, loadDocs, row)),
         button(`返回最新版 V${doc.releases[0].number}`, () =>
           loadDocs({ doc: doc.id, id: doc.releases[0].id })
         )
@@ -377,19 +398,17 @@ function render() {
   const meta = el('div', null, 'release-meta');
   meta.append(
     el(
-  if (perms.includes('upload'))
-    actions.append(button(`从 V${row.number} 创建新版`, () => forkRelease(doc, row, loadDocs)));
       'span',
       row.confirmed ? '● 已确认交付' : '● 草稿待确认',
       row.confirmed ? 'status released' : 'status draft'
     ),
     el(
-        button(`基于 V${row.number} 导入新版`, () => importDelivery(project, doc, loadDocs, row)),
       'span',
       `${row.id === doc.releases[0].id ? '当前最新版' : '历史版本'} V${row.number}　${row.authorName}　${time(row.created)}`
     ),
     el('strong', row.note)
   );
+  if (row.sourceNumber) meta.append(el('span', `源自 V${row.sourceNumber}`, 'lineage'));
   content.append(meta);
   const tabs = el('div', null, 'tabs');
   content.append(tabs);
@@ -404,12 +423,12 @@ function render() {
         label,
         () => {
           state.tab = key;
+          rememberView(doc);
           render();
         },
         state.tab === key ? 'active' : ''
       )
     );
-  if (row.sourceNumber) meta.append(el('span', `源自 V${row.sourceNumber}`, 'lineage'));
   const body = el('section', null, 'tab-body');
   content.append(body);
   if (state.tab === 'board') {

@@ -53,6 +53,7 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
   await click(artist, '确认并发布');
   await artist.getByText('● 已确认交付').waitFor();
   await dev.reload();
+  await click(dev, '画板检查');
   await click(dev, '界面控件（1 张）');
   await dev.getByLabel(/资源\/sample.png/).check();
   const [download] = await Promise.all([
