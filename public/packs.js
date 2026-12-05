@@ -41,7 +41,12 @@ export function boardPacks(parent, row, board, permissions, latest, reload) {
             download.href =
               '/api' + route + '/download' + (picked.size ? '?ids=' + [...picked].join(',') : '');
           };
-          body.append(field(`${file.name} · ${file.width} × ${file.height}`, cb));
+          const line = el('section', null, 'history-line');
+          line.append(
+            field(`${file.name} · ${file.width} × ${file.height}`, cb),
+            link('下载单张', `/api${route}/files/${file.id}`)
+          );
+          body.append(line);
         }
         body.append(download);
       })

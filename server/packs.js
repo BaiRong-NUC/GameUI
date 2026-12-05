@@ -1,6 +1,7 @@
 ﻿import multer from 'multer';
 import { Zip, ZipPassThrough } from 'fflate';
 import fs from 'node:fs';
+import path from 'node:path';
 import { digest, reject, text } from './storage.js';
 import { runWorker } from './run-worker.js';
 
@@ -72,6 +73,12 @@ export function installPacks(app, s, c) {
   app.get(route + '/:pack', (req, res) =>
     res.json(pack(req).map(({ hash, ...info }, id) => ({ ...info, id })))
   );
+  app.get(route + '/:pack/files/:index', (req, res) => {
+    const files = pack(req);
+    const file = /^\d+$/.test(req.params.index) && files[Number(req.params.index)];
+    if (!file) reject(404, '切图包中没有该文件');
+    res.download(s.blob(file.hash), path.posix.basename(file.name), { dotfiles: 'allow' });
+  });
   app.get(route + '/:pack/download', async (req, res) => {
     const files = pack(req);
     const ids =

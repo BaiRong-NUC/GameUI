@@ -78,6 +78,8 @@ export async function checkCorrections({
   const single = unzipSync(await dev(route + '/download?ids=' + chosen.id, undefined, 200, true));
   assert.deepEqual(Object.keys(single), [chosen.name]);
   assert.deepEqual(Buffer.from(single[chosen.name]), webp);
+  assert.deepEqual(await dev(route + '/files/' + chosen.id, undefined, 200, true), webp);
+  await request('viewer', route + '/files/' + chosen.id, undefined, 403);
   assert.equal(
     Object.keys(unzipSync(await dev(route + '/download', undefined, 200, true))).length,
     2
@@ -95,6 +97,7 @@ export async function checkCorrections({
     assert.deepEqual(manifest.canvas, { width: b.width, height: b.height });
     assert.equal(!!zip['design.png'], role === 'designer');
     assert.ok(zip[manifest.design]);
+    assert.equal(new Set(manifest.elements.map((e) => e.id)).size, manifest.elements.length);
     for (const e of manifest.elements) {
       assert.deepEqual(e.rectTransform.pivot, { x: 0, y: 1 });
       assert.equal(e.rectTransform.anchoredPosition.y, 0 - e.y);
