@@ -186,7 +186,7 @@ function applyLocation() {
         await loadDocs();
         return !loadError && state.doc === id;
       },
-      () => importDelivery(project, null, loadDocs),
+      () => importDelivery(project, null, loadDocs, undefined, { groups }),
       loadDocs,
       Boolean(user.admin)
     );
@@ -351,7 +351,11 @@ function render(compareFrom) {
     );
     if (perms.includes('upload'))
       empty.append(
-        button('新增设计文件', () => importDelivery(project, null, loadDocs), 'primary')
+        button(
+          '新增设计文件',
+          () => importDelivery(project, null, loadDocs, undefined, { groups }),
+          'primary'
+        )
       );
     content.append(empty);
     return;

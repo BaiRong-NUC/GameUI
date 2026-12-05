@@ -3,7 +3,13 @@ import { reviewImportScope } from './import-scope.js';
 import { filePicker } from './file-picker.js';
 import { zipSync } from '../vendor/fflate.js';
 
-export function importDelivery(project, doc, onDone, base = doc?.releases[0]) {
+export function importDelivery(
+  project,
+  doc,
+  onDone,
+  base = doc?.releases[0],
+  { groups = [] } = {}
+) {
   const body = modal(doc ? '为此文件导入新版' : '新增设计文件');
   const latest = doc?.releases[0];
   const mode = select([
@@ -51,6 +57,24 @@ export function importDelivery(project, doc, onDone, base = doc?.releases[0]) {
       'muted'
     )
   );
+  const groupFields = [];
+  const group = select([
+    ['', '未分组'],
+    ...groups.map((g) => [g.id, g.name]),
+    ['new', '＋ 新建分组']
+  ]);
+  const name = input('groupName');
+  if (!doc) {
+    const nameField = field('新分组名称', name);
+    name.maxLength = 120;
+    group.onchange = () => {
+      name.required = group.value === 'new';
+      name.disabled = nameField.hidden = !name.required;
+      if (name.required) name.focus();
+    };
+    group.onchange();
+    groupFields.push(field('所属分组', group), nameField);
+  }
   async function saved(result) {
     close();
     await onDone(result);
@@ -61,6 +85,8 @@ export function importDelivery(project, doc, onDone, base = doc?.releases[0]) {
   }
   form(body, latest ? '检查导入范围' : '导入为草稿', async (values) => {
     const data = new FormData();
+    if (!doc && group.value === 'new') data.set('groupName', name.value);
+    else if (!doc && group.value) data.set('groupId', group.value);
     const format = mode.value;
     if (format === 'folder') {
       const entries = Object.create(null);
@@ -90,5 +116,11 @@ export function importDelivery(project, doc, onDone, base = doc?.releases[0]) {
         await saved(await api(url, data));
       });
     } else await saved(await api(url, data));
-  })(field('交付格式', mode), archiveField.label, sourceField.label, field('版本说明', note));
+  })(
+    ...groupFields,
+    field('交付格式', mode),
+    archiveField.label,
+    sourceField.label,
+    field('版本说明', note)
+  );
 }

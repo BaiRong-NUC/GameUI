@@ -1,24 +1,35 @@
 import { reject, text } from '../infra/storage.js';
 
+function groupName(s, pid, value, id = 0) {
+  const name = text(value, '分组名称');
+  if (s.one('SELECT id FROM document_groups WHERE pid=? AND name=? AND id<>?', pid, name, id))
+    reject(409, '本项目已有同名分组');
+  return name;
+}
+
+export function createGroup(s, pid, name) {
+  return s.insert(
+    'INSERT INTO document_groups(pid,name) VALUES(?,?)',
+    pid,
+    groupName(s, pid, name)
+  );
+}
+
+export function importGroup(s, pid, { groupId, groupName }) {
+  if (groupId && groupName) reject(400, '请选择一个目标分组');
+  if (groupName !== undefined) return createGroup(s, pid, groupName);
+  if (!groupId) return null;
+  const group = s.one('SELECT id FROM document_groups WHERE pid=? AND id=?', pid, groupId);
+  if (!group) reject(404, '目标分组已移除或不属于此项目');
+  return group.id;
+}
+
 export function installDocumentGroups(app, s, access) {
   const base = '/api/projects/:pid/groups';
   const group = (pid, id) => {
     const row = s.one('SELECT id,pid,name FROM document_groups WHERE pid=? AND id=?', pid, id);
     if (!row) reject(404, '本项目没有此分组');
     return row;
-  };
-  const nameFor = (req, id = 0) => {
-    const name = text(req.body?.name, '分组名称');
-    if (
-      s.one(
-        'SELECT id FROM document_groups WHERE pid=? AND name=? AND id<>?',
-        req.params.pid,
-        name,
-        id
-      )
-    )
-      reject(409, '本项目已有同名分组');
-    return name;
   };
   app.get(base, (req, res) => {
     const { pid } = req.params;
@@ -29,7 +40,7 @@ export function installDocumentGroups(app, s, access) {
     const { pid } = req.params;
     const row = s.transaction(() => {
       access(req, pid, 'upload');
-      const id = s.insert('INSERT INTO document_groups(pid,name) VALUES(?,?)', pid, nameFor(req));
+      const id = createGroup(s, pid, req.body?.name);
       return group(pid, id);
     });
     res.status(201).json(row);
@@ -39,7 +50,12 @@ export function installDocumentGroups(app, s, access) {
     const row = s.transaction(() => {
       access(req, pid, 'upload');
       group(pid, gid);
-      s.run('UPDATE document_groups SET name=? WHERE pid=? AND id=?', nameFor(req, gid), pid, gid);
+      s.run(
+        'UPDATE document_groups SET name=? WHERE pid=? AND id=?',
+        groupName(s, pid, req.body?.name, gid),
+        pid,
+        gid
+      );
       return group(pid, gid);
     });
     res.json(row);

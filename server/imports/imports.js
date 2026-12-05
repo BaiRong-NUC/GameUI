@@ -1,3 +1,4 @@
+import { importGroup } from '../documents/groups.js';
 import { safePath } from '../assets/asset-path.js';
 import { upload } from './upload.js';
 import { runWorker } from '../infra/run-worker.js';
@@ -167,15 +168,24 @@ export function installImports(app, s, c, access) {
             pid,
             fingerprint
           );
-          if (match) return { doc: match.doc, id: match.release, duplicate: true };
+          if (match) {
+            const current = s.one('SELECT groupId FROM documents WHERE id=?', match.doc);
+            if (
+              req.body.groupName ||
+              (req.body.groupId && Number(req.body.groupId) !== current.groupId)
+            )
+              reject(409, '此设计文件已在其他分组，请在文件列表中移动它');
+            return { doc: match.doc, id: match.release, duplicate: true };
+          }
         }
         const doc =
           existing?.id ??
           s.insert(
-            'INSERT INTO documents(id,pid,name) VALUES(?,?,?)',
+            'INSERT INTO documents(id,pid,name,groupId) VALUES(?,?,?,?)',
             s.nextNumber('documents', s.one('SELECT max(id) AS n FROM documents').n),
             pid,
-            parsed.document
+            parsed.document,
+            importGroup(s, pid, req.body)
           );
         const prior = existing ? c.editingBase(doc, req.body.base, req.body.head) : null;
         const historical =

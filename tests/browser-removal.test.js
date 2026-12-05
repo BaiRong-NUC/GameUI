@@ -202,5 +202,26 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   assert.equal((await root.request.get(ownPath)).status(), 404);
   assert.equal((await artist.request.get(`/api/releases/${v6.id}/removal`)).status(), 403);
   assert.equal(await peer.getByRole('button', { name: '删除 V6 草稿' }).count(), 0);
+  for (const [color, newGroup] of [
+    ['cyan', true],
+    ['gold', false]
+  ]) {
+    await click(root, '＋ 新增设计文件');
+    await dialog
+      .getByLabel('所属分组')
+      .selectOption({ label: newGroup ? '＋ 新建分组' : '登录流程' });
+    if (newGroup) await dialog.getByLabel('新分组名称').fill('登录流程');
+    await dialog.getByLabel('交付格式').selectOption('image');
+    await dialog
+      .getByLabel('独立设计文件', { exact: true })
+      .setInputFiles({ ...(await file(color)), name: color + '.png' });
+    await dialog.getByLabel('版本说明').fill(color);
+    await click(root, '导入为草稿');
+    await root
+      .locator('.file-group')
+      .filter({ hasText: '登录流程' })
+      .getByRole('button', { name: color + '.png', exact: true })
+      .waitFor();
+  }
   assert.deepEqual(errors, []);
 });
