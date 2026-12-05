@@ -1,26 +1,134 @@
 import { signature } from '../identity/signature.js';
-import { el, button, time } from '../shared/ui.js';
-import { summary } from './comparison.js';
+import { el, button, time, modal, close } from '../shared/ui.js';
+import { actionMenu } from '../shared/action-menu.js';
+import { compare } from './comparison.js';
 import { canRemoveRelease, removeReleaseButton } from './release-removal.js';
-import { storageLabel } from './storage-usage.js';
+import { storageLabel, loadStorage } from './storage-usage.js';
+import { versionGraph } from './version-graph.js';
 
-export function timeline(body, doc, row, user, selectRelease, loadDocs) {
-  summary(body, row);
-  const log = el('section', null, 'log');
-  log.append(el('h3', '交付时间线'));
-  for (const r of doc.releases) {
-    const line = el('article', null, 'history-line');
-    line.append(
-      button(`V${r.number} · ${r.note}`, () => selectRelease(r.id)),
-      storageLabel(r.id, 'timeline-storage'),
+import { branchLayout } from './branch-layout.js';
+import { railLines } from './branch-rail.js';
+import { commitPreview } from './commit-preview.js';
+
+export function timeline(body, doc, row, user, project, selectRelease, loadDocs) {
+  const workspace = el('div', null, 'release-workspace'),
+    rail = el('aside', null, 'branch-rail'),
+    detail = el('section', null, 'change-panel');
+  const head = el('header'),
+    tree = el('div', null, 'branch-tree');
+  function actions(r, prefix) {
+    if (!canRemoveRelease(user, r, project)) return [];
+    const more = el('button', '···', 'branch-more');
+    more.type = 'button';
+    more.setAttribute('aria-label', `V${r.number} 版本操作`);
+    const menu = actionMenu(more, `${prefix}-release-${r.id}`);
+    const remove = removeReleaseButton(r, loadDocs);
+    remove.addEventListener('click', () => menu.hidePopover(), { capture: true });
+    menu.append(remove);
+    return [more, menu];
+  }
+  const key = `gameui:branch-order:${user.id}:${doc.id}`;
+  let preferred = [];
+  try {
+    const saved = JSON.parse(localStorage.getItem(key));
+    if (Array.isArray(saved)) preferred = saved;
+  } catch {
+    /* Use the default order when preferences are unavailable. */
+  }
+  let layout = branchLayout(doc.releases, preferred);
+  const cards = new Map();
+  const preview = commitPreview(row);
+  function reorder(tips) {
+    layout = branchLayout(doc.releases, tips);
+    try {
+      localStorage.setItem(key, JSON.stringify(layout.lanes.flat().map((node) => node.release.id)));
+    } catch {
+      /* In-memory sorting is still available. */
+    }
+    drawRail();
+    return layout;
+  }
+  function expand() {
+    const sheet = modal(doc.releases.length === 1 ? '版本详情' : '完整版本分支图');
+    const graph = versionGraph(
+      doc.releases,
+      (r) => {
+        close();
+        return selectRelease(r.id);
+      },
+      (r) => actions(r, 'full'),
+      undefined,
+      { layout, reorder, preview }
+    );
+    sheet.append(graph.panel);
+    graph.select(row);
+    loadStorage(sheet, doc.id);
+  }
+  head.append(el('h2', '版本分支'), button('⤢ 展开', expand, 'expand-graph'));
+  function makeCard(node) {
+    const r = node.release,
+      parent = node.parent?.release;
+    const origin = parent
+      ? `源自 V${parent.number}`
+      : r.parentNumber === 0
+        ? '起始版本'
+        : '底本不可见';
+    const card = el('div', null, 'branch-card');
+    const pick = button('', () => selectRelease(r.id), 'branch-select');
+    pick.setAttribute('aria-label', `V${r.number}，${origin}，${r.note || '未填写版本说明'}`);
+    if (r.id === row.id) {
+      pick.setAttribute('aria-current', 'true');
+      card.classList.add('selected');
+    }
+    const top = el('span', null, 'branch-title');
+    const note = el('span', r.note || origin, 'branch-note');
+    top.append(
+      el('strong', `V${r.number}`),
+      note,
       el(
-        'p',
-        `${signature(r.authorName, r.authorRemoved)} · ${time(r.created)} · ${r.confirmed ? '由 ' + signature(r.confirmerName, r.confirmerRemoved) + ' 于 ' + time(r.confirmed) + ' 确认' : '草稿'}`,
-        'muted'
+        'small',
+        r.confirmed ? '已确认' : '草稿',
+        r.confirmed ? 'branch-confirmed' : 'branch-draft'
       )
     );
-    if (doc.canEdit && canRemoveRelease(user, r)) line.append(removeReleaseButton(r, loadDocs));
-    log.append(line);
+    const meta = el(
+      'small',
+      `${signature(r.authorName, r.authorRemoved)} · ${time(r.created)} · `,
+      'branch-meta'
+    );
+    meta.append(storageLabel(r.id, 'timeline-storage'));
+    pick.append(top, meta);
+
+    preview(pick, r, parent);
+    card.append(pick, ...actions(r, 'rail'));
+    return card;
   }
-  body.append(log);
+  const list = el('div', null, 'branch-rows');
+  tree.append(list);
+  function drawRail() {
+    const svg = railLines(layout.lanes, layout.nodes.get(row.number));
+    list.replaceChildren(svg);
+    list.style.setProperty('--track-width', svg.getAttribute('width') + 'px');
+    for (const [i, path] of layout.lanes.entries())
+      for (const node of path) {
+        const id = node.release.id;
+        if (!cards.has(id)) cards.set(id, makeCard(node));
+        const card = cards.get(id);
+        card.classList.toggle('lane-start', i > 0 && node === path[0]);
+        list.append(card);
+      }
+  }
+  drawRail();
+  const footer = el('footer');
+  footer.append(storageLabel(null, 'graph-storage-total'));
+  const open = el('a', `查看 V${row.number} 画板`);
+  const url = new URL(location.href);
+  url.searchParams.set('tab', 'board');
+  url.searchParams.set('version', row.id);
+  open.href = url.href;
+  footer.append(open);
+  rail.append(head, tree, footer);
+  workspace.append(rail, detail);
+  body.append(workspace);
+  compare(detail, doc, row);
 }

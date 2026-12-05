@@ -42,7 +42,7 @@ export async function checkScopeDialog({ page, click, dir, files }) {
     if (!first) await dialog.getByText(feedback, { exact: true }).waitFor();
   }
   async function publish() {
-    await click(page, '确认交付');
+    await page.getByRole('button', { name: /^确认交付 V\d+$/ }).click();
     await click(page, '确认并发布');
     await page.getByText('● 已确认交付').waitFor();
   }

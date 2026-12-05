@@ -16,7 +16,6 @@ import {
 import { roleName } from '../identity/roles.js';
 import { boardView } from '../boards/board.js';
 import { assetView } from '../assets/assets.js';
-import { compare } from '../releases/comparison.js';
 import { loadStorage } from '../releases/storage-usage.js';
 import { projectLibrary } from '../project-library/library.js';
 import { memberSettings } from '../settings/members.js';
@@ -181,7 +180,8 @@ function applyLocation() {
   if (page === 'project') {
     state.doc = Number(query.get('doc')) || null;
     state.release = Number(query.get('version')) || null;
-    if (['assets', 'compare', 'release'].includes(query.get('tab'))) state.tab = query.get('tab');
+    if (['assets', 'compare', 'release'].includes(query.get('tab')))
+      state.tab = query.get('tab') === 'compare' ? 'release' : query.get('tab');
     navigation.visit(pid);
     files = projectFiles(
       project,
@@ -257,7 +257,7 @@ async function loadDocs(result, retryMissingRelease = true) {
     return;
   }
   loadingDocs = false;
-  render(result?.compareFrom);
+  render();
 }
 function profile(project) {
   const footer = el('footer', null, 'account-bar');
@@ -286,7 +286,7 @@ function profile(project) {
 function settingsButton() {
   return button('设置', () => navigate(state.project, 'settings'));
 }
-function render(compareFrom) {
+function render() {
   cleanup();
   cleanup = () => {};
   root.replaceChildren();
@@ -432,8 +432,10 @@ function render(compareFrom) {
       button(`返回最新版 V${latest.number}`, () => loadDocs({ doc: doc.id, id: latest.id }))
     );
   if (doc.canEdit && perms.includes('confirm') && row.id === pending?.id)
-    actions.append(button('确认交付', () => confirmDelivery(row, doc.name, loadDocs), 'primary'));
-  if (doc.canEdit && !row.confirmed && canRemoveRelease(user, row)) {
+    actions.append(
+      button(`确认交付 V${row.number}`, () => confirmDelivery(row, doc.name, loadDocs), 'primary')
+    );
+  if (!row.confirmed && canRemoveRelease(user, row, project)) {
     const more = el('button', '···', 'release-more');
     more.type = 'button';
     more.title = '更多草稿操作';
@@ -466,14 +468,14 @@ function render(compareFrom) {
     ),
     el('strong', row.note)
   );
-  if (row.sourceNumber) meta.append(el('span', `源自 V${row.sourceNumber}`, 'lineage'));
+  if (row.sourceNumber && row.parentNumber !== 0)
+    meta.append(el('span', `源自 V${row.sourceNumber}`, 'lineage'));
   title.insertBefore(meta, title.children[1] ?? null);
   const tabs = el('div', null, 'tabs');
   content.append(tabs);
   for (const [key, label] of [
     ['board', '画板检查'],
     ['assets', '素材库'],
-    ['compare', '版本对比'],
     ['release', '交付记录']
   ])
     tabs.append(
@@ -499,27 +501,10 @@ function render(compareFrom) {
     });
   }
   if (state.tab === 'assets') assetView(body, row, perms, version);
-  if (state.tab === 'compare')
-    compare(
-      body,
-      doc,
-      row,
-      (id, from) => loadDocs({ doc: doc.id, id, compareFrom: from }),
-      compareFrom
-    ).catch((e) => notice(e.message));
-  if (state.tab === 'release')
-    timeline(
-      body,
-      doc,
-      row,
-      user,
-      (id) => {
-        state.release = id;
-        return loadDocs();
-      },
-      loadDocs
-    );
-  if (state.tab === 'release' || state.tab === 'compare') loadStorage(body, doc.id);
+  if (state.tab === 'release') {
+    timeline(body, doc, row, user, project, (id) => loadDocs({ doc: doc.id, id }), loadDocs);
+    loadStorage(body, doc.id);
+  }
 }
 function openWorkspace() {
   root.replaceChildren(el('p', '正在打开工作台…', 'empty'));

@@ -47,8 +47,8 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
     mimeType: 'image/png',
     buffer: await paint(color)
   });
-  async function upload(color, prior, head = prior, client = root.request) {
-    const opts = { format: 'image', source: await file(color), note: color };
+  async function upload(color, prior, head = prior, client = root.request, note = color) {
+    const opts = { format: 'image', source: await file(color), note };
     if (prior)
       Object.assign(opts, {
         doc: String(prior.doc),
@@ -61,6 +61,16 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   }
   const first = await upload('red');
   await post(`/releases/${first.id}/confirm`, {});
+  await root.goto(`/?project=${pid}&doc=${first.doc}&tab=release`);
+  await root.getByRole('button', { name: '⤢ 展开' }).click();
+  const single = root.locator('dialog .single-version');
+  await single.locator('[data-version="1"][aria-current]').waitFor();
+  assert.equal(await single.getByRole('button', { name: '适配' }).count(), 0);
+  assert.ok((await single.locator('.graph-viewport').boundingBox()).height < 180);
+  await single.getByRole('button', { name: 'V1 版本操作' }).click();
+  await single.getByRole('button', { name: '删除 V1' }).waitFor();
+  await root.keyboard.press('Escape');
+  await root.getByRole('button', { name: '关闭' }).click();
   const discarded = await upload('purple', first);
   const removal = await (await root.request.get(`/api/releases/${discarded.id}/removal`)).json();
   const discardedResponse = await root.request.delete(`/api/releases/${discarded.id}`, {
@@ -70,10 +80,12 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   const middle = await upload('blue', first);
   await root.goto(`/?project=${pid}&doc=${first.doc}&tab=compare`);
   await root.getByRole('button', { name: 'V2，源自 V1，blue' }).waitFor();
+  await root.getByRole('button', { name: '⤢ 展开' }).click();
   await root.locator('.graph-storage-edge', { hasText: /\+\d/ }).waitFor();
-  await root.locator('.graph-storage-total', { hasText: /总占用 \d/ }).waitFor();
+  await root.getByRole('button', { name: '关闭' }).click();
+  await root.locator('.branch-rail .graph-storage-total', { hasText: /总占用 \d/ }).waitFor();
   assert.equal(await root.getByLabel('交付版本').inputValue(), String(middle.id));
-  assert.equal(await root.getByLabel('左侧版本').inputValue(), String(first.id));
+  assert.equal(await root.getByLabel('对照版本').inputValue(), String(first.id));
   await post(`/releases/${middle.id}/confirm`, {});
   const last = await upload('green', middle);
   const artist = await browser.newContext({ baseURL: server.url });
@@ -83,7 +95,7 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   await peer.goto('/?project=' + pid);
   const click = (page, name) => page.getByRole('button', { name, exact: true }).click();
   await click(peer, '交付记录');
-  await peer.getByRole('heading', { name: '交付时间线' }).waitFor();
+  await peer.getByRole('heading', { name: '版本分支' }).waitFor();
   await peer.locator('.timeline-storage', { hasText: /\+\d/ }).first().waitFor();
   assert.equal(await peer.getByRole('button', { name: /删除 V/ }).count(), 0);
 
@@ -91,6 +103,7 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   await click(root, '交付记录');
   const dialog = root.getByRole('dialog');
   async function review(number) {
+    await click(root, `V${number} 版本操作`);
     await click(root, `删除 V${number}`);
     await dialog.getByRole('button', { name: '确认删除' }).waitFor();
   }
@@ -116,10 +129,12 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   await click(root, '确认删除');
   await root.getByRole('button', { name: '删除 V2', exact: true }).waitFor({ state: 'detached' });
   assert.equal(await selected.inputValue(), String(last.id));
-  await click(root, '版本对比');
-  await root.getByLabel('左侧版本').waitFor();
-  await root.getByRole('button', { name: 'V3，底本不可见' }).waitFor();
-  assert.equal(await root.getByLabel('左侧版本').inputValue(), String(first.id));
+  await click(root, '交付记录');
+  await root.getByLabel('对照版本').waitFor();
+  await root.getByRole('button', { name: 'V3，起始版本' }).waitFor();
+  assert.equal(await root.getByLabel('对照版本').inputValue(), '');
+  await root.getByLabel('对照版本').selectOption(String(first.id));
+  await root.getByText('V1 · 变更前').first().waitFor();
   await click(root, '交付记录');
   await review(3);
   await dialog.getByText(/（草稿）/).waitFor();
@@ -196,7 +211,7 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
     409
   );
   await root.reload();
-  await click(root, '确认交付');
+  await click(root, '确认交付 V3');
   await click(root, '确认并发布');
   await root.locator('.release-meta').getByText('● 已确认交付').waitFor();
   assert.equal((await edit(edited.revision + 1)).status(), 409);
@@ -231,20 +246,67 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   await confirm(v3.id);
   const v4 = await upload('silver', v2, v3);
   await confirm(v4.id);
-  const v5 = await upload('purple', v4);
+  const longNote = '调整夜间航线的拐点、描边和低亮度下的识别效果，保留完整的修改说明。'.repeat(3);
+  const v5 = await upload('purple', v4, v4, root.request, longNote);
   await confirm(v5.id);
   const v6 = await upload('lime', v3, v5);
   await root.goto(`/?project=${pid}&doc=${v1.doc}&tab=compare`);
-  const node = (name) => root.getByRole('button', { name });
-  assert.equal(await node('V4，源自 V2').locator('strong').textContent(), 'silver');
-  const box3 = await node('V3，源自 V2').boundingBox();
-  const box4 = await node('V4，源自 V2').boundingBox();
+  await click(root, '⤢ 展开');
+  const node = (name) => root.locator('.branch-rail').getByRole('button', { name });
+  const expandedNode = (name) => dialog.getByRole('button', { name });
+  for (const note of [
+    node('V5，源自 V4').locator('.branch-note'),
+    expandedNode('V5，源自 V4').locator('.graph-note')
+  ]) {
+    assert.equal(await note.textContent(), longNote);
+    assert.ok(
+      await note.evaluate(
+        (el) => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis'
+      )
+    );
+  }
+  async function verifyPreview(anchor) {
+    await anchor.hover();
+    const tip = root.getByRole('tooltip');
+    await tip.getByText(longNote, { exact: true }).waitFor();
+    await tip.getByText('增加 0', { exact: true }).waitFor();
+    await tip.getByText(/^修改 [1-9]/).waitFor();
+    await tip.getByText('删除 0', { exact: true }).waitFor();
+    await root.mouse.move(0, 0);
+    await tip.waitFor({ state: 'hidden' });
+  }
+  await verifyPreview(expandedNode('V5，源自 V4'));
+  const fourth = expandedNode('V4，源自 V2');
+  assert.equal(await fourth.locator('strong').textContent(), 'V4');
+  assert.equal(await fourth.locator('.branch-confirmed').textContent(), '已确认');
+  const box3 = await expandedNode('V3，源自 V2').boundingBox();
+  const box4 = await expandedNode('V4，源自 V2').boundingBox();
   assert.equal(box3.x, box4.x);
   assert.ok(box4.y > box3.y);
-  assert.equal((await node('V6，源自 V3').boundingBox()).y, box3.y);
-  assert.equal((await node('V5，源自 V4').boundingBox()).y, box4.y);
-  assert.equal(await root.getByLabel('右侧版本').inputValue(), String(v6.id));
-  assert.equal(await root.getByLabel('左侧版本').inputValue(), String(v3.id));
+  assert.equal((await expandedNode('V6，源自 V3').boundingBox()).y, box3.y);
+  assert.equal((await expandedNode('V5，源自 V4').boundingBox()).y, box4.y);
+  assert.equal(await dialog.locator('.lane-grip').count(), 0);
+  assert.equal(await dialog.locator('.lane-divider').count(), 1);
+  await click(root, '关闭');
+  await root.reload();
+  const rail = root.locator('.branch-rail');
+  await rail.locator('.lane-start').waitFor();
+  await verifyPreview(node('V5，源自 V4'));
+  assert.deepEqual(await rail.locator('.branch-title strong').allTextContents(), [
+    'V1',
+    'V2',
+    'V3',
+    'V6',
+    'V4',
+    'V5'
+  ]);
+  const dots = await rail
+    .locator('svg circle:not(.ring)')
+    .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('cx')));
+  assert.equal(new Set(dots.slice(0, 4)).size, 1);
+  assert.ok(dots[4] !== dots[0] && dots[4] === dots[5]);
+  assert.equal(await root.getByLabel('交付版本').inputValue(), String(v6.id));
+  assert.equal(await root.getByLabel('对照版本').inputValue(), String(v3.id));
   assert.equal(await root.getByRole('button', { name: /导入新版/ }).count(), 0);
   await node('V4，源自 V2').click();
   await root.getByRole('button', { name: '查看 V6 待确认草稿' }).waitFor();
@@ -254,8 +316,8 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   await root.reload();
   await node('V4，源自 V2').waitFor();
   assert.equal(await node('V4，源自 V2').getAttribute('aria-current'), 'true');
-  assert.equal(await root.getByLabel('左侧版本').inputValue(), String(v2.id));
-  assert.equal(await root.getByLabel('右侧版本').inputValue(), String(v4.id));
+  assert.equal(await root.getByLabel('对照版本').inputValue(), String(v2.id));
+  assert.equal(await root.getByLabel('交付版本').inputValue(), String(v4.id));
   await click(root, '查看 V6 待确认草稿');
   await root.getByRole('button', { name: '编辑 V6 草稿' }).waitFor();
   await confirm(v6.id);
@@ -291,6 +353,23 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   assert.equal((await root.request.get(ownPath)).status(), 404);
   assert.equal((await artist.request.get(`/api/releases/${v6.id}/removal`)).status(), 403);
   assert.equal(await peer.getByRole('button', { name: '删除 V6 草稿' }).count(), 0);
+  const branchRemoval = await (await root.request.get(`/api/releases/${v3.id}/removal`)).json();
+  assert.equal(
+    (
+      await root.request.delete(`/api/releases/${v3.id}`, { data: { token: branchRemoval.token } })
+    ).status(),
+    200
+  );
+  await root.goto(`/?project=${pid}&doc=${v1.doc}&tab=release`);
+  await click(root, '⤢ 展开');
+  const grip = (start) => dialog.getByRole('button', { name: `拖动分支（起点 V${start}）` });
+  await grip(6).dragTo(grip(1));
+  assert.ok((await grip(6).boundingBox()).y < (await grip(1).boundingBox()).y);
+  await click(root, '关闭');
+  await root.reload();
+  await click(root, '⤢ 展开');
+  assert.ok((await grip(6).boundingBox()).y < (await grip(1).boundingBox()).y);
+  await click(root, '关闭');
   for (const [color, newGroup] of [
     ['cyan', true],
     ['gold', false]
@@ -323,10 +402,22 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
     ]
   );
   await peer.goto(`/?project=${pid}&doc=${ownDoc.doc}`);
+  await confirm(ownDoc.id);
+  const ownReview = await (await artist.request.get(`/api/releases/${ownDoc.id}/removal`)).json();
+  assert.equal(ownReview.confirmed, true);
+  assert.equal(
+    (
+      await artist.request.delete(`/api/releases/${ownDoc.id}`, {
+        data: { token: ownReview.token }
+      })
+    ).status(),
+    200
+  );
+  await peer.reload();
   await click(peer, '删除文件 登录页.png · #2 · root');
   await peer
     .getByRole('dialog')
-    .getByText(/1 个交付版本/)
+    .getByText(/0 个交付版本/)
     .waitFor();
   await click(peer, '确认删除文件');
   await peer.getByRole('dialog').waitFor({ state: 'hidden' });

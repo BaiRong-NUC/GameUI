@@ -94,7 +94,7 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
       await click(artist, '确认保存草稿');
     }
     await artist.getByText('● 草稿待确认').waitFor();
-    await click(artist, '确认交付');
+    await click(artist, first ? '确认交付 V1' : '确认交付 V2');
     await artist.getByRole('dialog').getByRole('heading', { name: '交付明细' }).waitFor();
     if (!first) {
       await artist.waitForFunction(() => {
@@ -173,8 +173,8 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
   await layer.click();
   await dev.screenshot({ path: path.join(dir, 'board.png') });
   await checkCommentNavigation({ admin, artist, dev, dir, click });
-  await click(dev, '版本对比');
-  await dev.getByRole('heading', { name: /交付 V1/ }).waitFor();
+  await click(dev, '交付记录');
+  await dev.getByRole('heading', { name: 'V1 · 变更前' }).waitFor();
   await dev.waitForFunction(
     () =>
       Array.from(document.querySelectorAll('.compare-preview img')).length === 2 &&
@@ -238,11 +238,11 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
       })
     );
   const boardPositions = await headerPositions();
-  for (const tab of ['素材库', '版本对比', '交付记录']) {
+  for (const tab of ['素材库', '交付记录']) {
     await click(dev, tab);
     assert.deepEqual(await headerPositions(), boardPositions, `${tab}的文件标题和页签应与画板对齐`);
   }
-  await dev.getByText('修改 1 项').click();
+  await dev.getByRole('button', { name: '修改 1', exact: true }).click();
   await dev.screenshot({ path: path.join(dir, 'release.png') });
   await checkBrowserCorrections({ admin, artist, dev, dir, click, files });
   await click(admin, '项目库');

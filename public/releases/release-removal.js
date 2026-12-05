@@ -1,7 +1,9 @@
 import { api, el, notice, button, modal, close } from '../shared/ui.js';
 
-export function canRemoveRelease(user, release) {
-  return user.admin || (!release.confirmed && release.author === user.id);
+import { versionGraph } from './version-graph.js';
+
+export function canRemoveRelease(user, release, project) {
+  return user.admin || project.permissions.includes('invite') || release.author === user.id;
 }
 
 export function removeReleaseButton(release, reload, label = `删除 V${release.number}`) {
@@ -37,13 +39,35 @@ export function removeReleaseButton(release, reload, label = `删除 V${release.
             `${review.affected.map((n) => 'V' + n).join('、')} 的变更摘要将${review.comparisonBaseAfter ? `改为对照 V${review.comparisonBaseAfter}` : '以空白为底本'}。`
           )
         );
-      if (review.children.length)
+      if (review.children.length) {
+        const branches = el('section', null, 'removal-branches');
+        const before = versionGraph(review.branches, null, null, '删除前');
+        const after = versionGraph(
+          review.branches
+            .filter((r) => r.id !== review.id)
+            .map((r) => (r.parentNumber === review.number ? { ...r, parentNumber: 0 } : r)),
+          null,
+          null,
+          '删除后'
+        );
+        branches.append(before.panel, after.panel);
+        before.panel
+          .querySelector(`[data-version="${review.number}"]`)
+          .classList.add('will-remove');
+        requestAnimationFrame(() => {
+          if (branches.isConnected) {
+            before.fit();
+            after.fit();
+          }
+        });
         body.append(
+          branches,
           el(
             'p',
-            `版本图中的 ${review.children.map((n) => `V${n}`).join('、')} 会保留，底本将显示为不可见。`
+            `${review.children.map((n) => 'V' + n).join('、')} 将分别成为独立起点，各自的后续版本保留。`
           )
         );
+      }
       body.append(
         el(
           'p',

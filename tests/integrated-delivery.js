@@ -85,7 +85,7 @@ async function publishFourVersions({ admin, dir, click }) {
       if (await full.count()) await full.check();
       await click(admin, '确认保存草稿');
     }
-    await click(admin, '确认交付');
+    await click(admin, `确认交付 V${index + 1}`);
     await click(admin, '确认并发布');
     await admin.getByText('● 已确认交付').waitFor();
   }
@@ -158,6 +158,7 @@ async function removeMiddleVersion({ admin, member, click, shot }) {
   admin.on('request', (req) => {
     if (req.method() === 'DELETE') deletions.push(req.url());
   });
+  await click(admin, 'V2 版本操作');
   await click(admin, '删除 V2');
   await dialog.getByText(/V3 的变更摘要将改为对照 V1/).waitFor();
   await shot(admin, '14-delete-preview');
@@ -179,6 +180,7 @@ async function removeMiddleVersion({ admin, member, click, shot }) {
   const pending = member.waitForRequest((req) => new URL(req.url()).pathname === pathToRelease);
   await member.getByLabel('交付版本').selectOption(target);
   await pending;
+  await click(admin, 'V2 版本操作');
   await click(admin, '删除 V2');
   await click(admin, '确认删除');
   await admin.getByRole('button', { name: '删除 V2' }).waitFor({ state: 'detached' });
