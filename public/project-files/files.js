@@ -55,7 +55,7 @@ export function projectFiles(project, openFile, addFile, reload) {
     tool(
       '新建分组',
       'M3 8V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8Zm9 2v7m-3.5-3.5h7',
-      () => editGroup(null)
+      (event) => createGroup(event.currentTarget)
     );
     footer.append(button('＋ 新增设计文件', addFile, 'rail-action'));
   }
@@ -145,24 +145,45 @@ export function projectFiles(project, openFile, addFile, reload) {
       await reload();
     })(...controls);
   }
-  function editGroup(group, parent) {
-    const name = input('name', 'text', group?.name);
+  function createGroup(anchor, parent) {
+    const title = parent ? '新建子分组' : '新建分组';
+    const pop = el('section', null, 'group-composer');
+    pop.popover = 'auto';
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', title);
+    const name = input('name');
     name.required = true;
     name.maxLength = 120;
-    const controls = [field('分组名称', name)];
-    if (parent) controls.unshift(el('p', `上级分组 · ${parent.path}`, 'muted'));
-    change(
-      group ? '重命名分组' : parent ? '新建子分组' : '新建分组',
+    pop.append(el('h3', title), el('p', `创建位置 · ${parent?.path ?? project.name}`, 'muted'));
+    const cancel = button('取消', () => pop.hidePopover());
+    form(
+      pop,
       '保存分组',
-      controls,
       async (values) => {
-        await api(
-          base + '/groups' + (group ? '/' + group.id : ''),
-          { name: values.get('name'), parentId: parent?.id },
-          group ? 'PATCH' : 'POST'
-        );
+        await api(base + '/groups', { name: values.get('name'), parentId: parent?.id });
         if (parent) collapsed.delete(parent.id);
-      }
+        if (pop.matches(':popover-open')) pop.hidePopover();
+        if (!destroyed) await reload();
+      },
+      '保存中…'
+    )(field('分组名称', name));
+    const actions = el('div', null, 'group-composer-actions');
+    const save = pop.querySelector('button[type=submit]');
+    save.after(actions);
+    actions.append(cancel, save);
+    anchor.after(pop);
+    pop.addEventListener('toggle', () => {
+      if (!pop.matches(':popover-open')) pop.remove();
+    });
+    pop.showPopover({ source: anchor });
+    name.focus();
+  }
+  function renameGroup(group) {
+    const name = input('name', 'text', group.name);
+    name.required = true;
+    name.maxLength = 120;
+    change('重命名分组', '保存分组', [field('分组名称', name)], (values) =>
+      api(`${base}/groups/${group.id}`, { name: values.get('name') }, 'PATCH')
     );
   }
   function groupMenu(group, trigger) {
@@ -177,8 +198,9 @@ export function projectFiles(project, openFile, addFile, reload) {
     );
     body.append(el('p', group.path, 'group-path'));
     if (group.canCreateChild)
-      body.append(button('新建子分组', () => editGroup(null, group), 'group-add'));
-    if (group.canDelete) body.append(button('重命名分组', () => editGroup(group), 'group-rename'));
+      body.append(button('新建子分组', () => createGroup(trigger, group), 'group-add'));
+    if (group.canDelete)
+      body.append(button('重命名分组', () => renameGroup(group), 'group-rename'));
     if (group.canDelete && groups.some((child) => child.parentId === group.id)) {
       body.append(el('p', '删除此分组前，请先处理其中的子分组。', 'muted'));
     } else if (group.canDelete)

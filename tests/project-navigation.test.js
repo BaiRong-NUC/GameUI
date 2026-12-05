@@ -333,6 +333,16 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
     .waitFor();
   async function group(name) {
     await click(page, '新建分组');
+    const popup = page.getByRole('dialog', { name: '新建分组' });
+    const anchor = await pane.getByRole('button', { name: '新建分组', exact: true }).boundingBox();
+    const bounds = await popup.boundingBox();
+    assert.ok(
+      Math.abs(bounds.x - anchor.x - anchor.width) < 16 && Math.abs(bounds.y - anchor.y) < 2,
+      JSON.stringify({ bounds, anchor })
+    );
+    assert.ok(
+      await page.getByLabel('分组名称').evaluate((node) => node === document.activeElement)
+    );
     await page.getByLabel('分组名称').fill(name);
     await click(page, '保存分组');
     await page.getByRole('dialog', { name: '新建分组' }).waitFor({ state: 'hidden' });
@@ -443,6 +453,10 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await shot(page, 'narrow-workspace');
   await trigger.click();
   await shot(page, 'narrow-files');
+  await click(page, '新建分组');
+  const mobilePopup = await page.getByRole('dialog', { name: '新建分组' }).boundingBox();
+  assert.ok(mobilePopup.x >= 0 && mobilePopup.x + mobilePopup.width <= 360);
+  await click(page, '取消');
   await page.keyboard.press('Escape');
   assert.ok(await trigger.evaluate((n) => n === document.activeElement));
   await trigger.click();
