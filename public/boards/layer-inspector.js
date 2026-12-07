@@ -1,5 +1,14 @@
 import { button, el } from '../shared/ui.js';
 
+const types = {
+  text: '文字',
+  slice: '切图',
+  group: '图层组',
+  adjustment: '调整层',
+  'smart-object': '智能对象',
+  shape: '形状'
+};
+
 export function layerInspector(board, layers, selectLayer) {
   const panel = el('section', null, 'layer-inspector');
   const list = el('div', null, 'layer-list');
@@ -13,15 +22,28 @@ export function layerInspector(board, layers, selectLayer) {
     details
   );
   const buttons = layers.map((layer, index) => {
-    const type = { text: '文字', slice: '切图' }[layer.type] || '图层';
+    const type = types[layer.type] || '图层';
     const label = layer.name || layer.text || '未命名';
     const item = button('', () => selectLayer(index), 'layer-row');
     item.title = `${type} · ${label}`;
     item.setAttribute('aria-label', item.title);
     item.setAttribute('aria-pressed', 'false');
-    const icon = el('span', { text: 'T', slice: '✂' }[layer.type] || '▱', 'layer-icon');
+    const icon = el(
+      'span',
+      { text: 'T', slice: '✂', group: '▸', adjustment: '◐' }[layer.type] || '▱',
+      'layer-icon'
+    );
     icon.setAttribute('aria-hidden', 'true');
     item.append(icon, el('span', label, 'layer-name'));
+    if (layer.depth) item.style.paddingInlineStart = `${9 + Math.min(6, layer.depth) * 10}px`;
+    if (layer.hidden || layer.clipping)
+      item.append(
+        el(
+          'small',
+          [layer.hidden && '隐藏', layer.clipping && '剪贴'].filter(Boolean).join(' · '),
+          'muted'
+        )
+      );
     list.append(item);
     return item;
   });
@@ -45,7 +67,18 @@ export function layerInspector(board, layers, selectLayer) {
     }
     details.append(el('h4', '所选图层属性'), props);
     const extra = el('dl', null, 'layer-extra');
+    const base =
+      layer.clipping &&
+      layers.find((l) => l.layerId === layer.clipBaseId && layer.clipBaseId !== undefined);
     for (const [key, value] of [
+      ['图层类型', types[layer.type]],
+      ['调整', layer.adjustment],
+      ['剪贴基底', base?.name],
+      ['像素蒙版', layer.pixelMask],
+      ['矢量蒙版', layer.vectorMask],
+      ['混合模式', layer.blendMode],
+      ['图层效果', layer.effects],
+      ['切图', layer.sliceWarning],
       ['文字', layer.text],
       ['字体', layer.font],
       ['字号', layer.fontSize && `${layer.fontSize} px`],

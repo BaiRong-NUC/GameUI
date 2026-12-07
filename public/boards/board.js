@@ -148,7 +148,7 @@ export function boardView(parent, row, permissions, board, currentUserId, change
     inspector.show(index);
     overlay.replaceChildren();
     const l = layers[index];
-    if (!l) return;
+    if (!l || l.width <= 0 || l.height <= 0) return;
     const box = el('i', null, 'layer-box selected-layer');
     box.dataset.label = l.name || l.text;
     position(box, l);

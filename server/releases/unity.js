@@ -50,16 +50,30 @@ export function installUnity(app, s, c) {
     const slices = row.items.filter((i) => i.kind === 'slice' && i.board === board.key);
     const lastSliceId = slices.reduce((last, slice) => Math.max(last, slice.id), 0);
     const unmatchedSlices = new Map(slices.map((slice) => [slice.key, slice]));
-    const layers = (board.layers ?? []).map((layer, index) => {
-      // A slice key is the PS layer ID. The slice's database ID identifies its PNG.
-      const slice = unmatchedSlices.get(String(layer.layerId));
-      if (Number.isSafeInteger(layer.layerId) && layer.layerId > 0 && slice) {
-        unmatchedSlices.delete(slice.key);
-        // Keep the layer's slot and metadata, but use the PNG's (possibly padded) rectangle.
-        return element({ ...layer, ...slice }, slice.id, 'independent');
-      }
-      return element(layer, lastSliceId + index + 1, original ? 'composite-crop' : 'preview-crop');
-    });
+    const layers = (board.layers ?? [])
+      .filter(
+        (layer) =>
+          !layer.hidden &&
+          !layer.helper &&
+          layer.type !== 'group' &&
+          layer.type !== 'adjustment' &&
+          layer.width > 0 &&
+          layer.height > 0
+      )
+      .map((layer, index) => {
+        // A slice key is the PS layer ID. The slice's database ID identifies its PNG.
+        const slice = unmatchedSlices.get(String(layer.layerId));
+        if (Number.isSafeInteger(layer.layerId) && layer.layerId > 0 && slice) {
+          unmatchedSlices.delete(slice.key);
+          // Keep the layer's slot and metadata, but use the PNG's (possibly padded) rectangle.
+          return element({ ...layer, ...slice }, slice.id, 'independent');
+        }
+        return element(
+          layer,
+          lastSliceId + index + 1,
+          original ? 'composite-crop' : 'preview-crop'
+        );
+      });
     const standalone = slices
       .filter((s) => unmatchedSlices.has(s.key))
       .map((s) => element(s, s.id, 'independent'));

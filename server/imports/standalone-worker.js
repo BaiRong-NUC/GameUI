@@ -12,28 +12,50 @@ initializeCanvas(
 
 function boardLayers(nodes, board) {
   const layers = [];
-  function walk(nodes) {
+  let syntheticId = -1;
+  function walk(nodes, parent, depth = 0) {
+    let base;
     for (const l of nodes) {
-      if (l.hidden || /^-(x|slice)-/i.test(l.name)) continue;
-      if (l.children) {
-        walk(l.children);
-        continue;
-      }
-      const left = Math.max(board.x, l.left),
-        top = Math.max(board.y, l.top);
-      const width = Math.min(board.x + board.width, l.right) - left,
-        height = Math.min(board.y + board.height, l.bottom) - top;
-      if (!(width > 0 && height > 0)) continue;
-      if (layers.length >= 2000) throw Error('可见图层超过 2000 个，请拆分设计稿');
+      if (layers.length >= 10000) throw Error('单个画板的图层超过 10000 个，请拆分设计稿');
+      const x = Math.max(0, (l.left ?? board.x) - board.x),
+        y = Math.max(0, (l.top ?? board.y) - board.y);
+      const width = Math.max(0, Math.min(board.width, (l.right ?? board.x) - board.x) - x);
+      const height = Math.max(0, Math.min(board.height, (l.bottom ?? board.y) - board.y) - y);
       const item = {
-        type: 'layer',
-        layerId: l.id ?? layers.length + 1,
+        type: l.children
+          ? 'group'
+          : l.adjustment
+            ? 'adjustment'
+            : l.placedLayer
+              ? 'smart-object'
+              : l.vectorFill || l.vectorStroke
+                ? 'shape'
+                : 'layer',
+        layerId: l.id ?? syntheticId--,
         name: l.name || '未命名',
-        x: left - board.x,
-        y: top - board.y,
+        x,
+        y,
         width,
         height
       };
+      if (parent) Object.assign(item, { parentId: parent.layerId, depth });
+      if (l.hidden || parent?.hidden || board.hidden) item.hidden = true;
+      if (/^-(x|slice)-/i.test(item.name) || parent?.helper) item.helper = true;
+      if (l.blendMode && !['normal', 'pass through'].includes(l.blendMode))
+        item.blendMode = l.blendMode;
+      if (l.clipping) {
+        item.clipping = true;
+        item.clipBaseId = base?.layerId;
+      } else base = item;
+      if (l.mask || l.realMask)
+        item.pixelMask = (l.realMask ?? l.mask).disabled ? '已停用' : '已启用';
+      if (l.vectorMask) item.vectorMask = l.vectorMask.disable ? '已停用' : '已启用';
+      if (l.effects)
+        item.effects = Object.keys(l.effects)
+          .filter((k) => !['disabled', 'scale'].includes(k))
+          .join('、');
+      if (l.adjustment) item.adjustment = l.adjustment.type;
+      if (l.sliceWarning) item.sliceWarning = l.sliceWarning;
       if (l.text) {
         const style = l.text.style || {},
           color = style.fillColor;
@@ -52,6 +74,7 @@ function boardLayers(nodes, board) {
         });
       }
       layers.push(item);
+      if (l.children) walk(l.children, item, depth + 1);
     }
   }
   walk(nodes);
@@ -75,11 +98,15 @@ async function photoshop(bytes, name) {
   if (!merged) throw Error('缺少合成图，请在 Photoshop 启用最大兼容性后保存');
   const composite = sharp(merged.data, { raw: { width, height, channels: 4 } });
   const boards = [];
-  function collect(nodes) {
+  const warnings = [];
+  function collect(nodes, inheritedHidden = false) {
+    const outside = [];
     for (const layer of nodes) {
-      if (layer.hidden) continue;
       if (!layer.artboard) {
-        if (layer.children) collect(layer.children);
+        if (layer.children) {
+          const children = collect(layer.children, inheritedHidden || layer.hidden);
+          outside.push({ ...layer, children });
+        } else outside.push(layer);
         continue;
       }
       const { left, top, right, bottom } = layer.artboard.rect;
@@ -93,14 +120,16 @@ async function photoshop(bytes, name) {
         right <= left ||
         bottom <= top
       )
-        throw Error(`无法从合成预览提取画板「${layer.name}」，请使用 Photoshop 导出交付包`);
+        throw Error(
+          `无法从 PSD 合成预览提取画板「${layer.name}」，请检查画板边界并以最大兼容性保存 PSD`
+        );
       if (boards.length >= 100) throw Error('每次交付最多100个画板');
       if (
         boards.some(
           (b) => left < b.x + b.width && right > b.x && top < b.y + b.height && bottom > b.y
         )
       )
-        throw Error('画板重叠，独立预览请使用 Photoshop 导出交付包');
+        warnings.push(`画板「${layer.name}」与其他画板重叠，交叠区域显示 PSD 中保存的合成画面。`);
       boards.push({
         id: String(layer.id),
         name: layer.name,
@@ -108,13 +137,23 @@ async function photoshop(bytes, name) {
         y: top,
         width: right - left,
         height: bottom - top,
+        hidden: Boolean(inheritedHidden || layer.hidden),
         nodes: layer.children || []
       });
     }
+    return outside;
   }
-  collect(psd.children || []);
-  if (!boards.length)
-    boards.push({ id: 'image', name, x: 0, y: 0, width, height, nodes: psd.children || [] });
+  const outside = collect(psd.children || []);
+  if (!boards.length || outside.length)
+    boards.push({
+      id: 'image',
+      name: boards.length ? '画板外图层' : name,
+      x: 0,
+      y: 0,
+      width,
+      height,
+      nodes: outside
+    });
   let remaining = 80000000;
   const budget = {
     count: 0,
@@ -133,23 +172,26 @@ async function photoshop(bytes, name) {
       .extract({ left: board.x, top: board.y, width: board.width, height: board.height })
       .png()
       .toBuffer();
+    const slices = board.hidden ? [] : await psdSlices(nodes, board, budget, warnings);
     artboards.push({
       ...board,
       preview,
       texts: [],
       layers: boardLayers(nodes, board),
-      slices: await psdSlices(nodes, board, budget)
+      slices
     });
   }
-  return { artboards, composite };
+  return { artboards, composite, warnings };
 }
 
 try {
   const { name, source } = workerData,
     bytes = Buffer.from(source.buffer, source.byteOffset, source.byteLength);
-  let artboards, composite;
+  let artboards,
+    composite,
+    warnings = [];
   if (bytes.toString('ascii', 0, 4) === '8BPS')
-    ({ artboards, composite } = await photoshop(bytes, name));
+    ({ artboards, composite, warnings } = await photoshop(bytes, name));
   else {
     if (bytes.length > 25 * 1024 * 1024) throw Error('独立图片最大 25 MiB');
     const { data: preview, info } = await sharp(bytes, { limitInputPixels: 40000000 })
@@ -176,7 +218,7 @@ try {
     .resize({ width: 1680, height: 1680, fit: 'inside', withoutEnlargement: true })
     .webp({ lossless: true })
     .toBuffer();
-  parentPort.postMessage({ document: name, scope: 'full', warnings: [], sourcePreview, artboards });
+  parentPort.postMessage({ document: name, scope: 'full', warnings, sourcePreview, artboards });
 } catch (e) {
   parentPort.postMessage({ error: e.message });
 }
