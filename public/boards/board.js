@@ -76,7 +76,11 @@ export function boardView(parent, row, permissions, board, currentUserId, change
   );
   bar.append(boardChoice, controls);
   const slices = row.items.filter((i) => i.kind === 'slice' && i.board === board.key);
-  const layers = [...slices.map((i) => ({ ...i, type: 'slice' })), ...board.layers];
+  const matched = new Set(board.layers.map((layer) => layer.sliceKey));
+  const layers = [
+    ...slices.filter((i) => !matched.has(i.key)).map((i) => ({ ...i, type: 'slice' })),
+    ...board.layers
+  ];
   const inspector = layerInspector(board, layers, inspect);
   const layerTab = button('图层检查', () => showPanel(false));
   const commentTab = button('评论', () => showPanel(true));

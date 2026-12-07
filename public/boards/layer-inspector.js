@@ -9,6 +9,19 @@ const types = {
   shape: '形状'
 };
 
+const effectNames = {
+  dropShadow: '投影',
+  innerShadow: '内阴影',
+  outerGlow: '外发光',
+  innerGlow: '内发光',
+  bevel: '斜面和浮雕',
+  solidFill: '颜色叠加',
+  satin: '光泽',
+  stroke: '描边',
+  gradientOverlay: '渐变叠加',
+  patternOverlay: '图案叠加'
+};
+
 export function layerInspector(board, layers, selectLayer) {
   const panel = el('section', null, 'layer-inspector');
   const list = el('div', null, 'layer-list');
@@ -77,7 +90,13 @@ export function layerInspector(board, layers, selectLayer) {
       ['像素蒙版', layer.pixelMask],
       ['矢量蒙版', layer.vectorMask],
       ['混合模式', layer.blendMode],
-      ['图层效果', layer.effects],
+      [
+        '图层效果',
+        layer.effects
+          ?.split('、')
+          .map((name) => effectNames[name] || name)
+          .join('、')
+      ],
       ['切图', layer.sliceWarning],
       ['文字', layer.text],
       ['字体', layer.font],
@@ -98,6 +117,19 @@ export function layerInspector(board, layers, selectLayer) {
       extra.append(el('dt', key), cell);
     }
     if (extra.childElementCount) details.append(extra);
+    for (const [key, values] of Object.entries(layer.styleDetails ?? {})) {
+      if (key === 'scale' || key === 'disabled') continue;
+      for (const value of [].concat(values)) {
+        const effect = el('details');
+        const disabled = layer.styleDetails.disabled || value.enabled === false;
+        const params = el('pre', JSON.stringify(value, null, 2));
+        effect.append(
+          el('summary', (effectNames[key] || key) + (disabled ? '（已停用）' : '')),
+          params
+        );
+        details.append(effect);
+      }
+    }
   }
   return { panel, show };
 }

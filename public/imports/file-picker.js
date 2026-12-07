@@ -3,7 +3,7 @@ import { el } from '../shared/ui.js';
 const formats = {
   zip: ['PS 交付包', '选择 ZIP 压缩包', '也可以将交付包拖到这里'],
   folder: ['PS 交付包', '选择导出文件夹', '选择包含 manifest.json 的文件夹'],
-  image: ['独立设计文件', '选择或拖入设计稿', 'PSD、PSB、PNG、JPEG 或 WebP'],
+  image: ['独立设计文件', '选择或拖入设计稿', '分层 PSD、PSB 自动识别切图，也支持 PNG、JPEG、WebP'],
   source: ['关联源稿（可选）', '添加源稿', 'PSD、PSB、PNG、JPEG 或 WebP']
 };
 

@@ -233,6 +233,10 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+.layer-details pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .layer-color {
   display: inline-block;
   vertical-align: middle;
