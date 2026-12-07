@@ -177,7 +177,7 @@ export async function checkCorrections({
           children: [
             {
               id: 20,
-              name: '-h-信号',
+              name: '信号',
               left: 2,
               top: 1,
               imageData: {
@@ -185,6 +185,33 @@ export async function checkCorrections({
                 height: 1,
                 data: Uint8ClampedArray.of(red, 40, 70, 128)
               }
+            },
+            {
+              id: 21,
+              name: '工具栏',
+              children: [
+                {
+                  id: 22,
+                  name: '路线标记',
+                  effects: {
+                    solidFill: [
+                      {
+                        enabled: false,
+                        opacity: 1,
+                        blendMode: 'normal',
+                        color: { r: 10, g: 10, b: 10 }
+                      }
+                    ]
+                  },
+                  left: 2,
+                  top: 2,
+                  imageData: {
+                    width: 2,
+                    height: 1,
+                    data: Uint8ClampedArray.of(80, 90, 60, 127, 1, 2, 3, 255)
+                  }
+                }
+              ]
             }
           ]
         }
@@ -200,16 +227,45 @@ export async function checkCorrections({
   const slice = original.items.find((i) => i.kind === 'slice');
   assert.deepEqual(
     [slice.key, slice.board, slice.x, slice.y, slice.width, slice.height],
-    ['20', '10', 0, -1, 4, 4]
+    ['20', '10', 1, 0, 1, 1]
   );
   const pixels = await sharp(
     await artist(`/releases/${first.id}/assets/${slice.id}/file`, undefined, 200, true)
   )
     .raw()
     .toBuffer();
-  assert.deepEqual([...pixels.subarray(20, 24)], [200, 40, 70, 128]);
-  assert.equal(pixels[3], 0);
+  assert.deepEqual([...pixels], [200, 40, 70, 128]);
   await artist(`/releases/${first.id}/confirm`, {});
+  const directBoard = original.items.find((i) => i.kind === 'board');
+  const directZip = unzipSync(
+    await dev(boardRoute(first.id, directBoard.id) + '/unity.zip', undefined, 200, true)
+  );
+  const directLayout = JSON.parse(strFromU8(directZip['manifest.json']));
+  assert.deepEqual(
+    await sharp(Buffer.from(directZip[directLayout.compositeSprite]))
+      .ensureAlpha()
+      .raw()
+      .toBuffer(),
+    await sharp(
+      await artist(`/releases/${first.id}/assets/${directBoard.id}/preview`, undefined, 200, true)
+    )
+      .ensureAlpha()
+      .raw()
+      .toBuffer()
+  );
+  assert.deepEqual(
+    directLayout.elements.map((e) => [e.name, e.spriteKind]),
+    [
+      ['信号', 'independent'],
+      ['路线标记', 'independent']
+    ]
+  );
+  const icon = directLayout.elements[1];
+  assert.deepEqual([icon.x, icon.y, icon.width, icon.height], [1, 1, 2, 1]);
+  assert.deepEqual(
+    [...(await sharp(Buffer.from(directZip[icon.sprite])).raw().toBuffer())],
+    [80, 90, 60, 127, 1, 2, 3, 255]
+  );
   direct.set('base', first.id);
   direct.set('doc', first.doc);
   direct.set('source', new Blob([layeredPsd(90)]), '分层.psd');
@@ -264,5 +320,6 @@ export async function checkCorrections({
     true
   );
   const alpha = await sharp(png).extractChannel('alpha').raw().toBuffer();
-  assert.deepEqual([...alpha.subarray(4, 8)], [128, 0, 64, 128]);
+  assert.equal(maskedSlice.key, '31');
+  assert.deepEqual([...alpha], [128, 0, 64, 128]);
 }

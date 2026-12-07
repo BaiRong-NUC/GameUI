@@ -12,18 +12,87 @@ function row(values, alpha = []) {
   };
 }
 
-async function importPsd(children) {
-  const source = writePsdBuffer({
-    width: 4,
-    height: 1,
-    imageData: row([10, 20, 30, 40]),
-    children
-  });
+async function importPsd(children, imageData = row([10, 20, 30, 40]), psb = false) {
+  const source = writePsdBuffer(
+    {
+      width: 4,
+      height: 1,
+      imageData,
+      children
+    },
+    { psb }
+  );
   return runWorker(new URL('../server/imports/standalone-worker.js', import.meta.url), {
-    name: '验收.psd',
+    name: psb ? '验收.psb' : '验收.psd',
     source
   });
 }
+
+test('透明 PSB 单主体的投影使用保存的合成像素并扩展切图边界', async () => {
+  const {
+    artboards: [board],
+    warnings
+  } = await importPsd(
+    [
+      {
+        id: 50,
+        name: '指示灯',
+        left: 1,
+        imageData: row([230]),
+        effects: {
+          dropShadow: [
+            {
+              enabled: true,
+              size: { units: 'Pixels', value: 1 },
+              angle: 0,
+              distance: { units: 'Pixels', value: 1 },
+              color: { r: 0, g: 0, b: 0 },
+              opacity: 1,
+              blendMode: 'multiply'
+            }
+          ]
+        }
+      }
+    ],
+    row([0, 230, 10, 0], [0, 255, 96, 0]),
+    true
+  );
+  assert.deepEqual(warnings, []);
+  const [slice] = board.slices;
+  assert.deepEqual([slice.x, slice.y, slice.width, slice.height], [1, 0, 2, 1]);
+  assert.equal(board.layers[0].styleDetails.dropShadow[0].distance.value, 1);
+  const rendered = await sharp(Buffer.from(slice.bytes)).raw().toBuffer();
+  const expected = await sharp(Buffer.from(board.preview))
+    .extract({ left: 1, top: 0, width: 2, height: 1 })
+    .raw()
+    .toBuffer();
+  assert.deepEqual(rendered, expected);
+  assert.equal(rendered[7], 96);
+});
+
+test('多图层颜色叠加使用本层透明度，不带入下方背景', async () => {
+  const {
+    artboards: [board],
+    warnings
+  } = await importPsd([
+    { id: 60, name: '背景', imageData: row([30, 30, 30, 30]) },
+    {
+      id: 61,
+      name: '徽章',
+      imageData: row([42], [128]),
+      effects: {
+        solidFill: [
+          { enabled: true, color: { r: 219, g: 30, b: 75 }, opacity: 1, blendMode: 'normal' }
+        ]
+      }
+    }
+  ]);
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(
+    [...(await sharp(Buffer.from(board.slices[1].bytes)).raw().toBuffer())],
+    [219, 30, 75, 128]
+  );
+});
 
 async function pixels(board, id) {
   const slice = board.slices.find((s) => s.layerId === id);
@@ -72,12 +141,12 @@ test('直传 PSD：剪贴层链、组内调整和混合保留基底透明度', a
       children: [{ id: 8, name: '底色', imageData: row([20, 20, 20, 20]) }, base, ...clips]
     }
   ]);
-  assert.deepEqual(await pixels(grouped.artboards[0], 6), [
-    [20, 255],
-    [113, 255],
-    [205, 255],
-    [205, 255]
-  ]);
+  assert.deepEqual(
+    grouped.artboards[0].slices.map((s) => s.layerId),
+    [8, 1, 2]
+  );
+  assert.deepEqual(await pixels(grouped.artboards[0], 1), await pixels(board, 1));
+  assert.equal(grouped.artboards[0].layers.find((l) => l.layerId === 2).coveredBySlice, true);
 });
 
 test('直传 PSD：识别矢量蒙版、隐藏和空图层，复杂调整保留原稿预览及其他切图', async () => {
@@ -118,7 +187,11 @@ test('直传 PSD：识别矢量蒙版、隐藏和空图层，复杂调整保留�
   assert.equal(board.layers[1].type, 'group');
   assert.equal(board.layers[5].hidden, true);
   assert.equal(board.layers[5].parentId, 14);
-  assert.match(board.layers[1].sliceWarning, /vibrance/);
+  assert.match(board.layers[3].sliceWarning, /依赖下方图层/);
+  assert.deepEqual(
+    board.slices.map((s) => s.layerId),
+    [10, 12]
+  );
   assert.equal(warnings.length, 1);
   assert.deepEqual(
     [...(await sharp(Buffer.from(board.preview)).removeAlpha().raw().toBuffer())].filter(

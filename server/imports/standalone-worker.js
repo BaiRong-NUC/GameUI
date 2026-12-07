@@ -2,6 +2,7 @@
 import sharp from 'sharp';
 import { readPsd, getCompositeImageData, initializeCanvas } from 'ag-psd';
 import { psdSlices } from './psd-slices.js';
+import { displayPng, profileChunk } from './psd-color.js';
 
 initializeCanvas(
   () => {
@@ -39,8 +40,9 @@ function boardLayers(nodes, board) {
         height
       };
       if (parent) Object.assign(item, { parentId: parent.layerId, depth });
+      if (l.sliceKey) item.sliceKey = l.sliceKey;
+      if (l.coveredBySlice || parent?.coveredBySlice) item.coveredBySlice = true;
       if (l.hidden || parent?.hidden || board.hidden) item.hidden = true;
-      if (/^-(x|slice)-/i.test(item.name) || parent?.helper) item.helper = true;
       if (l.blendMode && !['normal', 'pass through'].includes(l.blendMode))
         item.blendMode = l.blendMode;
       if (l.clipping) {
@@ -50,10 +52,12 @@ function boardLayers(nodes, board) {
       if (l.mask || l.realMask)
         item.pixelMask = (l.realMask ?? l.mask).disabled ? '已停用' : '已启用';
       if (l.vectorMask) item.vectorMask = l.vectorMask.disable ? '已停用' : '已启用';
-      if (l.effects)
+      if (l.effects) {
+        item.styleDetails = l.effects;
         item.effects = Object.keys(l.effects)
           .filter((k) => !['disabled', 'scale'].includes(k))
           .join('、');
+      }
       if (l.adjustment) item.adjustment = l.adjustment.type;
       if (l.sliceWarning) item.sliceWarning = l.sliceWarning;
       if (l.text) {
@@ -96,7 +100,9 @@ async function photoshop(bytes, name) {
   });
   const merged = getCompositeImageData(psd);
   if (!merged) throw Error('缺少合成图，请在 Photoshop 启用最大兼容性后保存');
-  const composite = sharp(merged.data, { raw: { width, height, channels: 4 } });
+  const profile = profileChunk(psd.imageResources?.iccProfile);
+  const raw = sharp(merged.data, { raw: { width, height, channels: 4 } });
+  const composite = profile ? sharp(await displayPng(raw, profile)) : raw;
   const boards = [];
   const warnings = [];
   function collect(nodes, inheritedHidden = false) {
@@ -154,25 +160,29 @@ async function photoshop(bytes, name) {
       height,
       nodes: outside
     });
-  let remaining = 80000000;
+  let remaining = 80000000 - boards.reduce((sum, board) => sum + board.width * board.height, 0);
+  if (remaining < 0) throw Error('画板像素过多，请拆分设计稿');
   const budget = {
-    count: 0,
     reserve(size) {
       if (!Number.isSafeInteger(size) || size > 40000000 || size > remaining)
-        throw Error('画板或切图像素过多，请拆分设计稿');
+        throw Object.assign(Error('切图像素超出本次导入限额'), { code: 'SLICE_PIXEL_LIMIT' });
       remaining -= size;
       return size;
     }
   };
   const artboards = [];
   for (const { nodes, ...board } of boards) {
-    budget.reserve(board.width * board.height);
     const preview = await composite
       .clone()
       .extract({ left: board.x, top: board.y, width: board.width, height: board.height })
       .png()
       .toBuffer();
-    const slices = board.hidden ? [] : await psdSlices(nodes, board, budget, warnings);
+    // A document with no artboards has no implicit artboard background and no
+    // neighbouring artboard can contribute pixels to its saved composition.
+    const isolatedPreview = boards.length === 1 && board.id === 'image' ? preview : undefined;
+    const slices = board.hidden
+      ? []
+      : await psdSlices(nodes, board, budget, warnings, profile, isolatedPreview);
     artboards.push({
       ...board,
       preview,

@@ -1,12 +1,42 @@
 ﻿import sharp from 'sharp';
 
+import { createHash } from 'node:crypto';
 import { getLayerImageData, getLayerMaskImageData, getLayerRealMaskImageData } from 'ag-psd';
 import { adjustmentChannel, blendChannels } from './psd-blending.js';
 import { vectorAlpha } from './psd-vector-mask.js';
+import { displayPng } from './psd-color.js';
 
-const guide = /^-slice-/i;
-const visible = (layer) => !layer.hidden && !guide.test(layer.name) && !/^-x-/i.test(layer.name);
+const visible = (layer) => !layer.hidden;
 class UnsupportedAppearance extends Error {}
+
+function colorOverlay(layer) {
+  if (!layer.effects || layer.effects.disabled) return null;
+  const active = Object.entries(layer.effects)
+    .filter(([key]) => key !== 'scale' && key !== 'disabled')
+    .flatMap(([key, value]) =>
+      []
+        .concat(value)
+        .filter((effect) => effect.enabled !== false)
+        .map((effect) => ({ key, effect }))
+    );
+  if (!active.length) return null;
+  const { key, effect } = active[0];
+  const color = effect.color;
+  if (
+    active.length !== 1 ||
+    key !== 'solidFill' ||
+    layer.children ||
+    layer.adjustment ||
+    (effect.blendMode && effect.blendMode !== 'normal') ||
+    (layer.fillOpacity ?? 1) !== 1 ||
+    !color ||
+    ![color.r, color.g, color.b].every(Number.isFinite)
+  )
+    throw new UnsupportedAppearance(
+      `图层「${layer.name}」使用了 ${active.map((item) => item.key).join('、')} 样式`
+    );
+  return { rgb: [color.r, color.g, color.b], opacity: effect.opacity ?? 1 };
+}
 
 function extent(layer) {
   if (!layer.children) return layer;
@@ -71,13 +101,11 @@ async function maskForLayer(layer, area, reserve) {
   return (x, y) => (raster ? raster(x, y) : 1) * (1 - density * (1 - path(x, y)));
 }
 
-// Composite only the marked subtree onto transparent pixels. The document preview
-// includes backgrounds, siblings and frame guides and cannot supply a slice's alpha.
+// Render onto transparency so a slice never picks up the document background.
 async function paint(layer, area, target, reserve, atop = false) {
   if (!visible(layer)) return;
   const blend = blendChannels.get(layer.blendMode);
-  if (layer.effects && !layer.effects.disabled)
-    throw new UnsupportedAppearance(`图层「${layer.name}」使用了图层样式`);
+  const overlay = colorOverlay(layer);
   if (!blend && ![undefined, 'normal', 'pass through'].includes(layer.blendMode))
     throw new UnsupportedAppearance(`图层「${layer.name}」使用了 ${layer.blendMode} 混合模式`);
   const maskAlpha = await maskForLayer(layer, area, reserve);
@@ -141,7 +169,9 @@ async function paint(layer, area, target, reserve, atop = false) {
         if (target[dst + 3]) {
           for (let c = 0; c < 3; c++) {
             const b = target[dst + c],
-              s = pixels.data[src + c];
+              s = overlay
+                ? pixels.data[src + c] * (1 - overlay.opacity) + overlay.rgb[c] * overlay.opacity
+                : pixels.data[src + c];
             target[dst + c] = Math.round(b + alpha * ((blend ? blend(b, s) : s) - b));
           }
         }
@@ -151,7 +181,9 @@ async function paint(layer, area, target, reserve, atop = false) {
         total = alpha + behind;
       for (let c = 0; c < 3; c++) {
         const b = target[dst + c],
-          s = pixels.data[src + c];
+          s = overlay
+            ? pixels.data[src + c] * (1 - overlay.opacity) + overlay.rgb[c] * overlay.opacity
+            : pixels.data[src + c];
         const color = blend ? s + (target[dst + 3] / 255) * (blend(b, s) - s) : s;
         target[dst + c] = Math.round((color * alpha + b * behind) / total);
       }
@@ -194,75 +226,106 @@ function compositeGroup(group, target, blend) {
   }
 }
 
-export async function psdSlices(nodes, board, budget, warnings) {
+function onlyVisibleContent(nodes) {
+  const leaves = [];
+  function visit(layers) {
+    for (const layer of layers) {
+      if (leaves.length > 1) return;
+      if (!visible(layer) || layer.adjustment) continue;
+      if (layer.children) visit(layer.children);
+      else if (layer.right > layer.left && layer.bottom > layer.top) leaves.push(layer);
+    }
+  }
+  visit(nodes);
+  return leaves.length === 1 ? leaves[0] : null;
+}
+
+async function savedSubject(preview, board, budget) {
+  try {
+    budget.reserve(board.width * board.height);
+  } catch (error) {
+    if (error.code === 'SLICE_PIXEL_LIMIT') return null;
+    throw error;
+  }
+  const alpha = await sharp(preview).ensureAlpha().extractChannel('alpha').raw().toBuffer();
+  if (!alpha.includes(0)) return null;
+  let left = board.width,
+    top = board.height,
+    right = -1,
+    bottom = -1;
+  for (let y = 0; y < board.height; y++) {
+    for (let x = 0; x < board.width; x++) {
+      if (!alpha[y * board.width + x]) continue;
+      left = Math.min(left, x);
+      top = Math.min(top, y);
+      right = Math.max(right, x);
+      bottom = y;
+    }
+  }
+  if (right < left) return null;
+  const area = { left, top, width: right - left + 1, height: bottom - top + 1 };
+  return { ...area, bytes: await sharp(preview).extract(area).png().toBuffer() };
+}
+
+export async function psdSlices(nodes, board, budget, warnings, profile, isolatedPreview) {
   const slices = [];
+  const subject = isolatedPreview && onlyVisibleContent(nodes);
   function warn(layer, message) {
     layer.sliceWarning = message;
     warnings.push(`切图「${layer.name}」未生成独立 PNG：${message}。可在画板预览中查看。`);
   }
-  async function scanSiblings(siblings, inheritedBases, parents) {
+  async function scanSiblings(siblings, inheritedBases, parents, parentKey) {
     let base;
+    const anonymousNames = new Map();
     for (let i = 0; i < siblings.length; i++) {
       const layer = siblings[i];
+      let key = layer.id;
+      if (!Number.isSafeInteger(key) || key <= 0) {
+        // When a PSD lacks IDs, unrelated layer insertions must not renumber its slices.
+        const occurrence = (anonymousNames.get(layer.name) ?? 0) + 1;
+        anonymousNames.set(layer.name, occurrence);
+        const identity = JSON.stringify([board.id, parentKey, layer.name, occurrence]);
+        key = 'auto-' + createHash('sha256').update(identity).digest('hex').slice(0, 32);
+      }
       if (!layer.clipping) base = layer;
       const bases = layer.clipping ? [...inheritedBases, base] : inheritedBases;
       if (bases.some((b) => !b || !visible(b))) continue;
-      await scan(layer, siblings, i, bases, parents);
+      await scan(layer, siblings, i, bases, parents, key);
     }
   }
-  async function scan(layer, siblings, index, bases, parents) {
+  async function scan(layer, siblings, index, bases, parents, sliceKey) {
     if (!visible(layer)) return;
-    if (/^-[le]-/i.test(layer.name)) throw Error(`请将旧切图标记改为 -h- 或 -s-：${layer.name}`);
-    if (!/^-[hs]-/i.test(layer.name)) {
-      if (layer.children) await scanSiblings(layer.children, bases, [...parents, layer]);
+    if (layer.children) {
+      await scanSiblings(layer.children, bases, [...parents, layer], sliceKey);
       return;
     }
-    if (++budget.count > 500) throw Error('每次交付最多500张切图');
-    if (!Number.isSafeInteger(layer.id) || layer.id <= 0)
-      throw Error(`切图缺少 Photoshop 图层 ID：${layer.name}`);
-    const framed = /^-s-/i.test(layer.name);
-    if (layer.adjustment) return warn(layer, '单独的调整层需要下方图层提供像素');
-    let bounds;
-    if (framed) {
-      const frames = layer.children?.filter((child) => guide.test(child.name));
-      if (frames?.length !== 1) throw Error(`框选切图需且只能有一个 -slice- 矩形：${layer.name}`);
-      bounds = extent(frames[0]);
-    } else {
-      // A texture in a clipping stack often extends beyond the artboard.
-      // Only its intersection with every clipping base can contribute pixels.
-      bounds = { ...extent(layer) };
-      for (const limit of [
-        ...bases.map(extent),
-        {
-          left: board.x,
-          top: board.y,
-          right: board.x + board.width,
-          bottom: board.y + board.height
-        }
-      ]) {
-        bounds.left = Math.max(bounds.left, limit.left);
-        bounds.top = Math.max(bounds.top, limit.top);
-        bounds.right = Math.min(bounds.right, limit.right);
-        bounds.bottom = Math.min(bounds.bottom, limit.bottom);
-      }
+    if (layer.adjustment) {
+      if (!layer.coveredBySlice) warn(layer, '调整层的外观依赖下方图层');
+      return;
     }
-    const w = bounds.right - bounds.left,
-      h = bounds.bottom - bounds.top;
-    const width = framed ? w : Math.ceil(w / 4) * 4,
-      height = framed ? h : Math.ceil(h / 4) * 4;
-    if (!(w > 0 && h > 0)) return warn(layer, '画板内没有可切出的像素范围');
-    if (
-      bounds.left < board.x ||
-      bounds.top < board.y ||
-      bounds.right > board.x + board.width ||
-      bounds.bottom > board.y + board.height
-    )
-      throw Error(`切图为空或超出画板：${layer.name}`);
-    const left = bounds.left - Math.floor((width - w) / 2),
-      top = bounds.top - Math.floor((height - h) / 2);
-    const data = Buffer.alloc(budget.reserve(width * height) * 4);
+    // A clipping texture may extend past its base or its artboard.
+    const bounds = {
+      left: board.x,
+      top: board.y,
+      right: board.x + board.width,
+      bottom: board.y + board.height
+    };
+    for (const limit of [layer, ...bases.map(extent)]) {
+      bounds.left = Math.max(bounds.left, limit.left);
+      bounds.top = Math.max(bounds.top, limit.top);
+      bounds.right = Math.min(bounds.right, limit.right);
+      bounds.bottom = Math.min(bounds.bottom, limit.bottom);
+    }
+    let { left, top } = bounds;
+    let width = bounds.right - left,
+      height = bounds.bottom - top;
+    if (!(width > 0 && height > 0)) return;
+    let data, bytes;
     const area = { left, top, width, height };
     try {
+      if (parents.some((p) => p.effects && !p.effects.disabled))
+        throw new UnsupportedAppearance('图层组的样式作用于组内合成结果');
+      data = Buffer.alloc(budget.reserve(width * height) * 4);
       await paint(layer, area, data, budget.reserve);
       if (!layer.clipping) {
         for (let j = index + 1; j < siblings.length && siblings[j].clipping; j++)
@@ -285,23 +348,35 @@ export async function psdSlices(nodes, board, budget, warnings) {
           }
       }
     } catch (error) {
-      if (!(error instanceof UnsupportedAppearance)) throw error;
-      warn(layer, error.message);
-      return;
+      if (!(error instanceof UnsupportedAppearance) && error.code !== 'SLICE_PIXEL_LIMIT')
+        throw error;
+      const saved =
+        layer === subject && error instanceof UnsupportedAppearance
+          ? await savedSubject(isolatedPreview, board, budget)
+          : null;
+      if (!saved) {
+        warn(layer, error.message);
+        return;
+      }
+      ({ left, top, width, height, bytes } = saved);
     }
     const name =
-      layer.name
-        .slice(3)
+      (layer.name || '未命名')
         .replace(/[\\/:*?"<>|\x00-\x1f]/g, '_')
         .replace(/^\.+|\.+$/g, '_')
         .slice(0, 90) || 'slice';
-    const bytes = await sharp(data, { raw: { width, height, channels: 4 } })
-      .png()
-      .toBuffer();
+    bytes ??= await displayPng(sharp(data, { raw: { width, height, channels: 4 } }), profile);
+    layer.sliceKey = String(sliceKey);
+    // The base PNG already contains its clipping stack. Keep separate textures in
+    // the asset library, but do not draw these pixels twice in the Unity layout.
+    if (!layer.clipping) {
+      for (let j = index + 1; j < siblings.length && siblings[j].clipping; j++)
+        siblings[j].coveredBySlice = true;
+    }
     slices.push({
-      layerId: layer.id,
+      layerId: sliceKey,
       name,
-      path: `${board.id}/${name}_${layer.id}.png`,
+      path: `${board.id}/${name}_${sliceKey}.png`,
       x: left - board.x,
       y: top - board.y,
       width,
@@ -309,6 +384,6 @@ export async function psdSlices(nodes, board, budget, warnings) {
       bytes
     });
   }
-  await scanSiblings(nodes, [], []);
+  await scanSiblings(nodes, [], [], null);
   return slices;
 }

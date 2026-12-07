@@ -10,15 +10,18 @@ import { pipeline } from 'node:stream/promises';
 
 export function installAssetDownloads(app, s, c) {
   app.get('/api/releases/:id/assets/:aid/preview', async (req, res) => {
-    const item = itemFor(c.release(req, req.params.id), req.params.aid);
+    const row = c.release(req, req.params.id),
+      item = itemFor(row, req.params.aid);
     if (item.kind === 'source') {
       const preview = s.one('SELECT hash FROM source_previews WHERE version=?', item.version);
       if (!preview) reject(404, '该源稿没有可读取的合成预览');
       return res.type('webp').sendFile(s.blob(preview.hash), { dotfiles: 'allow' });
     }
+    if (item.kind === 'board' && capabilities[c.document(req, row.doc).role].includes('source'))
+      return res.type('png').sendFile(c.file(item), { dotfiles: 'allow' });
     const buffer = await sharp(c.file(item))
       .resize({ width: 1680, height: 1680, fit: 'inside', withoutEnlargement: true })
-      .webp({ quality: 86 })
+      .webp({ lossless: true })
       .toBuffer();
     res.type('webp').send(buffer);
   });

@@ -44,26 +44,35 @@ export function installUnity(app, s, c) {
       ? boardFile
       : await sharp(boardFile)
           .resize({ width: 1680, height: 1680, fit: 'inside', withoutEnlargement: true })
-          .webp({ quality: 86 })
+          .webp({ lossless: true })
           .toBuffer();
     const image = await sharp(reference).metadata();
     const slices = row.items.filter((i) => i.kind === 'slice' && i.board === board.key);
     const lastSliceId = slices.reduce((last, slice) => Math.max(last, slice.id), 0);
     const unmatchedSlices = new Map(slices.map((slice) => [slice.key, slice]));
+    for (const layer of board.layers ?? []) {
+      if (layer.coveredBySlice && layer.sliceKey) unmatchedSlices.delete(layer.sliceKey);
+    }
     const layers = (board.layers ?? [])
       .filter(
         (layer) =>
           !layer.hidden &&
           !layer.helper &&
+          !layer.coveredBySlice &&
           layer.type !== 'group' &&
-          layer.type !== 'adjustment' &&
           layer.width > 0 &&
-          layer.height > 0
+          layer.height > 0 &&
+          layer.type !== 'adjustment'
       )
       .map((layer, index) => {
         // A slice key is the PS layer ID. The slice's database ID identifies its PNG.
-        const slice = unmatchedSlices.get(String(layer.layerId));
-        if (Number.isSafeInteger(layer.layerId) && layer.layerId > 0 && slice) {
+        const key =
+          layer.sliceKey ??
+          (Number.isSafeInteger(layer.layerId) && layer.layerId > 0
+            ? String(layer.layerId)
+            : undefined);
+        const slice = key === undefined ? undefined : unmatchedSlices.get(key);
+        if (slice) {
           unmatchedSlices.delete(slice.key);
           // Keep the layer's slot and metadata, but use the PNG's (possibly padded) rectangle.
           return element({ ...layer, ...slice }, slice.id, 'independent');
@@ -93,6 +102,15 @@ export function installUnity(app, s, c) {
       elements: [...standalone, ...layers],
       assets: assets.map(({ hash, ...info }) => info)
     };
+    // Styles that depend on neighbouring layers cannot be reproduced by simply
+    // stacking normal Unity Images. Supply the saved composition as a PNG sprite.
+    if (
+      board.layers?.some(
+        (l) => !l.hidden && (l.styleDetails || l.sliceWarning || l.blendMode || l.adjustment)
+      )
+    ) {
+      manifest.compositeSprite = original ? design : 'appearance.png';
+    }
     res.attachment(`unity-V${row.number}-board-${board.id}.zip`);
     const archive = new Zip((error, data, last) => {
       if (error) return res.destroy(error);
@@ -117,11 +135,16 @@ export function installUnity(app, s, c) {
     write(
       'README.txt',
       strToU8(
-        'Canvas 使用 manifest.canvas 的参考分辨率。元素是画板直接子级，锚点与轴心为左上角 (0,1)，位置 (x,-y)。independent 为独立切图，composite-crop 与 preview-crop 分别从合成图和授权预览裁出。普通切图包在 assets 中，缺少布局坐标。字体与材质需在 Unity 内映射。'
+        'Canvas 使用 manifest.canvas 的参考分辨率。元素是画板直接子级，锚点与轴心为左上角 (0,1)，位置 (x,-y)。independent 为独立切图，composite-crop 与 preview-crop 分别从合成图和授权预览裁出。普通切图包在 assets 中，缺少布局坐标。字体与材质需在 Unity 内映射。' +
+          (manifest.compositeSprite
+            ? `\n要显示含特殊效果的整张画板，将 ${manifest.compositeSprite} 设为单个 Image 的 Sprite，并设为画板尺寸。`
+            : '')
       )
     );
     if (original) await stream(design, boardFile);
     else write(design, reference);
+    if (manifest.compositeSprite === 'appearance.png')
+      write('appearance.png', await sharp(reference).png().toBuffer());
     for (const item of manifest.elements) {
       if (res.destroyed) return;
       if (item.spriteKind === 'independent') await stream(item.sprite, c.file(item));
