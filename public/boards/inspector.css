@@ -240,6 +240,7 @@
 .layer-color {
   display: inline-block;
   vertical-align: middle;
+  margin-inline-end: 6px;
   width: 48px;
   height: 16px;
   border: 1px solid #18291e44;

@@ -5,38 +5,15 @@ import { getLayerImageData, getLayerMaskImageData, getLayerRealMaskImageData } f
 import { adjustmentChannel, blendChannels } from './psd-blending.js';
 import { vectorAlpha } from './psd-vector-mask.js';
 import { displayPng } from './psd-color.js';
+import {
+  layerStyles,
+  needsBackdrop,
+  renderStyles,
+  styleMargin,
+  UnsupportedAppearance
+} from './psd-styles.js';
 
 const visible = (layer) => !layer.hidden;
-class UnsupportedAppearance extends Error {}
-
-function colorOverlay(layer) {
-  if (!layer.effects || layer.effects.disabled) return null;
-  const active = Object.entries(layer.effects)
-    .filter(([key]) => key !== 'scale' && key !== 'disabled')
-    .flatMap(([key, value]) =>
-      []
-        .concat(value)
-        .filter((effect) => effect.enabled !== false)
-        .map((effect) => ({ key, effect }))
-    );
-  if (!active.length) return null;
-  const { key, effect } = active[0];
-  const color = effect.color;
-  if (
-    active.length !== 1 ||
-    key !== 'solidFill' ||
-    layer.children ||
-    layer.adjustment ||
-    (effect.blendMode && effect.blendMode !== 'normal') ||
-    (layer.fillOpacity ?? 1) !== 1 ||
-    !color ||
-    ![color.r, color.g, color.b].every(Number.isFinite)
-  )
-    throw new UnsupportedAppearance(
-      `图层「${layer.name}」使用了 ${active.map((item) => item.key).join('、')} 样式`
-    );
-  return { rgb: [color.r, color.g, color.b], opacity: effect.opacity ?? 1 };
-}
 
 function extent(layer) {
   if (!layer.children) return layer;
@@ -105,7 +82,21 @@ async function maskForLayer(layer, area, reserve) {
 async function paint(layer, area, target, reserve, atop = false) {
   if (!visible(layer)) return;
   const blend = blendChannels.get(layer.blendMode);
-  const overlay = colorOverlay(layer);
+  const styles = layerStyles(layer);
+  if (styles.length) {
+    if (layer.adjustment || layer.children)
+      throw new UnsupportedAppearance(`图层「${layer.name}」的样式作用于合成结果`);
+    const styled = Buffer.alloc(reserve(area.width * area.height) * 4);
+    await paint(
+      { ...layer, effects: undefined, fillOpacity: 1, opacity: 1 },
+      area,
+      styled,
+      reserve
+    );
+    await renderStyles(styled, area, layer, styles, area.light);
+    compositeGroup(styled, target, blend, atop);
+    return;
+  }
   if (!blend && ![undefined, 'normal', 'pass through'].includes(layer.blendMode))
     throw new UnsupportedAppearance(`图层「${layer.name}」使用了 ${layer.blendMode} 混合模式`);
   const maskAlpha = await maskForLayer(layer, area, reserve);
@@ -169,9 +160,7 @@ async function paint(layer, area, target, reserve, atop = false) {
         if (target[dst + 3]) {
           for (let c = 0; c < 3; c++) {
             const b = target[dst + c],
-              s = overlay
-                ? pixels.data[src + c] * (1 - overlay.opacity) + overlay.rgb[c] * overlay.opacity
-                : pixels.data[src + c];
+              s = pixels.data[src + c];
             target[dst + c] = Math.round(b + alpha * ((blend ? blend(b, s) : s) - b));
           }
         }
@@ -181,9 +170,7 @@ async function paint(layer, area, target, reserve, atop = false) {
         total = alpha + behind;
       for (let c = 0; c < 3; c++) {
         const b = target[dst + c],
-          s = overlay
-            ? pixels.data[src + c] * (1 - overlay.opacity) + overlay.rgb[c] * overlay.opacity
-            : pixels.data[src + c];
+          s = pixels.data[src + c];
         const color = blend ? s + (target[dst + 3] / 255) * (blend(b, s) - s) : s;
         target[dst + c] = Math.round((color * alpha + b * behind) / total);
       }
@@ -211,10 +198,18 @@ async function paintStack(nodes, area, target, reserve) {
   }
 }
 
-function compositeGroup(group, target, blend) {
+function compositeGroup(group, target, blend, atop = false) {
   for (let p = 0; p < group.length; p += 4) {
     const alpha = group[p + 3] / 255;
-    if (!alpha) continue;
+    if (!alpha || (atop && !target[p + 3])) continue;
+    if (atop) {
+      for (let c = 0; c < 3; c++) {
+        const b = target[p + c],
+          s = group[p + c];
+        target[p + c] = Math.round(b + alpha * ((blend ? blend(b, s) : s) - b));
+      }
+      continue;
+    }
     const behind = (target[p + 3] / 255) * (1 - alpha);
     for (let c = 0; c < 3; c++) {
       const b = target[p + c],
@@ -238,6 +233,24 @@ function onlyVisibleContent(nodes) {
   }
   visit(nodes);
   return leaves.length === 1 ? leaves[0] : null;
+}
+
+function opaqueBounds(data, area, bounds) {
+  let left = bounds.right,
+    top = bounds.bottom,
+    right = bounds.left,
+    bottom = bounds.top;
+  for (let y = bounds.top; y < bounds.bottom; y++) {
+    for (let x = bounds.left; x < bounds.right; x++) {
+      if (!data[((y - area.top) * area.width + x - area.left) * 4 + 3]) continue;
+      left = Math.min(left, x);
+      top = Math.min(top, y);
+      right = Math.max(right, x + 1);
+      bottom = y + 1;
+    }
+  }
+  if (bottom <= top) return { left: bounds.left, top: bounds.top, width: 1, height: 1 };
+  return { left, top, width: right - left, height: bottom - top };
 }
 
 async function savedSubject(preview, board, budget) {
@@ -267,7 +280,7 @@ async function savedSubject(preview, board, budget) {
   return { ...area, bytes: await sharp(preview).extract(area).png().toBuffer() };
 }
 
-export async function psdSlices(nodes, board, budget, warnings, profile, isolatedPreview) {
+export async function psdSlices(nodes, board, budget, warnings, profile, isolatedPreview, light) {
   const slices = [];
   const subject = isolatedPreview && onlyVisibleContent(nodes);
   function warn(layer, message) {
@@ -310,7 +323,21 @@ export async function psdSlices(nodes, board, budget, warnings, profile, isolate
       right: board.x + board.width,
       bottom: board.y + board.height
     };
-    for (const limit of [layer, ...bases.map(extent)]) {
+    let styles, styleError;
+    try {
+      styles = layerStyles(layer);
+    } catch (error) {
+      if (!(error instanceof UnsupportedAppearance)) throw error;
+      styleError = error;
+    }
+    const margin = styleMargin(styles ?? []);
+    const styledBounds = {
+      left: layer.left - margin,
+      top: layer.top - margin,
+      right: layer.right + margin,
+      bottom: layer.bottom + margin
+    };
+    for (const limit of [styledBounds, ...bases.map(extent)]) {
       bounds.left = Math.max(bounds.left, limit.left);
       bounds.top = Math.max(bounds.top, limit.top);
       bounds.right = Math.min(bounds.right, limit.right);
@@ -321,31 +348,64 @@ export async function psdSlices(nodes, board, budget, warnings, profile, isolate
       height = bounds.bottom - top;
     if (!(width > 0 && height > 0)) return;
     let data, bytes;
-    const area = { left, top, width, height };
+    // Render the halo before cropping at an artboard or clipping-base boundary.
+    const area = {
+      left: Math.max(styledBounds.left, left - margin),
+      top: Math.max(styledBounds.top, top - margin),
+      light
+    };
+    area.width = Math.min(styledBounds.right, bounds.right + margin) - area.left;
+    area.height = Math.min(styledBounds.bottom, bounds.bottom + margin) - area.top;
     try {
-      if (parents.some((p) => p.effects && !p.effects.disabled))
+      if (styleError) throw styleError;
+      if (parents.some((p) => layerStyles(p).length))
         throw new UnsupportedAppearance('图层组的样式作用于组内合成结果');
-      data = Buffer.alloc(budget.reserve(width * height) * 4);
-      await paint(layer, area, data, budget.reserve);
-      if (!layer.clipping) {
-        for (let j = index + 1; j < siblings.length && siblings[j].clipping; j++)
-          await paint(siblings[j], area, data, budget.reserve, true);
+      // An isolated Photoshop composite already contains the original renderer's pixels.
+      if (styles.length && layer === subject) {
+        const saved = await savedSubject(isolatedPreview, board, budget);
+        if (saved) ({ left, top, width, height, bytes } = saved);
       }
-      for (const base of bases) {
-        const silhouette = Buffer.alloc(budget.reserve(width * height) * 4);
-        await paint(base, area, silhouette, budget.reserve);
-        for (let p = 3; p < data.length; p += 4)
-          data[p] = Math.round((data[p] * silhouette[p]) / 255);
-      }
-      for (const parent of parents) {
-        const mask = await maskForLayer(parent, area, budget.reserve);
-        const opacity = (parent.opacity ?? 1) * (parent.fillOpacity ?? 1);
-        if (!mask && opacity === 1) continue;
-        for (let y = 0; y < height; y++)
-          for (let x = 0; x < width; x++) {
-            const p = (y * width + x) * 4 + 3;
-            data[p] = Math.round(data[p] * opacity * (mask ? mask(left + x, top + y) : 1));
-          }
+      if (!bytes) {
+        data = Buffer.alloc(budget.reserve(area.width * area.height) * 4);
+        if (styles.length) budget.reserve(area.width * area.height);
+        const content = styles.length
+          ? { ...layer, effects: undefined, opacity: 1, fillOpacity: 1 }
+          : layer;
+        await paint(content, area, data, budget.reserve);
+        if (!layer.clipping) {
+          for (let j = index + 1; j < siblings.length && siblings[j].clipping; j++)
+            await paint(siblings[j], area, data, budget.reserve, true);
+        }
+        if (styles.length) await renderStyles(data, area, layer, styles, light);
+        for (const base of bases) {
+          const silhouette = Buffer.alloc(budget.reserve(area.width * area.height) * 4);
+          await paint({ ...base, effects: undefined }, area, silhouette, budget.reserve);
+          for (let p = 3; p < data.length; p += 4)
+            data[p] = Math.round((data[p] * silhouette[p]) / 255);
+        }
+        for (const parent of parents) {
+          const mask = await maskForLayer(parent, area, budget.reserve);
+          const opacity = (parent.opacity ?? 1) * (parent.fillOpacity ?? 1);
+          if (!mask && opacity === 1) continue;
+          for (let y = 0; y < area.height; y++)
+            for (let x = 0; x < area.width; x++) {
+              const p = (y * area.width + x) * 4 + 3;
+              data[p] = Math.round(
+                data[p] * opacity * (mask ? mask(area.left + x, area.top + y) : 1)
+              );
+            }
+        }
+        if (styles.length) {
+          const rect = opaqueBounds(data, area, bounds);
+          left = rect.left;
+          top = rect.top;
+          width = rect.width;
+          height = rect.height;
+          const cropped = sharp(data, {
+            raw: { width: area.width, height: area.height, channels: 4 }
+          }).extract({ left: left - area.left, top: top - area.top, width, height });
+          bytes = await displayPng(cropped, profile);
+        }
       }
     } catch (error) {
       if (!(error instanceof UnsupportedAppearance) && error.code !== 'SLICE_PIXEL_LIMIT')
@@ -366,6 +426,14 @@ export async function psdSlices(nodes, board, budget, warnings, profile, isolate
         .replace(/^\.+|\.+$/g, '_')
         .slice(0, 90) || 'slice';
     bytes ??= await displayPng(sharp(data, { raw: { width, height, channels: 4 } }), profile);
+    if (
+      styles?.length &&
+      (needsBackdrop(styles) ||
+        (!layer.clipping && layer.blendMode && layer.blendMode !== 'normal'))
+    ) {
+      layer.sliceWarning = '已生成透明 PNG，此图层的混合效果会随下方背景变化';
+      warnings.push(`切图「${layer.name}」：${layer.sliceWarning}。`);
+    }
     layer.sliceKey = String(sliceKey);
     // The base PNG already contains its clipping stack. Keep separate textures in
     // the asset library, but do not draw these pixels twice in the Unity layout.

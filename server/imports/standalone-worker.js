@@ -182,7 +182,10 @@ async function photoshop(bytes, name) {
     const isolatedPreview = boards.length === 1 && board.id === 'image' ? preview : undefined;
     const slices = board.hidden
       ? []
-      : await psdSlices(nodes, board, budget, warnings, profile, isolatedPreview);
+      : await psdSlices(nodes, board, budget, warnings, profile, isolatedPreview, {
+          angle: psd.imageResources?.globalAngle ?? 120,
+          altitude: psd.imageResources?.globalAltitude ?? 30
+        });
     artboards.push({
       ...board,
       preview,

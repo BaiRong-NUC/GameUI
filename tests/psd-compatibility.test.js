@@ -104,6 +104,77 @@ async function pixels(board, id) {
   });
 }
 
+test('多图层 PSD 在透明底上生成带描边和投影的 PNG，坐标包含外部效果', async () => {
+  const px = (value) => ({ units: 'Pixels', value });
+  const foreground = {
+    id: 71,
+    name: '按钮',
+    left: 4,
+    top: 3,
+    imageData: row([150, 150, 150]),
+    effects: {
+      dropShadow: [
+        {
+          enabled: true,
+          angle: 0,
+          useGlobalLight: false,
+          distance: px(3),
+          size: px(0),
+          opacity: 0.5,
+          blendMode: 'normal',
+          color: { r: 0, g: 0, b: 0 }
+        }
+      ],
+      stroke: [
+        {
+          enabled: true,
+          position: 'outside',
+          fillType: 'color',
+          size: px(1),
+          opacity: 1,
+          blendMode: 'normal',
+          color: { r: 255, g: 0, b: 0 }
+        }
+      ]
+    }
+  };
+  async function render(background) {
+    const imageData = {
+      width: 12,
+      height: 8,
+      data: new Uint8ClampedArray(12 * 8 * 4).fill(background)
+    };
+    for (let p = 3; p < imageData.data.length; p += 4) imageData.data[p] = 255;
+    const source = writePsdBuffer({
+      width: 12,
+      height: 8,
+      imageData,
+      children: [{ id: 70, name: '底色', imageData }, foreground]
+    });
+    const {
+      artboards: [board],
+      warnings
+    } = await runWorker(new URL('../server/imports/standalone-worker.js', import.meta.url), {
+      name: 'button.psd',
+      source
+    });
+    assert.deepEqual(warnings, []);
+    return board.slices.find((s) => s.layerId === 71);
+  }
+  const slice = await render(10);
+  assert.deepEqual((await render(230)).bytes, slice.bytes);
+  assert.deepEqual([slice.x, slice.y, slice.width, slice.height], [1, 2, 7, 3]);
+  const raw = await sharp(Buffer.from(slice.bytes)).raw().toBuffer();
+  function pixel(x, y) {
+    const i = ((y - slice.y) * slice.width + x - slice.x) * 4;
+    return [...raw.subarray(i, i + 4)];
+  }
+  assert.deepEqual(pixel(1, 2), [0, 0, 0, 0]);
+  assert.deepEqual(pixel(1, 3), [0, 0, 0, 128]);
+  assert.deepEqual(pixel(4, 2), [255, 0, 0, 255]);
+  assert.deepEqual(pixel(5, 3), [150, 150, 150, 255]);
+});
+
 test('直传 PSD：剪贴层链、组内调整和混合保留基底透明度', async () => {
   const base = { id: 1, name: '-h-底图', imageData: row([100, 100, 100, 100], [0, 128, 255, 255]) };
   const clips = [

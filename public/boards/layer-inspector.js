@@ -112,7 +112,7 @@ export function layerInspector(board, layers, selectLayer) {
         swatch.setAttribute('role', 'img');
         swatch.setAttribute('aria-label', `颜色 ${value}`);
         swatch.title = value;
-        cell.replaceChildren(swatch);
+        cell.prepend(swatch);
       }
       extra.append(el('dt', key), cell);
     }

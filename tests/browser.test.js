@@ -131,6 +131,7 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
     await swatch.waitFor();
     const hex = await swatch.getAttribute('title');
     assert.match(hex, /^#[0-9a-f]{6}$/i);
+    assert.equal(await swatch.locator('..').innerText(), hex);
     const rgb = hex
       .slice(1)
       .match(/../g)

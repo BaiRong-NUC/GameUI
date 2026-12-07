@@ -60,8 +60,7 @@ export function installUnity(app, s, c) {
           !layer.helper &&
           !layer.coveredBySlice &&
           layer.type !== 'group' &&
-          layer.width > 0 &&
-          layer.height > 0 &&
+          ((layer.width > 0 && layer.height > 0) || unmatchedSlices.has(layer.sliceKey)) &&
           layer.type !== 'adjustment'
       )
       .map((layer, index) => {
