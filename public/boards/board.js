@@ -1,4 +1,4 @@
-import { api, el, notice, button, select, image, link } from '../shared/ui.js';
+import { apiUrl, api, el, notice, button, select, image, link } from '../shared/ui.js';
 import { assetUrl } from '../assets/asset-info.js';
 import { createCanvasView } from './canvas-view.js';
 import { boardComments, commentAuthorColor } from '../comments/board-comments.js';
@@ -119,7 +119,7 @@ export function boardView(parent, row, permissions, board, currentUserId, change
     footer.append(
       link(
         '导出 Unity 布局',
-        `/api/releases/${row.id}/boards/${board.id}/unity.zip`,
+        apiUrl(`/releases/${row.id}/boards/${board.id}/unity.zip`),
         'button unity-export'
       )
     );

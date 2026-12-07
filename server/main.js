@@ -55,9 +55,23 @@ app.use((error, req, res, next) => {
   if (status >= 500) console.error(error);
   res.status(status).json({ error: status < 500 ? error.message : '服务端处理失败' });
 });
-const server = app.listen(port, host, () => {
+const basePath = process.env.GAMEUI_BASE_PATH || '';
+if (basePath && !/^\/[A-Za-z0-9_-]+$/.test(basePath)) throw Error('Invalid GAMEUI_BASE_PATH');
+const listener = basePath ? express() : app;
+if (basePath) {
+  listener.disable('x-powered-by');
+  listener.use((req, res, next) => {
+    if (!['GET', 'HEAD'].includes(req.method) || req.path !== basePath) return next();
+    const query = req.originalUrl.indexOf('?');
+    res.set('Cache-Control', 'no-store');
+    return res.redirect(307, `${basePath}/${query < 0 ? '' : req.originalUrl.slice(query)}`);
+  });
+  listener.use(basePath, app);
+  listener.use((req, res) => res.sendStatus(404));
+}
+const server = listener.listen(port, host, () => {
   const boundPort = server.address().port;
-  console.log(`GameUI Studio http://${host}:${boundPort}/\n数据目录 ${directory}`);
+  console.log(`GameUI Studio http://${host}:${boundPort}${basePath}/\n数据目录 ${directory}`);
   if (process.env.GAMEUI_READY_FILE)
     fs.writeFileSync(process.env.GAMEUI_READY_FILE, `${boundPort}\n`);
 });

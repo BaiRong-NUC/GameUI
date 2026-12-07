@@ -23,5 +23,5 @@ const paths = new Map([
 export function legacyPublicPaths(req, res, next) {
   const target = paths.get(req.path);
   if (!target || !['GET', 'HEAD'].includes(req.method)) return next();
-  res.redirect(307, target + req.url.slice(req.path.length));
+  res.redirect(307, req.baseUrl + target + req.url.slice(req.path.length));
 }

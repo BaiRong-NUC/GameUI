@@ -1,5 +1,5 @@
 import { signature } from '../identity/signature.js';
-import { api, el, button, link, modal, time, image, select } from '../shared/ui.js';
+import { apiUrl, api, el, button, link, modal, time, image, select } from '../shared/ui.js';
 import { assetUrl } from './asset-info.js';
 import { boardPacks } from '../releases/packs.js';
 
@@ -74,7 +74,7 @@ export function assetView(parent, row, permissions, versionPicker) {
   filter.setAttribute('aria-label', '切图变更筛选');
   filter.title = row.comparisonBase ? `与已确认的 V${row.comparisonBase.number} 比较` : '首次交付';
   if (slices.length) controls.append(filter);
-  const archive = `/api/releases/${row.id}/slices.zip`;
+  const archive = apiUrl(`/releases/${row.id}/slices.zip`);
   const batch = link('', archive, 'button primary');
   if (canExport) controls.append(batch);
   header.append(title, controls);

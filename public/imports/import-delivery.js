@@ -1,5 +1,6 @@
 import {
   api,
+  appUrl,
   el,
   notice,
   button,
@@ -31,7 +32,7 @@ export function importDelivery(
     ['folder', '导出文件夹']
   ]);
   const packageField = field('交付格式', packageFormat);
-  const script = link('下载 Photoshop 导出脚本', '/photoshop/GameUI-Export.jsx', 'text-link');
+  const script = link('下载 Photoshop 导出脚本', appUrl('/photoshop/GameUI-Export.jsx'), 'text-link');
   const types = el('div', null, 'delivery-types');
   types.setAttribute('role', 'group');
   types.setAttribute('aria-label', '导入方式');

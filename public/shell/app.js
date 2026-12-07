@@ -3,6 +3,7 @@ import { signature } from '../identity/signature.js';
 import {
   $,
   api,
+  apiUrl,
   el,
   notice,
   handle,
@@ -508,7 +509,7 @@ function render() {
       actions.append(
         link(
           `下载交付 V${row.number} 切图包`,
-          `/api/releases/${row.id}/slices.zip`,
+          apiUrl(`/releases/${row.id}/slices.zip`),
           'button primary'
         )
       );

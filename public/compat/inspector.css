@@ -1,6 +1,6 @@
-@import url('/boards/inspector.css');
-@import url('/assets/assets.css');
-@import url('/releases/releases.css');
-@import url('/comments/board-comments.css');
-@import url('/shared/history-line.css');
-@import url('/imports/import-scope.css');
+@import url('../boards/inspector.css');
+@import url('../assets/assets.css');
+@import url('../releases/releases.css');
+@import url('../comments/board-comments.css');
+@import url('../shared/history-line.css');
+@import url('../imports/import-scope.css');

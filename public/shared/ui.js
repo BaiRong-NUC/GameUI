@@ -1,3 +1,6 @@
+const basePath = new URL('../', import.meta.url).pathname.slice(0, -1);
+export const appUrl = (pathname) => basePath + pathname;
+export const apiUrl = (pathname) => appUrl('/api' + pathname);
 export const $ = (selector, root = document) => root.querySelector(selector);
 export async function api(url, data, method) {
   const options = { method: method || (data ? 'POST' : 'GET') };
@@ -6,7 +9,7 @@ export async function api(url, data, method) {
     options.headers = { 'Content-Type': 'application/json' };
     options.body = JSON.stringify(data);
   }
-  const response = await fetch('/api' + url, options),
+  const response = await fetch(apiUrl(url), options),
     result = await response.json();
   if (!response.ok)
     throw Object.assign(Error(result.error || '请求失败'), { status: response.status });
