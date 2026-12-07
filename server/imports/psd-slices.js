@@ -1,6 +1,6 @@
 ﻿import sharp from 'sharp';
 
-import { getLayerImageData } from 'ag-psd';
+import { getLayerImageData, getLayerMaskImageData } from 'ag-psd';
 
 const guide = /^-slice-/i;
 const visible = (layer) => !layer.hidden && !guide.test(layer.name) && !/^-x-/i.test(layer.name);
@@ -19,12 +19,35 @@ function extent(layer) {
   };
 }
 
+function pixelMask(layer, reserve) {
+  const mask = layer.mask;
+  if (!mask || mask.disabled) return null;
+  if (mask.userMaskFeather || mask.positionRelativeToLayer || mask.fromVectorData)
+    throw Error(`切图「${layer.name}」的蒙版需要先在 PSD 副本中应用后再上传`);
+  const { left, top, right, bottom, defaultColor, userMaskDensity = 1 } = mask;
+  const width = right - left,
+    height = bottom - top;
+  let pixels;
+  if (width && height) {
+    reserve(width * height);
+    pixels = getLayerMaskImageData(layer);
+    if (!pixels || pixels.width !== width || pixels.height !== height)
+      throw Error(`缺少蒙版像素：${layer.name}`);
+  }
+  return (x, y) => {
+    const gray =
+      x >= left && x < right && y >= top && y < bottom
+        ? pixels.data[((y - top) * width + x - left) * 4]
+        : defaultColor;
+    return 1 - userMaskDensity * (1 - gray / 255);
+  };
+}
+
 // Composite only the marked subtree onto transparent pixels. The document preview
 // includes backgrounds, siblings and frame guides and cannot supply a slice's alpha.
 function paint(layer, area, target, reserve) {
   if (!visible(layer)) return;
   if (
-    (layer.mask && !layer.mask.disabled) ||
     layer.realMask ||
     (layer.vectorMask && !layer.vectorMask.disable) ||
     (layer.effects && !layer.effects.disabled) ||
@@ -32,13 +55,16 @@ function paint(layer, area, target, reserve) {
     layer.clipping ||
     ![undefined, 'normal', 'pass through'].includes(layer.blendMode)
   )
-    throw Error(`切图「${layer.name}」使用蒙版、效果或特殊混合，请使用 Photoshop 导出交付包`);
+    throw Error(
+      `切图「${layer.name}」含复杂蒙版、效果或特殊混合，请在 PSD 副本中将该切图合并为普通像素层后再上传`
+    );
+  const maskAlpha = pixelMask(layer, reserve);
   let pixels,
     left = layer.left,
     top = layer.top;
   const opacity = (layer.opacity ?? 1) * (layer.fillOpacity ?? 1);
   if (layer.children) {
-    const grouped = opacity !== 1;
+    const grouped = opacity !== 1 || maskAlpha !== null;
     const dest = grouped ? Buffer.alloc(reserve(area.width * area.height) * 4) : target;
     for (const child of layer.children) paint(child, area, dest, reserve);
     if (!grouped) return;
@@ -64,7 +90,7 @@ function paint(layer, area, target, reserve) {
     let src = ((y - top) * pixels.width + start - left) * 4;
     let dst = ((y - area.top) * area.width + start - area.left) * 4;
     for (let x = start; x < end; x++, src += 4, dst += 4) {
-      const alpha = (pixels.data[src + 3] / 255) * opacity;
+      const alpha = (pixels.data[src + 3] / 255) * opacity * (maskAlpha ? maskAlpha(x, y) : 1);
       if (!alpha) continue;
       const behind = (target[dst + 3] / 255) * (1 - alpha),
         total = alpha + behind;

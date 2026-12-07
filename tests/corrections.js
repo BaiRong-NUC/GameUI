@@ -221,4 +221,48 @@ export async function checkCorrections({
   direct.set('source', new Blob([layeredPsd(75)]), '分层.psd');
   const edited = await artist(endpoint, direct);
   assert.equal(edited.id, nextPsd.id);
+
+  function grayscaleRow(values) {
+    return {
+      width: values.length,
+      height: 1,
+      data: Uint8ClampedArray.from(values.flatMap((v) => [v, v, v, 255]))
+    };
+  }
+  const masked = writePsdBuffer({
+    width: 4,
+    height: 3,
+    imageData,
+    children: [
+      {
+        id: 30,
+        name: '-h-带蒙版的组',
+        mask: { top: 1, imageData: grayscaleRow([128, 128, 128, 128]) },
+        children: [
+          {
+            id: 31,
+            name: '像素层',
+            top: 1,
+            imageData: grayscaleRow([200, 200, 200, 200]),
+            mask: { left: 1, top: 1, defaultColor: 255, imageData: grayscaleRow([0, 128, 255]) }
+          }
+        ]
+      }
+    ]
+  });
+  const maskedUpload = new FormData();
+  maskedUpload.set('format', 'image');
+  maskedUpload.set('source', new Blob([masked]), '蒙版.psd');
+  maskedUpload.set('note', '像素和组蒙版');
+  const maskedRelease = await artist(endpoint, maskedUpload);
+  const maskedRow = await artist(`/releases/${maskedRelease.id}`);
+  const maskedSlice = maskedRow.items.find((item) => item.kind === 'slice');
+  const png = await artist(
+    `/releases/${maskedRelease.id}/assets/${maskedSlice.id}/file`,
+    undefined,
+    200,
+    true
+  );
+  const alpha = await sharp(png).extractChannel('alpha').raw().toBuffer();
+  assert.deepEqual([...alpha.subarray(4, 8)], [128, 0, 64, 128]);
 }
