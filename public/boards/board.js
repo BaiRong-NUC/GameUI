@@ -1,11 +1,21 @@
 import { apiUrl, api, el, notice, button, select, image, link } from '../shared/ui.js';
-import { assetUrl } from '../assets/asset-info.js';
+import { assetUrl, standaloneImage } from '../assets/asset-info.js';
+import { centerGuides } from '../assets/slice-editor.js';
 import { createCanvasView } from './canvas-view.js';
 import { boardComments, commentAuthorColor } from '../comments/board-comments.js';
 import { boardPacks } from '../releases/packs.js';
 import { layerInspector } from './layer-inspector.js';
 
-export function boardView(parent, row, permissions, board, currentUserId, changeBoard) {
+export function boardView(
+  parent,
+  row,
+  permissions,
+  board,
+  currentUserId,
+  changeBoard,
+  openSlice,
+  selectedSlice
+) {
   const boards = row.items.filter((i) => i.kind === 'board');
   if (!board) return () => {};
   const grid = el('div', null, 'board-grid'),
@@ -76,12 +86,21 @@ export function boardView(parent, row, permissions, board, currentUserId, change
   );
   bar.append(boardChoice, controls);
   const slices = row.items.filter((i) => i.kind === 'slice' && i.board === board.key);
-  const matched = new Set(board.layers.map((layer) => layer.sliceKey));
+  const matched = new Set(board.layers.map((layer) => layer.sliceKey ?? String(layer.layerId)));
+  const raster = standaloneImage(row);
   const layers = [
+    ...(raster?.id === board.id ? [{ ...board, type: 'slice' }] : []),
     ...slices.filter((i) => !matched.has(i.key)).map((i) => ({ ...i, type: 'slice' })),
     ...board.layers
   ];
-  const inspector = layerInspector(board, layers, inspect);
+  const slicesByKey = new Map(slices.map((slice) => [slice.key, slice]));
+  const sliceFor = (layer) =>
+    layer.kind === 'board'
+      ? raster
+      : slicesByKey.get(
+          layer.sliceKey ?? (layer.kind === 'slice' ? layer.key : String(layer.layerId))
+        );
+  const inspector = layerInspector(board, layers, inspect, openSlice);
   const layerTab = button('图层检查', () => showPanel(false));
   const commentTab = button('评论', () => showPanel(true));
   const tabs = el('div', null, 'inspector-tabs');
@@ -149,14 +168,27 @@ export function boardView(parent, row, permissions, board, currentUserId, change
   function inspect(index) {
     showPanel(false);
     clearSelection();
-    inspector.show(index);
+    if (
+      index !== undefined &&
+      index === inspector.active &&
+      overlay.querySelector('.selected-layer')
+    )
+      return inspector.reveal();
     overlay.replaceChildren();
     const l = layers[index];
-    if (!l || l.width <= 0 || l.height <= 0) return;
-    const box = el('i', null, 'layer-box selected-layer');
-    box.dataset.label = l.name || l.text;
-    position(box, l);
-    overlay.append(box);
+    const slice = l && sliceFor(l);
+    const bounds = slice || l;
+    function draw(rect, center) {
+      overlay.replaceChildren();
+      const box = el('i', null, 'layer-box selected-layer');
+      box.dataset.label = l.name || l.text;
+      position(box, rect);
+      overlay.append(box);
+      centerGuides(overlay, board, rect, center);
+    }
+    if (bounds?.width > 0 && bounds.height > 0)
+      draw(bounds, bounds.center ?? { x: bounds.width / 2, y: bounds.height / 2 });
+    inspector.show(index, slice, draw);
   }
   function point(e) {
     const rect = surface.getBoundingClientRect();
@@ -266,8 +298,16 @@ export function boardView(parent, row, permissions, board, currentUserId, change
     if (mode !== 'inspect' || view.isPanning() || view.suppressContextMenu()) return;
     const p = point(e);
     const hit = layers
-      .map((l, i) => ({ l, i }))
-      .filter(({ l }) => p.x >= l.x && p.y >= l.y && p.x < l.x + l.width && p.y < l.y + l.height)
+      .map((layer, i) => ({ layer, l: sliceFor(layer) || layer, i }))
+      .filter(
+        ({ layer, l }) =>
+          !layer.hidden &&
+          !layer.helper &&
+          p.x >= l.x &&
+          p.y >= l.y &&
+          p.x < l.x + l.width &&
+          p.y < l.y + l.height
+      )
       .sort((a, b) => a.l.width * a.l.height - b.l.width * b.l.height)[0];
     inspect(hit?.i);
   };
@@ -305,6 +345,10 @@ export function boardView(parent, row, permissions, board, currentUserId, change
   showPanel(false);
   setMode('inspect');
   view.setDocument(board);
+  if (selectedSlice) {
+    const index = layers.findIndex((layer) => sliceFor(layer)?.id === selectedSlice);
+    if (index >= 0) inspect(index);
+  }
   refresh().catch((e) => notice(e.message));
   return () => {
     document.removeEventListener('pointerdown', outsidePress, true);

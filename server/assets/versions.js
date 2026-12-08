@@ -1,5 +1,5 @@
 export function assetVersions(s) {
-  function version(doc, kind, key, hash, user, note) {
+  function version(doc, kind, key, hash, user, note, metadataChanged = false) {
     s.run('INSERT OR IGNORE INTO assets(doc,kind,key) VALUES(?,?,?)', doc, kind, key);
     const asset = s.one(
       'SELECT id FROM assets WHERE doc=? AND kind=? AND key=?',
@@ -8,7 +8,8 @@ export function assetVersions(s) {
       key
     ).id;
     const old = s.one('SELECT * FROM versions WHERE asset=? ORDER BY number DESC LIMIT 1', asset);
-    if (old?.hash === hash) return { id: asset, version: old.id, number: old.number };
+    if (old?.hash === hash && !metadataChanged)
+      return { id: asset, version: old.id, number: old.number };
     const number = s.nextNumber(`asset:${asset}`, old?.number),
       version = s.insert(
         'INSERT INTO versions(id,asset,number,hash,author,created,note) VALUES(?,?,?,?,?,?,?)',

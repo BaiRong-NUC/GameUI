@@ -1,7 +1,7 @@
 import { checkDraftAnnotations, saveDraft } from './edit-draft.js';
 import { importGroup } from '../documents/groups.js';
 import { safePath } from '../assets/asset-path.js';
-import { upload } from './upload.js';
+import { uploadDelivery } from './upload.js';
 import { runWorker } from '../infra/run-worker.js';
 import { sourceName } from './source-name.js';
 import { collect } from '../releases/release-removal.js';
@@ -122,10 +122,7 @@ export function installImports(app, s, c, access) {
   app.post(
     '/api/projects/:pid/import',
     canUpload,
-    upload.fields([
-      { name: 'archive', maxCount: 1 },
-      { name: 'source', maxCount: 1 }
-    ]),
+    uploadDelivery,
     async (req, res) => {
       const { pid } = req.params,
         archive = req.files.archive?.[0],

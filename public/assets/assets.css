@@ -92,6 +92,16 @@
   margin-top: auto;
   padding: 12px;
 }
+.asset-grid .asset-tools {
+  flex-wrap: nowrap;
+  gap: 4px;
+  padding-inline: 8px;
+}
+.asset-grid .asset-tools > * {
+  flex: 1 0 auto;
+  white-space: nowrap;
+  padding-inline: 3px;
+}
 .asset-tools button,
 .asset-tools .button {
   font-size: 12px;

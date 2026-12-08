@@ -17,6 +17,7 @@ import {
 import { roleName } from '../identity/roles.js';
 import { boardView } from '../boards/board.js';
 import { assetView } from '../assets/assets.js';
+import { sliceEditor } from '../assets/slice-editor.js';
 import { loadStorage } from '../releases/storage-usage.js';
 import { projectLibrary } from '../project-library/library.js';
 import { memberSettings } from '../settings/members.js';
@@ -265,7 +266,7 @@ async function loadDocs(result, retryMissingRelease = true) {
     return;
   }
   loadingDocs = false;
-  render();
+  render(result?.selectedSlice);
 }
 function profile(project) {
   const footer = el('footer', null, 'account-bar');
@@ -294,7 +295,7 @@ function profile(project) {
 function settingsButton() {
   return button('设置', () => navigate(state.project, 'settings'));
 }
-function render() {
+function render(selectedSlice) {
   cleanup();
   cleanup = () => {};
   root.replaceChildren();
@@ -551,16 +552,53 @@ function render() {
     );
   const body = el('section', null, 'tab-body');
   content.append(body);
+  const canEditSlice =
+    doc.canEdit &&
+    row.id === doc.releases[0].id &&
+    (row.confirmed
+      ? !doc.releases.some((r) => !r.confirmed)
+      : project.role === 'owner' || row.author === user.id);
+  const openSlice = canEditSlice
+    ? (item, draw) =>
+        sliceEditor(
+          row,
+          item,
+          (result, selectedSlice) => {
+            if (body.isConnected) return loadDocs({ ...result, selectedSlice });
+          },
+          draw
+        )
+    : null;
   if (state.tab === 'board') {
     const boards = row.items.filter((i) => i.kind === 'board'),
       board = boards.find((i) => i.id === state.board) ?? boards[0];
     state.board = board?.id;
-    cleanup = boardView(body, row, perms, board, user.id, (id) => {
-      state.board = id;
-      render();
-    });
+    cleanup = boardView(
+      body,
+      row,
+      perms,
+      board,
+      user.id,
+      (id) => {
+        state.board = id;
+        render();
+      },
+      openSlice,
+      selectedSlice
+    );
   }
-  if (state.tab === 'assets') assetView(body, row, perms, version);
+  if (state.tab === 'assets') {
+    const inspectSlice = (item) => {
+      state.board =
+        item.kind === 'board'
+          ? item.id
+          : row.items.find((b) => b.kind === 'board' && b.key === item.board).id;
+      state.tab = 'board';
+      rememberView(doc);
+      render(item.id);
+    };
+    assetView(body, row, perms, version, canEditSlice ? inspectSlice : null);
+  }
   if (state.tab === 'release') {
     prepareSelection = timeline(body, doc, row, user, project, pickRelease, loadDocs);
     loadStorage(body, doc.id);

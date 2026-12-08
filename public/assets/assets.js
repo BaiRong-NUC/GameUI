@@ -1,9 +1,9 @@
 import { signature } from '../identity/signature.js';
 import { apiUrl, api, el, button, link, modal, time, image, select } from '../shared/ui.js';
-import { assetUrl } from './asset-info.js';
+import { assetUrl, standaloneImage } from './asset-info.js';
 import { boardPacks } from '../releases/packs.js';
 
-function assetCard(row, item, permissions, change, onPick) {
+function assetCard(row, item, permissions, change, onPick, openSlice) {
   const slice = item.kind === 'slice';
   const card = el('article', null, slice ? 'asset-card' : 'asset-card asset-source');
   const preview = el('div', null, 'asset-preview');
@@ -26,6 +26,8 @@ function assetCard(row, item, permissions, change, onPick) {
     info.append(el('small', `${item.width} × ${item.height} px · 图层 #${item.key}`, 'muted'));
   if (item.path !== item.name) info.append(el('small', item.path, 'mono'));
   const tools = el('div', null, 'asset-tools');
+  const editable = slice ? item : standaloneImage(row);
+  if (editable && openSlice) tools.append(button('编辑切图', () => openSlice(editable)));
   tools.append(button('版本记录', () => history(row, item, permissions)));
   if (permissions.includes(slice ? 'slice' : 'source')) {
     tools.append(link('下载', assetUrl(row.id, item.id, 'file')));
@@ -41,7 +43,7 @@ function assetCard(row, item, permissions, change, onPick) {
   return card;
 }
 
-export function assetView(parent, row, permissions, versionPicker) {
+export function assetView(parent, row, permissions, versionPicker, openSlice) {
   const changes = new Map();
   for (const type of ['added', 'changed'])
     for (const item of row.summary[type]) changes.set(item.id, type);
@@ -123,7 +125,7 @@ export function assetView(parent, row, permissions, versionPicker) {
         const grid = el('div', null, 'asset-grid');
         for (const item of items)
           grid.append(
-            assetCard(row, item, permissions, changes.get(item.id) ?? 'retained', onPick)
+            assetCard(row, item, permissions, changes.get(item.id) ?? 'retained', onPick, openSlice)
           );
         section.append(grid);
       }

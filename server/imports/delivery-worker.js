@@ -60,7 +60,7 @@ try {
     )
       throw Error('图片路径无效');
     const bytes = entries[prefix + file];
-    if (!bytes || bytes.length > 25 * 1024 * 1024) throw Error('图片缺失或超过25 MiB：' + file);
+    if (!bytes) throw Error('图片缺失：' + file);
     const meta = await sharp(bytes, { limitInputPixels: 40000000 }).metadata();
     if (meta.format !== 'png') throw Error('交付图片必须为 PNG');
     return { bytes, meta };

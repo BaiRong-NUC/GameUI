@@ -122,7 +122,7 @@
 }
 .selected-layer {
   border: 1px dashed #2fa374;
-  background: #a3f4cb18;
+  background: transparent;
   box-shadow: 0 0 0 1px #dbffe199;
 }
 .selected-layer::after {
@@ -199,6 +199,9 @@
   text-align: left;
   justify-content: flex-start;
   padding: 7px 9px;
+}
+.layer-inspector:has(.slice-editor) .layer-list {
+  max-height: clamp(96px, 16vh, 180px);
 }
 .layer-icon {
   width: 18px;

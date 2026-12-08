@@ -6,6 +6,7 @@ import { capabilities } from '../identity/auth.js';
 
 // Legacy Unity handoff: direct Canvas children, top-left anchors and pixel coordinates.
 function element(item, id, kind) {
+  const center = item.center ?? { x: 0, y: 0 };
   return {
     ...item,
     id,
@@ -14,8 +15,8 @@ function element(item, id, kind) {
     rectTransform: {
       anchorMin: { x: 0, y: 1 },
       anchorMax: { x: 0, y: 1 },
-      pivot: { x: 0, y: 1 },
-      anchoredPosition: { x: item.x, y: -item.y },
+      pivot: { x: center.x / item.width, y: 1 - center.y / item.height },
+      anchoredPosition: { x: item.x + center.x, y: -(item.y + center.y) },
       sizeDelta: { x: item.width, y: item.height }
     }
   };
@@ -97,7 +98,7 @@ export function installUnity(app, s, c) {
       versionId: board.version,
       canvas: { width: board.width, height: board.height },
       design,
-      coordinateSystem: 'top-left pixels; Unity top-left anchor and pivot',
+      coordinateSystem: 'top-left pixels; Unity top-left anchors, per-element pivots',
       elements: [...standalone, ...layers],
       assets: assets.map(({ hash, ...info }) => info)
     };
@@ -134,7 +135,7 @@ export function installUnity(app, s, c) {
     write(
       'README.txt',
       strToU8(
-        'Canvas 使用 manifest.canvas 的参考分辨率。元素是画板直接子级，锚点与轴心为左上角 (0,1)，位置 (x,-y)。independent 为独立切图，composite-crop 与 preview-crop 分别从合成图和授权预览裁出。普通切图包在 assets 中，缺少布局坐标。字体与材质需在 Unity 内映射。' +
+        'Canvas 使用 manifest.canvas 的参考分辨率。元素是画板直接子级，锚点为左上角 (0,1)，轴心与位置取各元素的 rectTransform.pivot 和 anchoredPosition。independent 为独立切图，composite-crop 与 preview-crop 分别从合成图和授权预览裁出。普通切图包在 assets 中，缺少布局坐标。字体与材质需在 Unity 内映射。' +
           (manifest.compositeSprite
             ? `\n要显示含特殊效果的整张画板，将 ${manifest.compositeSprite} 设为单个 Image 的 Sprite，并设为画板尺寸。`
             : '')

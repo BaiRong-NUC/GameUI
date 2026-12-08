@@ -1,0 +1,94 @@
+.center-guides,
+.slice-crosshair {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.center-guides i,
+.slice-crosshair i {
+  position: absolute;
+}
+.guide-top,
+.guide-bottom,
+.crosshair-vertical {
+  left: var(--center-x);
+  border-left: 1px dashed #e53c42;
+}
+.guide-left,
+.guide-right,
+.crosshair-horizontal {
+  top: var(--center-y);
+  border-top: 1px dashed #e53c42;
+}
+.guide-top {
+  top: 0;
+  bottom: calc(100% - var(--top));
+}
+.guide-bottom {
+  top: var(--bottom);
+  bottom: 0;
+}
+.guide-left {
+  left: 0;
+  right: calc(100% - var(--left));
+}
+.guide-right {
+  left: var(--right);
+  right: 0;
+}
+.crosshair-vertical {
+  inset-block: 0;
+  left: min(var(--center-x), calc(100% - 1px));
+}
+.crosshair-horizontal {
+  inset-inline: 0;
+  top: min(var(--center-y), calc(100% - 1px));
+}
+.overlay .center-guides {
+  overflow: hidden;
+}
+.slice-editor form {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+.slice-stage {
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--surface, #f3f5f3);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.slice-editor-preview p {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+.slice-canvas {
+  touch-action: none;
+  user-select: none;
+  position: relative;
+  outline: 1px solid #9faea6;
+  background: repeating-conic-gradient(#d4dbd7 0% 25%, #fff 0% 50%) 0 0 / 16px 16px;
+  cursor: crosshair;
+}
+.slice-pixels {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.slice-canvas img {
+  position: absolute;
+  max-width: none;
+  pointer-events: none;
+}
+.slice-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  font-size: 12px;
+}
+.slice-fields input {
+  min-width: 0;
+  width: 100%;
+}

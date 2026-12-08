@@ -22,7 +22,7 @@ const effectNames = {
   patternOverlay: '图案叠加'
 };
 
-export function layerInspector(board, layers, selectLayer) {
+export function layerInspector(board, layers, selectLayer, openSlice) {
   const panel = el('section', null, 'layer-inspector');
   const list = el('div', null, 'layer-list');
   list.setAttribute('role', 'group');
@@ -62,7 +62,16 @@ export function layerInspector(board, layers, selectLayer) {
   });
   if (!layers.length) list.append(el('p', '此画板暂无可检查的图层。', 'muted'));
   let active;
-  function show(index) {
+  function reveal() {
+    // Scroll the two inspector panes without moving the document or stealing focus.
+    for (const scroller of [list, panel.closest('.inspector-scroll')]) {
+      const row = buttons[active].getBoundingClientRect();
+      const area = scroller.getBoundingClientRect();
+      if (row.top < area.top || row.bottom > area.bottom)
+        scroller.scrollTop += row.top - area.top - (scroller.clientHeight - row.height) / 2;
+    }
+  }
+  function show(index, slice, draw) {
     buttons[active]?.setAttribute('aria-pressed', 'false');
     active = index;
     const layer = layers[index];
@@ -77,6 +86,14 @@ export function layerInspector(board, layers, selectLayer) {
       H: layer.height
     })) {
       props.append(el('dt', key), el('dd', `${value} px`));
+    }
+    if (slice && openSlice) details.append(openSlice(slice, draw));
+    else if (slice) {
+      const center = slice.center ?? { x: slice.width / 2, y: slice.height / 2 };
+      details.append(
+        el('h4', '切图画布'),
+        el('p', `${slice.width} × ${slice.height} px · 中心点 (${center.x}, ${center.y})`)
+      );
     }
     details.append(el('h4', '所选图层属性'), props);
     const extra = el('dl', null, 'layer-extra');
@@ -130,6 +147,14 @@ export function layerInspector(board, layers, selectLayer) {
         details.append(effect);
       }
     }
+    reveal();
   }
-  return { panel, show };
+  return {
+    panel,
+    show,
+    reveal,
+    get active() {
+      return active;
+    }
+  };
 }

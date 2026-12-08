@@ -1,8 +1,9 @@
 ﻿import { parentPort, workerData } from 'node:worker_threads';
 import sharp from 'sharp';
-import { readPsd, getCompositeImageData, initializeCanvas } from 'ag-psd';
+import { readPsd, initializeCanvas } from 'ag-psd';
 import { psdSlices } from './psd-slices.js';
-import { displayPng, profileChunk } from './psd-color.js';
+import { profileChunk } from './psd-color.js';
+import { psdComposite } from './psd-composite.js';
 
 initializeCanvas(
   () => {
@@ -88,7 +89,7 @@ function boardLayers(nodes, board) {
 async function photoshop(bytes, name) {
   const width = bytes.readUInt32BE(18),
     height = bytes.readUInt32BE(14);
-  if (!width || !height || width * height > 40000000) throw Error('独立设计稿最多 4000 万像素');
+  if (!width || !height) throw Error('设计稿画布宽高须大于零');
   if (bytes.readUInt16BE(22) !== 8 || bytes.readUInt16BE(24) !== 3)
     throw Error('独立设计稿须为 RGB / 8 位 PSD 或 PSB');
   const psd = readPsd(bytes, {
@@ -98,11 +99,8 @@ async function photoshop(bytes, name) {
     useRawData: true,
     totalMemoryLimit: 512 * 1024 * 1024
   });
-  const merged = getCompositeImageData(psd);
-  if (!merged) throw Error('缺少合成图，请在 Photoshop 启用最大兼容性后保存');
   const profile = profileChunk(psd.imageResources?.iccProfile);
-  const raw = sharp(merged.data, { raw: { width, height, channels: 4 } });
-  const composite = profile ? sharp(await displayPng(raw, profile)) : raw;
+  const region = await psdComposite(psd, profile);
   const boards = [];
   const warnings = [];
   function collect(nodes, inheritedHidden = false) {
@@ -160,8 +158,7 @@ async function photoshop(bytes, name) {
       height,
       nodes: outside
     });
-  let remaining = 80000000 - boards.reduce((sum, board) => sum + board.width * board.height, 0);
-  if (remaining < 0) throw Error('画板像素过多，请拆分设计稿');
+  let remaining = 80000000;
   const budget = {
     reserve(size) {
       if (!Number.isSafeInteger(size) || size > 40000000 || size > remaining)
@@ -172,9 +169,7 @@ async function photoshop(bytes, name) {
   };
   const artboards = [];
   for (const { nodes, ...board } of boards) {
-    const preview = await composite
-      .clone()
-      .extract({ left: board.x, top: board.y, width: board.width, height: board.height })
+    const preview = await region({ left: board.x, top: board.y, width: board.width, height: board.height })
       .png()
       .toBuffer();
     // A document with no artboards has no implicit artboard background and no
@@ -194,7 +189,7 @@ async function photoshop(bytes, name) {
       slices
     });
   }
-  return { artboards, composite, warnings };
+  return { artboards, composite: region({left: 0, top: 0, width, height}), warnings };
 }
 
 try {
@@ -206,7 +201,6 @@ try {
   if (bytes.toString('ascii', 0, 4) === '8BPS')
     ({ artboards, composite, warnings } = await photoshop(bytes, name));
   else {
-    if (bytes.length > 25 * 1024 * 1024) throw Error('独立图片最大 25 MiB');
     const { data: preview, info } = await sharp(bytes, { limitInputPixels: 40000000 })
       .rotate()
       .png()
