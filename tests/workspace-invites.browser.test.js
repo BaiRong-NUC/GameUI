@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';
+﻿import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -205,6 +205,8 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
   await admin.getByText('远山的项目角色已保存', { exact: true }).waitFor();
   await admin.getByLabel('远山的项目角色').waitFor();
   await click(admin, '返回项目');
+  await admin.locator('.project-bar').waitFor();
+  assert.equal(await admin.getByRole('button', { name: '信箱', exact: true }).count(), 0);
   await member.reload();
   await chooseProject(member, '项目 A');
   await member.getByText('远山 · 研发', { exact: true }).waitFor();
@@ -251,7 +253,7 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
   await account.locator('.project-count').click();
   await account.getByRole('button', { name: '重置密码' }).click();
   const dialog = admin.getByRole('dialog');
-  const replacement = randomUUID();
+  const replacement = '123';
   await dialog.getByLabel('新密码', { exact: true }).fill(replacement);
   await dialog.getByLabel('确认新密码', { exact: true }).fill(password);
   await click(admin, '确认重置');
@@ -290,5 +292,29 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
   await click(returning, '登录并加入');
   await returning.getByText('项目邀请用户 · 访客', { exact: true }).waitFor();
   assert.equal(new URL(returning.url()).searchParams.get('project'), projectB);
+  await member.getByRole('button', { name: '远山 · 申请改名' }).click();
+  await member.getByLabel('新显示名').fill('远山美术');
+  await click(member, '发送申请');
+  await click(admin, '信箱');
+  await admin.getByText('远山 → 远山美术', { exact: true }).waitFor();
+  for (const width of [1280, 360]) {
+    await admin.setViewportSize({ width, height: 800 });
+    const card = dialog.getByRole('article');
+    const bounds = await card.boundingBox();
+    const actions = await card.locator('.name-request-actions').boundingBox();
+    const title = await card.getByRole('heading').boundingBox();
+    assert.ok(actions.x > bounds.x && actions.x + actions.width < bounds.x + bounds.width);
+    assert.ok(
+      actions.y >= title.y + title.height && actions.y + actions.height < bounds.y + bounds.height
+    );
+  }
+  await click(admin, '同意');
+  await member.reload();
+  await member.getByRole('button', { name: '远山美术 · 申请改名' }).waitFor();
+  await dialog.waitFor({ state: 'hidden' });
+  await admin.getByRole('button', { name: 'root · 修改显示名' }).click();
+  await admin.getByLabel('新显示名').fill('工作台负责人');
+  await click(dialog, '保存');
+  await admin.getByRole('button', { name: '工作台负责人 · 修改显示名' }).waitFor();
   assert.deepEqual(errors, []);
 });

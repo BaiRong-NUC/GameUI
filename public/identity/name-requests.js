@@ -1,22 +1,42 @@
-import { api, button, close, el, field, form, input, modal, notice, time } from '../shared/ui.js';
+import { api, button, close, el, field, input, modal, notice, time } from '../shared/ui.js';
+import { actionDialog, dialogForm } from '../shared/action-dialog.js';
+import { avatar } from './avatars.js';
 
-export async function requestName(user) {
-  const { request } = await api('/me/name-request');
-  const body = modal('申请改名');
-  body.append(el('p', `当前显示名 · ${user.name}`));
+export async function requestName(user, refresh) {
+  const request = user.admin ? null : (await api('/me/name-request')).request;
+  const body = actionDialog(user.admin ? '修改显示名' : '申请改名');
+  const identity = el('div', null, 'rename-identity');
+  const details = el('div');
+  details.append(el('small', '当前显示名', 'muted'), el('strong', user.name));
+  identity.append(avatar(user), details);
+  body.append(identity);
   if (request) {
     const labels = { pending: '等待管理员审核', approved: '已同意', rejected: '已拒绝' };
     body.append(el('p', `${request.requested} · ${labels[request.status]}`, 'muted'));
     if (request.status === 'pending') return;
   }
-  const name = input('name');
+  const name = input('name', 'text', user.name);
   name.required = true;
   name.maxLength = 120;
-  form(body, '发送申请', async values => {
-    await api('/me/name-request', { name: values.get('name') });
-    close();
-    notice('改名申请已发送至管理员信箱');
-  })(field('新显示名', name), el('p', '管理员同意后生效，登录时仍使用原账号。', 'muted'));
+  const hint = el(
+    'p',
+    user.admin ? '保存后立即生效，登录时仍使用原账号。' : '管理员同意后生效，登录时仍使用原账号。',
+    'rename-hint'
+  );
+  dialogForm(
+    body,
+    [field('新显示名', name), hint],
+    user.admin ? '保存' : '发送申请',
+    user.admin ? '保存中…' : '发送中…',
+    async (values) => {
+      const result = await api('/me/name-request', { name: values.get('name') });
+      close();
+      notice(result.status === 'approved' ? '显示名已更新' : '改名申请已发送至管理员信箱');
+      if (result.status === 'approved') await refresh();
+    }
+  );
+  name.focus();
+  name.select();
 }
 
 export async function nameInbox(refresh) {
@@ -27,8 +47,13 @@ export async function nameInbox(refresh) {
   const empty = () => list.append(el('p', '暂无待审核的改名申请', 'muted'));
   if (!requests.length) empty();
   for (const r of requests) {
-    const card = el('article'), actions = el('div', null, 'dialog-actions');
-    card.append(el('small', `改名申请 · ${time(r.created)}`, 'muted'), el('h3', `${r.original} → ${r.requested}`), actions);
+    const card = el('article'),
+      actions = el('div', null, 'name-request-actions');
+    card.append(
+      el('small', `改名申请 · ${time(r.created)}`, 'muted'),
+      el('h3', `${r.original} → ${r.requested}`),
+      actions
+    );
     async function decide(status) {
       await api(`/settings/inbox/${r.id}`, { status });
       card.remove();
@@ -36,7 +61,10 @@ export async function nameInbox(refresh) {
       notice(status === 'approved' ? `已改名为 ${r.requested}` : '已拒绝申请');
       await refresh();
     }
-    actions.append(button('拒绝', () => decide('rejected')), button('同意', () => decide('approved'), 'primary'));
+    actions.append(
+      button('拒绝', () => decide('rejected')),
+      button('同意', () => decide('approved'), 'primary')
+    );
     list.append(card);
   }
 }

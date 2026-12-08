@@ -85,7 +85,7 @@ test('工作台邀请注册与跨项目成员管理', async (t) => {
   const invites = '/workspace-invites';
   await t.test('仅全局管理员可设定新密码，成功后旧密码和目标账号旧会话失效', async () => {
     const route = `/settings/members/${owner.id}/password`;
-    const next = { password: randomUUID() };
+    const next = { password: '123' };
     await request(401, 'anon', route, next, 'PUT');
     await request(403, 'manager', route, next, 'PUT');
     await request(400, 'root', route, { password: '' }, 'PUT');
@@ -98,6 +98,33 @@ test('工作台邀请注册与跨项目成员管理', async (t) => {
   });
   const generate = async () => (await request(201, 'root', invites, {})).token;
   const accept = (token) => `${invites}/${token}/accept`;
+  await t.test('改名审核与原账号登录，支持纯数字和单字符密码', async () => {
+    const invite = await generate();
+    const { id } = await request(201, 'artist', accept(invite), {
+      name: 'artist',
+      password: '123'
+    });
+    await request(200, 'artist', '/login', { name: 'artist', password: '123' });
+    const r = await request(201, 'artist', '/me/name-request', { name: '美术同事' });
+    assert.equal((await request(200, 'artist', '/session')).user.name, 'artist');
+    const inbox = '/settings/inbox';
+    await request(403, 'artist', inbox);
+    await request(403, 'artist', inbox + '/' + r.id, { status: 'approved' });
+    assert.equal((await request(200, 'root', inbox))[0].requested, '美术同事');
+    await request(200, 'root', inbox + '/' + r.id, { status: 'approved' });
+    await request(409, 'root', inbox + '/' + r.id, { status: 'approved' });
+    assert.equal((await request(200, 'artist', '/session')).user.name, '美术同事');
+    await request(409, 'root', '/me/name-request', { name: 'artist' });
+    await request(200, 'root', '/me/name-request', { name: '工作台负责人' });
+    assert.deepEqual(await request(200, 'root', inbox), []);
+    await request(200, 'root', '/login', { name: '旧库管理员', password });
+    assert.equal((await request(200, 'root', '/session')).user.name, '工作台负责人');
+    await request(200, 'root', '/me/name-request', { name: '旧库管理员' });
+    for (const password of ['1', 'a'.repeat(200)]) {
+      await request(200, 'root', `/settings/members/${id}/password`, { password }, 'PUT');
+      await request(200, 'artist', '/login', { name: 'artist', password });
+    }
+  });
   const token = await generate();
   await t.test('仅工作台管理员可签发，邀请按散列存储、七天到期，两类邀请独立', async () => {
     await request(401, 'anon', invites, {});
