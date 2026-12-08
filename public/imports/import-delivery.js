@@ -128,10 +128,7 @@ export function importDelivery(
   async function saved(result) {
     close();
     await onDone(result);
-    if (result.warnings?.length) {
-      const report = modal('导入提示');
-      result.warnings.forEach((w) => report.append(el('p', w)));
-    } else notice(result.duplicate ? '内容相同，已定位现有版本' : '草稿已保存');
+    notice(result.duplicate ? '内容相同，已定位现有版本' : '草稿已保存');
   }
   form(body, latest ? '检查导入范围' : '导入为草稿', async (values) => {
     const data = new FormData();

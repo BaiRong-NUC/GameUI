@@ -4,17 +4,13 @@ import { textMetadata } from './text-metadata.js';
 import { parentPort, workerData } from 'node:worker_threads';
 import { unzipSync, strFromU8 } from 'fflate';
 import { createHash } from 'node:crypto';
-import sharp from 'sharp';
+import { openImage } from '../infra/image.js';
 try {
   const { layers: sourceLayers, preview: sourcePreview } = await readSource(workerData.source);
-  let total = 0,
-    count = 0;
+  const archive = new Uint8Array(workerData.archive.buffer, workerData.archive.byteOffset, workerData.archive.byteLength);
   const seen = new Set();
-  const entries = unzipSync(workerData.archive, {
+  const headers = unzipSync(archive, {
     filter: (f) => {
-      if (++count > 2000) throw Error('交付包条目过多');
-      total += f.originalSize;
-      if (total > 256 * 1024 * 1024) throw Error('交付包解压总量超过256 MiB');
       const p = f.name.split('/');
       if (
         f.name.includes('\\') ||
@@ -27,17 +23,16 @@ try {
       const key = f.name.toLowerCase();
       if (seen.has(key)) throw Error('交付包路径重复');
       seen.add(key);
-      return !f.name.endsWith('/');
+      return /(^|\/)manifest\.json$/.test(f.name);
     }
   });
-  if (Object.keys(entries).some((n) => /(^|\/)EXPORT_FAILED\.txt$/.test(n)))
+  if ([...seen].some((n) => /(^|\/)export_failed\.txt$/.test(n)))
     throw Error('Photoshop 导出未完成，请重新导出');
-  const manifests = Object.keys(entries).filter((n) => /(^|\/)manifest\.json$/.test(n));
+  const manifests = Object.keys(headers);
   if (manifests.length !== 1) throw Error('交付包需要唯一 manifest.json');
   const manifestPath = manifests[0],
     prefix = manifestPath.slice(0, -13);
-  if (entries[manifestPath].length > 2 * 1024 * 1024) throw Error('交付清单过大');
-  const m = JSON.parse(strFromU8(entries[manifestPath]).replace(/^\uFEFF/, ''));
+  const m = JSON.parse(strFromU8(headers[manifestPath]).replace(/^\uFEFF/, ''));
   if (
     m.kind !== 'gameui-photoshop-delivery' ||
     m.schemaVersion !== 1 ||
@@ -45,12 +40,17 @@ try {
     !m.document ||
     m.document.length > 120 ||
     !Array.isArray(m.artboards) ||
-    !m.artboards.length ||
-    m.artboards.length > 100
+    !m.artboards.length
   )
     throw Error('不是有效的 GameUI Photoshop 交付包');
   if (m.scope !== undefined && !['selected', 'full'].includes(m.scope))
     throw Error('交付清单中的 scope 无效');
+  const required = new Set();
+  for (const board of m.artboards) {
+    required.add(prefix + board.preview);
+    for (const slice of board.slices ?? []) required.add(prefix + slice.file);
+  }
+  const entries = unzipSync(archive, { filter: (file) => required.has(file.name) });
   const image = async (file) => {
     if (
       typeof file !== 'string' ||
@@ -61,14 +61,13 @@ try {
       throw Error('图片路径无效');
     const bytes = entries[prefix + file];
     if (!bytes) throw Error('图片缺失：' + file);
-    const meta = await sharp(bytes, { limitInputPixels: 40000000 }).metadata();
+    const meta = await openImage(bytes).metadata();
     if (meta.format !== 'png') throw Error('交付图片必须为 PNG');
     return { bytes, meta };
   };
   const previewWarnings = [],
     artboards = [],
     boardIds = new Set();
-  let sliceCount = 0;
   for (const b of m.artboards) {
     if (
       typeof b.id !== 'string' ||
@@ -85,7 +84,7 @@ try {
     if (preview.meta.width !== b.width || preview.meta.height !== b.height)
       throw Error('画板预览尺寸与清单不一致');
     if (preview.meta.hasAlpha) {
-      const stats = await sharp(preview.bytes).toColourspace('srgb').ensureAlpha().stats();
+      const stats = await openImage(preview.bytes).toColourspace('srgb').ensureAlpha().stats();
       if (stats.channels[3].max === 0)
         previewWarnings.push(
           '画板「' +
@@ -96,7 +95,6 @@ try {
     const slices = [],
       paths = new Set();
     for (const s of b.slices) {
-      if (++sliceCount > 500) throw Error('每次交付最多500张切图');
       if (
         !['tight', 'frame'].includes(s.mode) ||
         !Number.isSafeInteger(s.layerId) ||
@@ -169,7 +167,7 @@ try {
       if (img.meta.width !== s.width || img.meta.height !== s.height)
         throw Error('切图实际尺寸与清单不一致：' + s.name);
       if (paddingLeft || paddingTop || paddingRight || paddingBottom) {
-        const raw = await sharp(img.bytes).toColourspace('srgb').ensureAlpha().raw().toBuffer();
+        const raw = await openImage(img.bytes).toColourspace('srgb').ensureAlpha().raw().toBuffer();
         for (let y = 0; y < s.height; y++)
           for (let x = 0; x < s.width; x++)
             if (
@@ -211,7 +209,7 @@ try {
       slices,
       texts: (() => {
         if (b.texts === undefined) return [];
-        if (!Array.isArray(b.texts) || b.texts.length > 2000) throw Error('文字图层数量无效');
+        if (!Array.isArray(b.texts)) throw Error('文字图层数量无效');
         const ids = new Set();
         return b.texts.map((t) => {
           if (!Number.isSafeInteger(t.layerId) || t.layerId <= 0 || ids.has(t.layerId))
@@ -252,7 +250,7 @@ try {
       })()
     });
   }
-  const warnings = (Array.isArray(m.warnings) ? m.warnings.slice(0, 100).map(String) : []).concat(
+  const warnings = (Array.isArray(m.warnings) ? m.warnings.map(String) : []).concat(
     previewWarnings
   );
   if (m.coordinateSpace !== 'document-pixels-to-artboard')

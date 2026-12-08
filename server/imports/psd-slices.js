@@ -1,4 +1,4 @@
-﻿import sharp from 'sharp';
+import { openImage } from '../infra/image.js';
 
 import { createHash } from 'node:crypto';
 import { getLayerImageData, getLayerMaskImageData, getLayerRealMaskImageData } from 'ag-psd';
@@ -29,7 +29,7 @@ function extent(layer) {
   };
 }
 
-function pixelMask(layer, mask, reserve) {
+function pixelMask(layer, mask) {
   if (!mask || mask.disabled) return null;
   if (
     mask.userMaskFeather ||
@@ -42,7 +42,6 @@ function pixelMask(layer, mask, reserve) {
     height = bottom - top;
   let pixels;
   if (width && height) {
-    reserve(width * height);
     pixels =
       mask === layer.realMask ? getLayerRealMaskImageData(layer) : getLayerMaskImageData(layer);
     if (!pixels || pixels.width !== width || pixels.height !== height)
@@ -57,7 +56,7 @@ function pixelMask(layer, mask, reserve) {
   };
 }
 
-async function maskForLayer(layer, area, reserve) {
+async function maskForLayer(layer, area) {
   const vector = layer.vectorMask;
   // A rendered user-mask channel can already include the vector shape. Where
   // both exist, the real channel is the original pixel mask.
@@ -69,29 +68,28 @@ async function maskForLayer(layer, area, reserve) {
     !layer.realMask;
   const mask =
     layer.realMask ?? (layer.mask?.fromVectorData && !useStoredVector ? null : layer.mask);
-  const raster = pixelMask(layer, mask, reserve);
+  const raster = pixelMask(layer, mask);
   if (!vector || vector.disable || useStoredVector) return raster;
   if (layer.mask?.vectorMaskFeather)
     throw new UnsupportedAppearance(`图层「${layer.name}」的矢量蒙版使用了羽化`);
-  const path = await vectorAlpha(vector, area, reserve);
+  const path = await vectorAlpha(vector, area);
   const density = layer.mask?.vectorMaskDensity ?? 1;
   return (x, y) => (raster ? raster(x, y) : 1) * (1 - density * (1 - path(x, y)));
 }
 
 // Render onto transparency so a slice never picks up the document background.
-async function paint(layer, area, target, reserve, atop = false) {
+async function paint(layer, area, target, atop = false) {
   if (!visible(layer)) return;
   const blend = blendChannels.get(layer.blendMode);
   const styles = layerStyles(layer);
   if (styles.length) {
     if (layer.adjustment || layer.children)
       throw new UnsupportedAppearance(`图层「${layer.name}」的样式作用于合成结果`);
-    const styled = Buffer.alloc(reserve(area.width * area.height) * 4);
+    const styled = Buffer.alloc(area.width * area.height * 4);
     await paint(
       { ...layer, effects: undefined, fillOpacity: 1, opacity: 1 },
       area,
-      styled,
-      reserve
+      styled
     );
     await renderStyles(styled, area, layer, styles, area.light);
     compositeGroup(styled, target, blend, atop);
@@ -99,7 +97,7 @@ async function paint(layer, area, target, reserve, atop = false) {
   }
   if (!blend && ![undefined, 'normal', 'pass through'].includes(layer.blendMode))
     throw new UnsupportedAppearance(`图层「${layer.name}」使用了 ${layer.blendMode} 混合模式`);
-  const maskAlpha = await maskForLayer(layer, area, reserve);
+  const maskAlpha = await maskForLayer(layer, area);
   let pixels,
     left = layer.left,
     top = layer.top;
@@ -115,10 +113,11 @@ async function paint(layer, area, target, reserve, atop = false) {
         const p = (y * area.width + x) * 4;
         if (!target[p + 3]) continue;
         const strength = opacity * (maskAlpha ? maskAlpha(x + area.left, y + area.top) : 1);
+        const midrange = (Math.min(target[p], target[p+1], target[p+2]) + Math.max(target[p], target[p+1], target[p+2])) / 2;
         const luminance = 0.299 * target[p] + 0.587 * target[p + 1] + 0.114 * target[p + 2];
         for (let c = 0; c < 3; c++) {
           const current = target[p + c],
-            adjusted = adjust(current, c, luminance);
+            adjusted = adjust(current, c, luminance, midrange);
           target[p + c] = Math.round(
             current + strength * ((blend ? blend(current, adjusted) : adjusted) - current)
           );
@@ -129,14 +128,13 @@ async function paint(layer, area, target, reserve, atop = false) {
   if (layer.children) {
     const grouped =
       opacity !== 1 || maskAlpha !== null || atop || layer.blendMode !== 'pass through';
-    const dest = grouped ? Buffer.alloc(reserve(area.width * area.height) * 4) : target;
-    await paintStack(layer.children, area, dest, reserve);
+    const dest = grouped ? Buffer.alloc(area.width * area.height * 4) : target;
+    await paintStack(layer.children, area, dest);
     if (!grouped) return;
     pixels = { ...area, data: dest };
     left = area.left;
     top = area.top;
   } else if (layer.right > left && layer.bottom > top) {
-    reserve((layer.right - left) * (layer.bottom - top));
     pixels = getLayerImageData(layer);
   }
   if (!pixels) {
@@ -181,19 +179,19 @@ async function paint(layer, area, target, reserve, atop = false) {
 
 // ag-psd lists siblings from bottom to top. A run of clipped siblings shares
 // the nearest base's original alpha, including soft edges and pixel masks.
-async function paintStack(nodes, area, target, reserve) {
+async function paintStack(nodes, area, target) {
   for (let i = 0; i < nodes.length;) {
     const base = nodes[i++];
     const firstClip = i;
     while (i < nodes.length && nodes[i].clipping) i++;
     if (base.clipping || !visible(base)) continue;
     if (firstClip === i) {
-      await paint(base, area, target, reserve);
+      await paint(base, area, target);
       continue;
     }
-    const group = Buffer.alloc(reserve(area.width * area.height) * 4);
-    await paint(base, area, group, reserve);
-    for (let j = firstClip; j < i; j++) await paint(nodes[j], area, group, reserve, true);
+    const group = Buffer.alloc(area.width * area.height * 4);
+    await paint(base, area, group);
+    for (let j = firstClip; j < i; j++) await paint(nodes[j], area, group, true);
     compositeGroup(group, target, blendChannels.get(base.blendMode));
   }
 }
@@ -253,14 +251,8 @@ function opaqueBounds(data, area, bounds) {
   return { left, top, width: right - left, height: bottom - top };
 }
 
-async function savedSubject(preview, board, budget) {
-  try {
-    budget.reserve(board.width * board.height);
-  } catch (error) {
-    if (error.code === 'SLICE_PIXEL_LIMIT') return null;
-    throw error;
-  }
-  const alpha = await sharp(preview).ensureAlpha().extractChannel('alpha').raw().toBuffer();
+async function savedSubject(preview, board) {
+  const alpha = await openImage(preview).ensureAlpha().extractChannel('alpha').raw().toBuffer();
   if (!alpha.includes(0)) return null;
   let left = board.width,
     top = board.height,
@@ -277,10 +269,10 @@ async function savedSubject(preview, board, budget) {
   }
   if (right < left) return null;
   const area = { left, top, width: right - left + 1, height: bottom - top + 1 };
-  return { ...area, bytes: await sharp(preview).extract(area).png().toBuffer() };
+  return { ...area, bytes: await openImage(preview).extract(area).png().toBuffer() };
 }
 
-export async function psdSlices(nodes, board, budget, warnings, profile, isolatedPreview, light) {
+export async function psdSlices(nodes, board, warnings, profile, isolatedPreview, light) {
   const slices = [];
   const subject = isolatedPreview && onlyVisibleContent(nodes);
   function warn(layer, message) {
@@ -358,33 +350,37 @@ export async function psdSlices(nodes, board, budget, warnings, profile, isolate
     area.height = Math.min(styledBounds.bottom, bounds.bottom + margin) - area.top;
     try {
       if (styleError) throw styleError;
-      if (parents.some((p) => layerStyles(p).length))
-        throw new UnsupportedAppearance('图层组的样式作用于组内合成结果');
+      // Group effects composite sibling pixels together. A child PNG contains its own
+      // appearance, while the saved board retains the effect on the whole group.
+      const styledParent = parents.find((p) => p.effects && !p.effects.disabled &&
+        Object.entries(p.effects).some(([key, values]) => !['disabled', 'scale'].includes(key) &&
+          [].concat(values).some((effect) => effect && effect.enabled !== false)));
+
       // An isolated Photoshop composite already contains the original renderer's pixels.
-      if (styles.length && layer === subject) {
-        const saved = await savedSubject(isolatedPreview, board, budget);
+      if ((styles.length || styledParent) && layer === subject) {
+        const saved = await savedSubject(isolatedPreview, board);
         if (saved) ({ left, top, width, height, bytes } = saved);
       }
       if (!bytes) {
-        data = Buffer.alloc(budget.reserve(area.width * area.height) * 4);
-        if (styles.length) budget.reserve(area.width * area.height);
+        if (styledParent) layer.sliceWarning = `独立 PNG 保留本层外观。组「${styledParent.name}」的整体样式可在画板预览中查看。`;
+        data = Buffer.alloc(area.width * area.height * 4);
         const content = styles.length
           ? { ...layer, effects: undefined, opacity: 1, fillOpacity: 1 }
           : layer;
-        await paint(content, area, data, budget.reserve);
+        await paint(content, area, data);
         if (!layer.clipping) {
           for (let j = index + 1; j < siblings.length && siblings[j].clipping; j++)
-            await paint(siblings[j], area, data, budget.reserve, true);
+            await paint(siblings[j], area, data, true);
         }
         if (styles.length) await renderStyles(data, area, layer, styles, light);
         for (const base of bases) {
-          const silhouette = Buffer.alloc(budget.reserve(area.width * area.height) * 4);
-          await paint({ ...base, effects: undefined }, area, silhouette, budget.reserve);
+          const silhouette = Buffer.alloc(area.width * area.height * 4);
+          await paint({ ...base, effects: undefined }, area, silhouette);
           for (let p = 3; p < data.length; p += 4)
             data[p] = Math.round((data[p] * silhouette[p]) / 255);
         }
         for (const parent of parents) {
-          const mask = await maskForLayer(parent, area, budget.reserve);
+          const mask = await maskForLayer(parent, area);
           const opacity = (parent.opacity ?? 1) * (parent.fillOpacity ?? 1);
           if (!mask && opacity === 1) continue;
           for (let y = 0; y < area.height; y++)
@@ -401,18 +397,17 @@ export async function psdSlices(nodes, board, budget, warnings, profile, isolate
           top = rect.top;
           width = rect.width;
           height = rect.height;
-          const cropped = sharp(data, {
+          const cropped = openImage(data, {
             raw: { width: area.width, height: area.height, channels: 4 }
           }).extract({ left: left - area.left, top: top - area.top, width, height });
           bytes = await displayPng(cropped, profile);
         }
       }
     } catch (error) {
-      if (!(error instanceof UnsupportedAppearance) && error.code !== 'SLICE_PIXEL_LIMIT')
-        throw error;
+      if (!(error instanceof UnsupportedAppearance)) throw error;
       const saved =
-        layer === subject && error instanceof UnsupportedAppearance
-          ? await savedSubject(isolatedPreview, board, budget)
+        layer === subject
+          ? await savedSubject(isolatedPreview, board)
           : null;
       if (!saved) {
         warn(layer, error.message);
@@ -425,7 +420,7 @@ export async function psdSlices(nodes, board, budget, warnings, profile, isolate
         .replace(/[\\/:*?"<>|\x00-\x1f]/g, '_')
         .replace(/^\.+|\.+$/g, '_')
         .slice(0, 90) || 'slice';
-    bytes ??= await displayPng(sharp(data, { raw: { width, height, channels: 4 } }), profile);
+    bytes ??= await displayPng(openImage(data, { raw: { width, height, channels: 4 } }), profile);
     if (
       styles?.length &&
       (needsBackdrop(styles) ||

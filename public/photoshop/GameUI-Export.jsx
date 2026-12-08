@@ -241,8 +241,8 @@
   function render(layer, area, file, isBoard, paddedWidth, paddedHeight, paddingLeft, paddingTop) {
     var w = Math.round(area[2] - area[0]),
       h = Math.round(area[3] - area[1]);
-    if (w <= 0 || h <= 0 || w * h > 40000000)
-      throw Error('导出区域无效或超过4000万像素：' + layer.name);
+    if (w <= 0 || h <= 0)
+      throw Error('导出区域无效：' + layer.name);
     app.activeDocument = source;
     var anchor = contentAnchor(layer, []),
       sourceAnchor = anchor ? bounds(anchor.layer) : null,
@@ -318,7 +318,6 @@
       // Freeze the cropped visible pixels before expanding the canvas. Live glow,
       // masks and pixels outside a non-destructive crop must not enter the padding.
       if (paddedWidth && paddedHeight && (paddedWidth !== w || paddedHeight !== h)) {
-        if (paddedWidth * paddedHeight > 40000000) throw Error('补齐后的切图超过4000万像素');
         rasterFile = new File(folder.fsName + '/.padding_' + layer.id + '.png');
         temp.exportDocument(rasterFile, ExportType.SAVEFORWEB, options);
         temp.close(SaveOptions.DONOTSAVECHANGES);

@@ -1,4 +1,4 @@
-﻿import sharp from 'sharp';
+﻿import { openImage } from '../infra/image.js';
 import { blendChannels } from './psd-blending.js';
 
 export class UnsupportedAppearance extends Error {}
@@ -146,7 +146,7 @@ function mixPixel(out, p, color, coverage, mode) {
 
 async function blur(mask, width, height, sigma) {
   if (sigma < 0.3) return mask;
-  return sharp(mask, { raw: { width, height, channels: 1 } })
+  return openImage(mask, { raw: { width, height, channels: 1 } })
     .blur(sigma)
     .greyscale()
     .raw()

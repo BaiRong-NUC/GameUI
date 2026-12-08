@@ -1,6 +1,7 @@
-import sharp from 'sharp';
+import { openImage } from '../infra/image.js';
 import { initializeCanvas, readPsd } from 'ag-psd';
 import { layersFromPsd } from './layers.js';
+import { psbInput } from './psb-input.js';
 
 // useImageData exposes pixels directly, so the worker needs no native canvas window.
 initializeCanvas(
@@ -13,7 +14,7 @@ export async function readSource(input) {
   if (!input) return { layers: new Map(), preview: null };
   const bytes = Buffer.from(input.buffer, input.byteOffset, input.byteLength);
   if (bytes.toString('ascii', 0, 4) !== '8BPS') {
-    const raster = sharp(bytes, { limitInputPixels: 40000000 });
+    const raster = openImage(bytes);
     const { format } = await raster.metadata();
     if (!['png', 'jpeg', 'webp'].includes(format)) throw Error('源图须为 PNG、JPEG 或 WebP');
     return {
@@ -28,26 +29,27 @@ export async function readSource(input) {
   const options = {
     skipLayerImageData: true,
     skipThumbnail: true,
+    totalMemoryLimit: undefined,
     skipLinkedFilesData: true,
     useImageData: true
   };
   const canDecode =
     bytes.length >= 26 &&
-    bytes.readUInt32BE(14) * bytes.readUInt32BE(18) <= 40000000 &&
     bytes.readUInt16BE(22) === 8 &&
     bytes.readUInt16BE(24) === 3;
   let psd;
+  const decoderInput = psbInput(bytes);
   if (canDecode) {
     try {
-      psd = readPsd(bytes, options);
+      psd = readPsd(decoderInput, options);
     } catch {
       /* Some PSBs only carry layer metadata. */
     }
   }
-  psd ??= readPsd(bytes, { ...options, skipCompositeImageData: true });
+  psd ??= readPsd(decoderInput, { ...options, skipCompositeImageData: true });
   let preview = null;
   if (psd.imageData) {
-    preview = await sharp(
+    preview = await openImage(
       Buffer.from(
         psd.imageData.data.buffer,
         psd.imageData.data.byteOffset,

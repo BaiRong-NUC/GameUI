@@ -29,13 +29,22 @@ async function importPsd(children, imageData = row([10, 20, 30, 40]), psb = fals
 }
 
 test('8192 × 10001 PSB 保留原尺寸画板、跨条带像素和独立图层', async () => {
-  const width = 8192, height = 10001;
-  const tiny = writePsdBuffer({width: 1, height: 1, imageData: row([20]), children: [{id: 123, name: '图标', imageData: row([20])}]}, {psb: true});
-  const {rawCompositeData, channels} = readPsd(tiny, {useRawData: true, skipThumbnail: true});
+  const width = 8192,
+    height = 10001;
+  const tiny = writePsdBuffer(
+    {
+      width: 1,
+      height: 1,
+      imageData: row([20]),
+      children: [{ id: 123, name: '图标', imageData: row([20]) }]
+    },
+    { psb: true }
+  );
+  const { rawCompositeData, channels } = readPsd(tiny, { useRawData: true, skipThumbnail: true });
   const header = Buffer.from(tiny.subarray(0, rawCompositeData.byteOffset - tiny.byteOffset));
   header.writeUInt32BE(height, 14);
   header.writeUInt32BE(width, 18);
-  const rowBytes = 2 * width / 128;
+  const rowBytes = (2 * width) / 128;
   const table = Buffer.alloc(2 + channels * height * 4);
   table.writeUInt16BE(1);
   const planes = Buffer.alloc(channels * height * rowBytes);
@@ -43,17 +52,31 @@ test('8192 × 10001 PSB 保留原尺寸画板、跨条带像素和独立图层',
     for (let y = 0; y < height; y++) {
       const index = c * height + y;
       table.writeUInt32BE(rowBytes, 2 + index * 4);
-      planes.fill(Buffer.from([129, c === 3 ? 255 : (y + 40 * c) % 256]), index * rowBytes, (index+1) * rowBytes);
+      planes.fill(
+        Buffer.from([129, c === 3 ? 255 : (y + 40 * c) % 256]),
+        index * rowBytes,
+        (index + 1) * rowBytes
+      );
     }
   }
-  const {artboards: [board], sourcePreview} = await runWorker(new URL('../server/imports/standalone-worker.js', import.meta.url), {name:'大画布.psb', source: Buffer.concat([header, table, planes])});
-  assert.deepEqual([board.width, board.height, board.slices[0].layerId], [width,height,123]);
+  const {
+    artboards: [board],
+    sourcePreview
+  } = await runWorker(new URL('../server/imports/standalone-worker.js', import.meta.url), {
+    name: '大画布.psb',
+    source: Buffer.concat([header, table, planes])
+  });
+  assert.deepEqual([board.width, board.height, board.slices[0].layerId], [width, height, 123]);
   const rendered = sharp(Buffer.from(board.preview));
   const meta = await rendered.metadata();
   assert.deepEqual([meta.width, meta.height], [width, height]);
-  for (const y of [511,512,height-1]) {
-    const pixel = await rendered.clone().extract({left:17, top:y, width:1,height:1}).raw().toBuffer();
-    assert.deepEqual([...pixel], [y%256,(y+40)%256,(y+80)%256,255]);
+  for (const y of [511, 512, height - 1]) {
+    const pixel = await rendered
+      .clone()
+      .extract({ left: 17, top: y, width: 1, height: 1 })
+      .raw()
+      .toBuffer();
+    assert.deepEqual([...pixel], [y % 256, (y + 40) % 256, (y + 80) % 256, 255]);
   }
   assert.equal((await sharp(Buffer.from(sourcePreview)).metadata()).height, 1680);
 });

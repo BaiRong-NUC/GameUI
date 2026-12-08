@@ -4,7 +4,7 @@ import { reject } from '../infra/storage.js';
 import { itemFor } from '../releases/catalog.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import sharp from 'sharp';
+import { openImage } from '../infra/image.js';
 import { Zip, ZipPassThrough } from 'fflate';
 import { pipeline } from 'node:stream/promises';
 
@@ -19,7 +19,7 @@ export function installAssetDownloads(app, s, c) {
     }
     if (item.kind === 'board' && capabilities[c.document(req, row.doc).role].includes('source'))
       return res.type('png').sendFile(c.file(item), { dotfiles: 'allow' });
-    const buffer = await sharp(c.file(item))
+    const buffer = await openImage(c.file(item))
       .resize({ width: 1680, height: 1680, fit: 'inside', withoutEnlargement: true })
       .webp({ lossless: true })
       .toBuffer();

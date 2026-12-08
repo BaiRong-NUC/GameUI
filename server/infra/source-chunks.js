@@ -59,7 +59,7 @@ function* fileChunks(fd, size) {
 const ordered = `SELECT p.offset,c.bytes FROM source_parts p JOIN source_chunks c ON c.hash=p.chunk
   WHERE p.source=? AND p.offset BETWEEN ? AND ? ORDER BY p.offset`;
 
-export function sourceChunks(db, databaseFile, store) {
+export function sourceChunks(db, databaseFile, store, digest) {
   db.exec(`CREATE TABLE IF NOT EXISTS source_manifests(hash TEXT PRIMARY KEY, size INTEGER NOT NULL, extension TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS source_chunks(hash TEXT PRIMARY KEY, bytes BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS source_parts(source TEXT NOT NULL REFERENCES source_manifests ON DELETE CASCADE,
@@ -119,7 +119,7 @@ export function sourceChunks(db, databaseFile, store) {
     save(bytes, previousVersion, writes) {
       if (bytes.toString('ascii', 0, 4) !== '8BPS') return store.save(bytes, writes);
       indexPrevious(previousVersion);
-      const hash = createHash('sha256').update(bytes).digest('hex');
+      const hash = digest(bytes);
       if (!find.get(hash)) {
         index(hash, bytes.length, bytes, chunks(bytes), writes);
         if (fs.existsSync(store.blob(hash)))

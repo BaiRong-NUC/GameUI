@@ -1,5 +1,5 @@
 ﻿import fs from 'node:fs';
-import sharp from 'sharp';
+import { openImage } from '../infra/image.js';
 import { Zip, ZipPassThrough, strToU8 } from 'fflate';
 import { boardFrom } from './packs.js';
 import { capabilities } from '../identity/auth.js';
@@ -43,11 +43,11 @@ export function installUnity(app, s, c) {
     const design = original ? 'design.png' : 'preview.webp';
     const reference = original
       ? boardFile
-      : await sharp(boardFile)
+      : await openImage(boardFile)
           .resize({ width: 1680, height: 1680, fit: 'inside', withoutEnlargement: true })
           .webp({ lossless: true })
           .toBuffer();
-    const image = await sharp(reference).metadata();
+    const image = await openImage(reference).metadata();
     const slices = row.items.filter((i) => i.kind === 'slice' && i.board === board.key);
     const lastSliceId = slices.reduce((last, slice) => Math.max(last, slice.id), 0);
     const unmatchedSlices = new Map(slices.map((slice) => [slice.key, slice]));
@@ -144,14 +144,14 @@ export function installUnity(app, s, c) {
     if (original) await stream(design, boardFile);
     else write(design, reference);
     if (manifest.compositeSprite === 'appearance.png')
-      write('appearance.png', await sharp(reference).png().toBuffer());
+      write('appearance.png', await openImage(reference).png().toBuffer());
     for (const item of manifest.elements) {
       if (res.destroyed) return;
       if (item.spriteKind === 'independent') await stream(item.sprite, c.file(item));
       else
         write(
           item.sprite,
-          await sharp(reference)
+          await openImage(reference)
             .extract(crop(item, board, image))
             .png()
             .toBuffer()

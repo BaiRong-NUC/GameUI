@@ -1,24 +1,28 @@
 import { Worker } from 'node:worker_threads';
 export function runWorker(script, workerData) {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(script, {
-      workerData,
-      resourceLimits: { maxOldGenerationSizeMb: 512 }
-    });
-    const timer = setTimeout(() => {
-      worker.terminate();
-      reject(Object.assign(Error('文件解析超时'), { status: 400 }));
-    }, 90000);
+    // Structured cloning a typed-array view can truncate its length above 4 GiB.
+    // Send the backing store and its numeric range separately for staged uploads.
+    for (const key of ['source', 'archive']) {
+      const source = workerData[key];
+      if (!(source?.buffer instanceof SharedArrayBuffer)) continue;
+      workerData = {
+        ...workerData,
+        [key]: {
+          buffer: source.buffer,
+          byteOffset: source.byteOffset,
+          byteLength: source.byteLength
+        }
+      };
+    }
+    const worker = new Worker(script, { workerData });
     worker.once('message', (result) => {
-      clearTimeout(timer);
       result.error ? reject(Object.assign(Error(result.error), { status: 400 })) : resolve(result);
     });
     worker.once('error', (e) => {
-      clearTimeout(timer);
       reject(e);
     });
     worker.once('exit', (code) => {
-      clearTimeout(timer);
       if (code) reject(Object.assign(Error('文件解析进程退出'), { status: 400 }));
     });
   });

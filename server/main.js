@@ -77,6 +77,7 @@ const server = listener.listen(port, host, () => {
   if (process.env.GAMEUI_READY_FILE)
     fs.writeFileSync(process.env.GAMEUI_READY_FILE, `${boundPort}\n`);
 });
+server.requestTimeout = 0;
 process.once('SIGTERM', () => server.close());
 process.once('SIGINT', () => server.close());
 server.on('error', (error) => {

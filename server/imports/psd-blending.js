@@ -45,6 +45,15 @@ function levels(value, channel) {
 
 export function adjustmentChannel(adjustment) {
   switch (adjustment.type) {
+    case 'hue/saturation': {
+      const { hue = 0, saturation = 0, lightness = 0 } = adjustment.master ?? {};
+      const selective = ['reds', 'yellows', 'greens', 'cyans', 'blues', 'magentas'].some(key => {
+        const range = adjustment[key];
+        return range && (range.hue || range.saturation || range.lightness);
+      });
+      if (adjustment.colorize || selective || lightness || saturation > 0 || (hue && saturation !== -100)) return null;
+      return (v, _c, _luminance, midrange) => v + (midrange - v) * (-saturation / 100);
+    }
     case 'invert':
       return (value) => 255 - value;
     case 'threshold':

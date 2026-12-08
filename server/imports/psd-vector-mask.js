@@ -1,10 +1,10 @@
-import sharp from 'sharp';
+import { openImage } from '../infra/image.js';
 
 // ag-psd expands normalized PSD knots to document coordinates. Rasterize only
 // the slice rectangle so an offset artboard uses the same mask as the full PSD.
-export async function vectorAlpha(mask, area, reserve) {
+export async function vectorAlpha(mask, area) {
   const size = area.width * area.height;
-  const result = Buffer.alloc(reserve(size), mask.fillStartsWithAllPixels ? 255 : 0);
+  const result = Buffer.alloc(size, mask.fillStartsWithAllPixels ? 255 : 0);
   for (const path of mask.paths) {
     if (!path.knots.length) continue;
     const knots = path.knots.map((k) => k.points);
@@ -19,8 +19,7 @@ export async function vectorAlpha(mask, area, reserve) {
     }
     const rule = path.fillRule === 'non-zero' ? 'nonzero' : 'evenodd';
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${area.width}" height="${area.height}" viewBox="${area.left} ${area.top} ${area.width} ${area.height}"><path fill-rule="${rule}" d="${commands.join(' ')} Z"/></svg>`;
-    reserve(size);
-    const coverage = await sharp(Buffer.from(svg))
+    const coverage = await openImage(Buffer.from(svg))
       .ensureAlpha()
       .extractChannel('alpha')
       .raw()

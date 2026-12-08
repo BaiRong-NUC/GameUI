@@ -1,5 +1,5 @@
 export function layerMetadata(layers, width, height) {
-  if (!Array.isArray(layers) || layers.length > 3000) throw Error('普通图层清单过大或无效');
+  if (!Array.isArray(layers)) throw Error('普通图层清单无效');
   const seen = new Set();
   return layers.map((layer) => {
     const { layerId, x, y, width: w, height: h } = layer;

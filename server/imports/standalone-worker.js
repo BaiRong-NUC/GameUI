@@ -1,9 +1,10 @@
-﻿import { parentPort, workerData } from 'node:worker_threads';
-import sharp from 'sharp';
+import { parentPort, workerData } from 'node:worker_threads';
+import { openImage } from '../infra/image.js';
 import { readPsd, initializeCanvas } from 'ag-psd';
 import { psdSlices } from './psd-slices.js';
 import { profileChunk } from './psd-color.js';
 import { psdComposite } from './psd-composite.js';
+import { psbInput } from './psb-input.js';
 
 initializeCanvas(
   () => {
@@ -18,7 +19,6 @@ function boardLayers(nodes, board) {
   function walk(nodes, parent, depth = 0) {
     let base;
     for (const l of nodes) {
-      if (layers.length >= 10000) throw Error('单个画板的图层超过 10000 个，请拆分设计稿');
       const x = Math.max(0, (l.left ?? board.x) - board.x),
         y = Math.max(0, (l.top ?? board.y) - board.y);
       const width = Math.max(0, Math.min(board.width, (l.right ?? board.x) - board.x) - x);
@@ -92,12 +92,12 @@ async function photoshop(bytes, name) {
   if (!width || !height) throw Error('设计稿画布宽高须大于零');
   if (bytes.readUInt16BE(22) !== 8 || bytes.readUInt16BE(24) !== 3)
     throw Error('独立设计稿须为 RGB / 8 位 PSD 或 PSB');
-  const psd = readPsd(bytes, {
+  const psd = readPsd(psbInput(bytes), {
     skipThumbnail: true,
     skipLinkedFilesData: true,
     useImageData: true,
     useRawData: true,
-    totalMemoryLimit: 512 * 1024 * 1024
+    totalMemoryLimit: undefined
   });
   const profile = profileChunk(psd.imageResources?.iccProfile);
   const region = await psdComposite(psd, profile);
@@ -127,7 +127,6 @@ async function photoshop(bytes, name) {
         throw Error(
           `无法从 PSD 合成预览提取画板「${layer.name}」，请检查画板边界并以最大兼容性保存 PSD`
         );
-      if (boards.length >= 100) throw Error('每次交付最多100个画板');
       if (
         boards.some(
           (b) => left < b.x + b.width && right > b.x && top < b.y + b.height && bottom > b.y
@@ -158,18 +157,14 @@ async function photoshop(bytes, name) {
       height,
       nodes: outside
     });
-  let remaining = 80000000;
-  const budget = {
-    reserve(size) {
-      if (!Number.isSafeInteger(size) || size > 40000000 || size > remaining)
-        throw Object.assign(Error('切图像素超出本次导入限额'), { code: 'SLICE_PIXEL_LIMIT' });
-      remaining -= size;
-      return size;
-    }
-  };
   const artboards = [];
   for (const { nodes, ...board } of boards) {
-    const preview = await region({ left: board.x, top: board.y, width: board.width, height: board.height })
+    const preview = await region({
+      left: board.x,
+      top: board.y,
+      width: board.width,
+      height: board.height
+    })
       .png()
       .toBuffer();
     // A document with no artboards has no implicit artboard background and no
@@ -177,7 +172,7 @@ async function photoshop(bytes, name) {
     const isolatedPreview = boards.length === 1 && board.id === 'image' ? preview : undefined;
     const slices = board.hidden
       ? []
-      : await psdSlices(nodes, board, budget, warnings, profile, isolatedPreview, {
+      : await psdSlices(nodes, board, warnings, profile, isolatedPreview, {
           angle: psd.imageResources?.globalAngle ?? 120,
           altitude: psd.imageResources?.globalAltitude ?? 30
         });
@@ -189,7 +184,7 @@ async function photoshop(bytes, name) {
       slices
     });
   }
-  return { artboards, composite: region({left: 0, top: 0, width, height}), warnings };
+  return { artboards, composite: region({ left: 0, top: 0, width, height }), warnings };
 }
 
 try {
@@ -201,7 +196,7 @@ try {
   if (bytes.toString('ascii', 0, 4) === '8BPS')
     ({ artboards, composite, warnings } = await photoshop(bytes, name));
   else {
-    const { data: preview, info } = await sharp(bytes, { limitInputPixels: 40000000 })
+    const { data: preview, info } = await openImage(bytes)
       .rotate()
       .png()
       .toBuffer({ resolveWithObject: true });
@@ -219,7 +214,7 @@ try {
         texts: []
       }
     ];
-    composite = sharp(preview);
+    composite = openImage(preview);
   }
   const sourcePreview = await composite
     .resize({ width: 1680, height: 1680, fit: 'inside', withoutEnlargement: true })

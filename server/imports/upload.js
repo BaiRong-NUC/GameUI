@@ -31,7 +31,7 @@ export async function uploadDelivery(req, res, next) {
   try {
     const receive = multer({
       dest: directory,
-      limits: { files: 2, fields: 10, fieldSize: 8192 },
+      limits: { fieldSize: Infinity },
       defParamCharset: 'utf8'
     }).fields([
       { name: 'archive', maxCount: 1 },

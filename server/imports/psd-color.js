@@ -1,5 +1,5 @@
 import { crc32, deflateSync } from 'node:zlib';
-import sharp from 'sharp';
+import { openImage } from '../infra/image.js';
 
 // The PSD decoder returns document-space RGB. Supply its embedded ICC profile
 // as a PNG iCCP chunk before libvips converts those samples to display sRGB.
@@ -18,5 +18,5 @@ export async function displayPng(image, profile) {
   if (!profile) return png;
   // Eight-byte signature plus the mandatory 25-byte IHDR chunk.
   const tagged = Buffer.concat([png.subarray(0, 33), profile, png.subarray(33)]);
-  return sharp(tagged).withIccProfile('srgb').png().toBuffer();
+  return openImage(tagged).withIccProfile('srgb').png().toBuffer();
 }

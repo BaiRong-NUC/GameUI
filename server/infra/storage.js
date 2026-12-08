@@ -11,7 +11,15 @@ import {
 } from './migrations/library.js';
 import { sourceChunks } from './source-chunks.js';
 
-export const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
+export function digest(bytes) {
+  const hash = createHash('sha256');
+  if (typeof bytes === 'string') hash.update(bytes);
+  else {
+    const block = 16 * 1024 * 1024;
+    for (let i = 0; i < bytes.length; i += block) hash.update(bytes.subarray(i, i + block));
+  }
+  return hash.digest('hex');
+}
 export function reject(status, message) {
   throw Object.assign(new Error(message), { status });
 }
@@ -91,6 +99,6 @@ export function openStore(directory) {
       return hash;
     }
   };
-  store.sources = sourceChunks(db, databaseFile, store);
+  store.sources = sourceChunks(db, databaseFile, store, digest);
   return store;
 }

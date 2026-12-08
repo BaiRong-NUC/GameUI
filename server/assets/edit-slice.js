@@ -1,4 +1,4 @@
-import sharp from 'sharp';
+import { openImage } from '../infra/image.js';
 import { reject } from '../infra/storage.js';
 import { checkRevision, itemFor } from '../releases/catalog.js';
 import { saveDraft } from '../imports/edit-draft.js';
@@ -28,11 +28,7 @@ export function installSliceEditor(app, s, c) {
       /\.(png|jpe?g|webp)$/i.test(item.name) &&
       !base.items.some((asset) => asset.kind === 'slice');
     if (item.kind !== 'slice' && !standalone) reject(400, '请选择独立切图');
-    if (
-      ![width, height].every((n) => Number.isSafeInteger(n) && n > 0) ||
-      width * height > 40000000
-    )
-      reject(400, '宽高须为正整数，画布最多 4000 万像素');
+    if (![width, height].every(n => Number.isSafeInteger(n) && n > 0)) reject(400, '宽高须为正整数');
     if (
       !center ||
       ![center.x, center.y].every(Number.isFinite) ||
@@ -47,7 +43,7 @@ export function installSliceEditor(app, s, c) {
       dy = Math.trunc((height - item.height) / 2);
     let png;
     if (width !== item.width || height !== item.height) {
-      let pipeline = sharp(c.file(item)).ensureAlpha();
+      let pipeline = openImage(c.file(item)).ensureAlpha();
       if (width < item.width || height < item.height)
         pipeline = pipeline.extract({
           left: Math.max(0, -dx),
