@@ -25,6 +25,7 @@ import { memberSettings } from '../settings/members.js';
 import { confirmDelivery } from '../releases/confirm.js';
 import { newProject } from '../project-library/new-project.js';
 import { importDelivery } from '../imports/import-delivery.js';
+import { watchImportJobs } from '../imports/job-status.js';
 import { auth } from '../identity/login.js';
 import { projectFiles } from '../project-files/files.js';
 import { timeline } from '../releases/timeline.js';
@@ -55,7 +56,9 @@ let user,
   cleanup = () => {},
   generation = 0;
 const token = () => new URLSearchParams(location.hash.slice(1)).get('invite');
+let stopJobs;
 async function boot() {
+  stopJobs?.();
   const route = ++routeVersion;
   cleanup();
   files?.destroy();
@@ -83,6 +86,12 @@ async function boot() {
     return;
   }
   if (!user) return auth({ root, session, user, boot });
+  stopJobs = watchImportJobs((job, fromHere) => {
+    if (state.page === 'project' && state.project === job.pid && !$('#dialog').open)
+      void loadDocs(
+        fromHere || !state.doc || state.doc === job.result?.doc ? job.result : undefined
+      );
+  });
   navigation = projectLibrary(
     user,
     refreshAccess,

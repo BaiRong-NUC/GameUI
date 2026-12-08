@@ -8,6 +8,7 @@ import { catalog } from './releases/catalog.js';
 import { installUnity } from './releases/unity.js';
 import { installPacks } from './releases/packs.js';
 import { installImports } from './imports/imports.js';
+import { installImportJobs } from './imports/jobs.js';
 import { installReleases } from './releases/releases.js';
 import { installReleaseRemoval } from './releases/release-removal.js';
 import { installProjectRemoval } from './projects/project-removal.js';
@@ -40,6 +41,7 @@ const access = installAuth(app, store),
 installDocumentGroups(app, store, access);
 installDocumentList(app, store, repository, access);
 installImports(app, store, repository, access);
+installImportJobs(app, store, repository, access, directory);
 installReleases(app, store, repository);
 installAssetDownloads(app, store, repository);
 installSliceEditor(app, store, repository);

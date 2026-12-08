@@ -15,8 +15,7 @@ export const capabilities = {
   viewer: ['preview']
 };
 function passwordHash(password) {
-  if (typeof password !== 'string' || !password.length)
-    reject(400, '请输入密码');
+  if (typeof password !== 'string' || !password.length) reject(400, '请输入密码');
   const salt = randomBytes(16).toString('hex');
   return salt + '.' + scryptSync(password, salt, 64).toString('hex');
 }
@@ -180,19 +179,7 @@ export function installAuth(app, s) {
     );
     res.status(201).json({ token });
   });
-  function access(req, pid, action = 'preview') {
-    if (!s.one('SELECT id FROM projects WHERE id=?', pid)) reject(404, '项目不存在');
-    const role = req.user.admin
-      ? 'owner'
-      : s.one(
-          `SELECT CASE WHEN l.uid IS NULL THEN m.role ELSE 'owner' END role
-          FROM members m LEFT JOIN project_leads l USING(pid,uid) WHERE m.pid=? AND m.uid=?`,
-          pid,
-          req.user.id
-        )?.role;
-    if (!capabilities[role]?.includes(action)) reject(403, '当前角色没有此操作权限');
-    return role;
-  }
+  const access = projectAccess(s);
   installProjectLibrary(app, s, access, capabilities);
   installMemberDirectory(app, s);
   installNameRequests(app, s);
@@ -213,4 +200,20 @@ export function installAuth(app, s) {
   });
   installMembers(app, s, access, roles);
   return access;
+}
+
+export function projectAccess(s) {
+  return function access(req, pid, action = 'preview') {
+    if (!s.one('SELECT id FROM projects WHERE id=?', pid)) reject(404, '项目不存在');
+    const role = req.user.admin
+      ? 'owner'
+      : s.one(
+          `SELECT CASE WHEN l.uid IS NULL THEN m.role ELSE 'owner' END role
+          FROM members m LEFT JOIN project_leads l USING(pid,uid) WHERE m.pid=? AND m.uid=?`,
+          pid,
+          req.user.id
+        )?.role;
+    if (!capabilities[role]?.includes(action)) reject(403, '当前角色没有此操作权限');
+    return role;
+  };
 }

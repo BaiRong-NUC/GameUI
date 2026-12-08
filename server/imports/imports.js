@@ -5,20 +5,12 @@ import { safePath } from '../assets/asset-path.js';
 import { uploadDelivery } from './upload.js';
 import { runWorker } from '../infra/run-worker.js';
 import { sourceName } from './source-name.js';
+import { standaloneCache, deliveryDigest } from './parse-cache.js';
+import { installSourceReuse, restoreUpload } from './source-reuse.js';
 import { collect } from '../releases/release-removal.js';
 import { recordStorageWrites } from '../releases/storage-usage.js';
 import { reject, text, digest } from '../infra/storage.js';
 import { checkImportScope, outsideBoardMove, outsideBoards } from './import-scope.js';
-function deliveryDigest(parsed, source) {
-  const boards = parsed.artboards.map(({ preview, slices, ...fields }) => ({
-    ...fields,
-    preview: digest(preview),
-    slices: slices.map(({ bytes, ...slice }) => slice)
-  }));
-  return digest(
-    JSON.stringify([parsed.document, parsed.scope, boards, source ? digest(source.buffer) : null])
-  );
-}
 function importedItems(s, c, doc, parsed, source, prior, user, note, historical, writes) {
   const items = [],
     ids = new Set(),
@@ -39,8 +31,17 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical,
     ids.add(identity);
     const hash =
       kind === 'source'
-        ? s.sources.save(bytes, previous.find((i) => i.kind === 'source')?.version, writes)
-        : s.save(bytes, writes);
+        ? bytes
+          ? s.sources.save(
+              bytes,
+              previous.find((i) => i.kind === 'source')?.version,
+              writes,
+              source.hash
+            )
+          : source.hash
+        : typeof bytes === 'string'
+          ? bytes
+          : s.save(bytes, writes);
     const old = baseItems?.get(identity);
     const priorSlice =
       parsed.documentId &&
@@ -139,7 +140,7 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical,
     }
   }
   if (source) {
-    const name = sourceName(source);
+    const name = source.originalname;
     put('source', 'source', source.buffer, {
       name,
       path: name,
@@ -150,7 +151,9 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical,
       s.run(
         'INSERT INTO source_previews VALUES(?,?)',
         version,
-        s.save(parsed.sourcePreview, writes)
+        typeof parsed.sourcePreview === 'string'
+          ? parsed.sourcePreview
+          : s.save(parsed.sourcePreview, writes)
       );
   } else if (prior) {
     const old = previous.find((i) => i.kind === 'source');
@@ -194,7 +197,17 @@ export function installImports(app, s, c, access) {
     access(req, req.params.pid, 'upload');
     next();
   };
+  const execute = createImporter(s, c, access);
+  installSourceReuse(app, s, c, canUpload);
   app.post('/api/projects/:pid/import', canUpload, uploadDelivery, async (req, res) => {
+    res.json(await execute(req));
+  });
+}
+
+export function createImporter(s, c, access) {
+  const cache = standaloneCache(s, digest);
+  return async function execute(req, progress = () => {}) {
+    access(req, req.params.pid, 'upload');
     const { pid } = req.params,
       archive = req.files.archive?.[0],
       source = req.files.source?.[0],
@@ -227,20 +240,38 @@ export function installImports(app, s, c, access) {
           s.run('UPDATE releases SET note=?,revision=revision+1 WHERE id=?', note, prior.id);
         return { id: prior.id, doc: prior.doc, number: prior.number };
       });
-      return res.json(result);
+      return result;
     }
     if (raster && !source) reject(400, '请选择独立设计稿或图片');
     if (!raster && !archive) reject(400, '请选择 PS 导出 ZIP 或文件夹');
-    if (source) sourceName(source);
     const base = currentBase();
+    if (req.body.reuseRelease) {
+      if (!raster || !source) reject(400, '请选择独立源稿');
+      restoreUpload(s, c, req, source);
+    }
+    if (source?.buffer) source.originalname = sourceName(source);
     const previousSource =
       base && !source ? JSON.parse(base.items).find((i) => i.kind === 'source') : null;
-    let parsed;
+    let parsed,
+      reusedParse = false;
+    const photoshop = raster && /\.ps[db]$/i.test(source.originalname);
     if (raster) {
-      parsed = await runWorker(new URL('./standalone-worker.js', import.meta.url), {
-        source: source.buffer,
-        name: sourceName(source)
-      });
+      if (photoshop) {
+        source.hash ??= digest(source.buffer);
+        parsed = cache.get(pid, source.hash, source.originalname);
+        reusedParse = !!parsed;
+      }
+      if (!parsed) {
+        source.buffer ??= s.sources.read(source.hash, true);
+        parsed = await runWorker(
+          new URL('./standalone-worker.js', import.meta.url),
+          {
+            source: source.buffer,
+            name: source.originalname
+          },
+          progress
+        );
+      }
       if (
         base &&
         parsed.artboards.every((b) => b.id === 'image') &&
@@ -265,7 +296,7 @@ export function installImports(app, s, c, access) {
     currentBase();
     if (!raster) {
       const review = checkImportScope(req, parsed, base, archive.buffer, source);
-      if (review) return res.json({ review });
+      if (review) return { review };
     } else if (req.body.intent || req.body.scope || req.body.reviewToken)
       reject(400, '独立设计文件无需选择画板范围');
     if (base && parsed.documentId) {
@@ -296,13 +327,17 @@ export function installImports(app, s, c, access) {
           }
         }
     }
+    progress(95);
     const fingerprint = existing
       ? null
       : parsed.zip
         ? digest(JSON.stringify([digest(archive.buffer), source ? digest(source.buffer) : null]))
-        : deliveryDigest(parsed, source);
-    const result = s.transaction(() => {
+        : deliveryDigest(parsed, source ? (source.hash ?? digest(source.buffer)) : null, digest);
+    function commit() {
       const role = access(req, pid, 'upload');
+      // A different request may have removed the release owning the cached blobs.
+      if (reusedParse && !cache.exists(pid, source.hash, source.originalname))
+        reject(409, '复用的解析版本已变化，请重新提交');
       let targetGroup;
       if (!existing) {
         if (req.body.groupId) targetGroup = importGroup(s, pid, req.body, req.user.id, role);
@@ -360,9 +395,25 @@ export function installImports(app, s, c, access) {
       if (!result.duplicate) recordStorageWrites(s, result.id, writes, editing);
       if (!existing)
         s.run('INSERT INTO initial_imports VALUES(?,?,?,?)', pid, fingerprint, doc, result.id);
+      if (
+        photoshop &&
+        !(reusedParse && result.duplicate && cache.exists(pid, source.hash, source.originalname))
+      )
+        cache.save(result.id, source.hash, parsed, items, c);
+      return result;
+    }
+    const result = s.transaction(() => {
+      const result = commit();
+      if (req.jobId)
+        s.run(
+          "UPDATE import_jobs SET phase='done',result=?,updated=? WHERE id=?",
+          JSON.stringify({ ...result, ...(photoshop && { reusedParse }) }),
+          Date.now(),
+          req.jobId
+        );
       return result;
     });
     if (source || editing) collect(s);
-    res.json({ ...result, warnings: parsed.warnings });
-  });
+    return { ...result, warnings: parsed.warnings, ...(photoshop && { reusedParse }) };
+  };
 }

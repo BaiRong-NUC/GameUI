@@ -86,11 +86,7 @@ async function paint(layer, area, target, atop = false) {
     if (layer.adjustment || layer.children)
       throw new UnsupportedAppearance(`图层「${layer.name}」的样式作用于合成结果`);
     const styled = Buffer.alloc(area.width * area.height * 4);
-    await paint(
-      { ...layer, effects: undefined, fillOpacity: 1, opacity: 1 },
-      area,
-      styled
-    );
+    await paint({ ...layer, effects: undefined, fillOpacity: 1, opacity: 1 }, area, styled);
     await renderStyles(styled, area, layer, styles, area.light);
     compositeGroup(styled, target, blend, atop);
     return;
@@ -113,7 +109,10 @@ async function paint(layer, area, target, atop = false) {
         const p = (y * area.width + x) * 4;
         if (!target[p + 3]) continue;
         const strength = opacity * (maskAlpha ? maskAlpha(x + area.left, y + area.top) : 1);
-        const midrange = (Math.min(target[p], target[p+1], target[p+2]) + Math.max(target[p], target[p+1], target[p+2])) / 2;
+        const midrange =
+          (Math.min(target[p], target[p + 1], target[p + 2]) +
+            Math.max(target[p], target[p + 1], target[p + 2])) /
+          2;
         const luminance = 0.299 * target[p] + 0.587 * target[p + 1] + 0.114 * target[p + 2];
         for (let c = 0; c < 3; c++) {
           const current = target[p + c],
@@ -272,7 +271,7 @@ async function savedSubject(preview, board) {
   return { ...area, bytes: await openImage(preview).extract(area).png().toBuffer() };
 }
 
-export async function psdSlices(nodes, board, warnings, profile, isolatedPreview, light) {
+export async function psdSlices(nodes, board, warnings, profile, isolatedPreview, light, onLayer) {
   const slices = [];
   const subject = isolatedPreview && onlyVisibleContent(nodes);
   function warn(layer, message) {
@@ -296,6 +295,7 @@ export async function psdSlices(nodes, board, warnings, profile, isolatedPreview
       const bases = layer.clipping ? [...inheritedBases, base] : inheritedBases;
       if (bases.some((b) => !b || !visible(b))) continue;
       await scan(layer, siblings, i, bases, parents, key);
+      onLayer?.();
     }
   }
   async function scan(layer, siblings, index, bases, parents, sliceKey) {
@@ -352,9 +352,16 @@ export async function psdSlices(nodes, board, warnings, profile, isolatedPreview
       if (styleError) throw styleError;
       // Group effects composite sibling pixels together. A child PNG contains its own
       // appearance, while the saved board retains the effect on the whole group.
-      const styledParent = parents.find((p) => p.effects && !p.effects.disabled &&
-        Object.entries(p.effects).some(([key, values]) => !['disabled', 'scale'].includes(key) &&
-          [].concat(values).some((effect) => effect && effect.enabled !== false)));
+      const styledParent = parents.find(
+        (p) =>
+          p.effects &&
+          !p.effects.disabled &&
+          Object.entries(p.effects).some(
+            ([key, values]) =>
+              !['disabled', 'scale'].includes(key) &&
+              [].concat(values).some((effect) => effect && effect.enabled !== false)
+          )
+      );
 
       // An isolated Photoshop composite already contains the original renderer's pixels.
       if ((styles.length || styledParent) && layer === subject) {
@@ -362,7 +369,8 @@ export async function psdSlices(nodes, board, warnings, profile, isolatedPreview
         if (saved) ({ left, top, width, height, bytes } = saved);
       }
       if (!bytes) {
-        if (styledParent) layer.sliceWarning = `独立 PNG 保留本层外观。组「${styledParent.name}」的整体样式可在画板预览中查看。`;
+        if (styledParent)
+          layer.sliceWarning = `独立 PNG 保留本层外观。组「${styledParent.name}」的整体样式可在画板预览中查看。`;
         data = Buffer.alloc(area.width * area.height * 4);
         const content = styles.length
           ? { ...layer, effects: undefined, opacity: 1, fillOpacity: 1 }
@@ -405,10 +413,7 @@ export async function psdSlices(nodes, board, warnings, profile, isolatedPreview
       }
     } catch (error) {
       if (!(error instanceof UnsupportedAppearance)) throw error;
-      const saved =
-        layer === subject
-          ? await savedSubject(isolatedPreview, board)
-          : null;
+      const saved = layer === subject ? await savedSubject(isolatedPreview, board) : null;
       if (!saved) {
         warn(layer, error.message);
         return;

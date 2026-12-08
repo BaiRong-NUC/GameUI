@@ -82,7 +82,7 @@ export function projectDetails(enterProject) {
   const stats = el('section', null, 'detail-stats');
   const grid = el('dl');
   const fields = [
-    ['psds', 'PSD 文件'],
+    ['psds', 'PSD / PSB 文件'],
     ['bytes', '存储占用'],
     ['branches', '版本分支'],
     ['releases', '交付版本']

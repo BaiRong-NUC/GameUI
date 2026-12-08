@@ -3,31 +3,7 @@ import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { Readable } from 'node:stream';
 
-// Gear rolling hash. A byte insertion shifts offsets but later boundaries can resynchronize.
-const min = 8192,
-  max = 131072;
-const gear = new Uint32Array(256);
-let seed = 0x9e3779b9;
-for (let i = 0; i < gear.length; i++) {
-  seed ^= seed << 13;
-  seed ^= seed >>> 17;
-  seed ^= seed << 5;
-  gear[i] = seed;
-}
-
-function* chunks(buffer) {
-  for (let start = 0; start < buffer.length;) {
-    const limit = Math.min(start + max, buffer.length);
-    let end = Math.min(start + min, limit),
-      rolling = 0;
-    while (end < limit) {
-      rolling = (rolling << 1) + gear[buffer[end++]];
-      if ((rolling & 0x7fff) === 0) break;
-    }
-    yield buffer.subarray(start, end);
-    start = end;
-  }
-}
+import { chunks, max } from '../../public/shared/source-chunks.js';
 
 // Keep the incomplete last block across reads so old files get identical boundaries.
 function* fileChunks(fd, size) {
@@ -116,10 +92,10 @@ export function sourceChunks(db, databaseFile, store, digest) {
   }
   return {
     info: (hash) => find.get(hash),
-    save(bytes, previousVersion, writes) {
+    save(bytes, previousVersion, writes, verifiedHash) {
       if (bytes.toString('ascii', 0, 4) !== '8BPS') return store.save(bytes, writes);
       indexPrevious(previousVersion);
-      const hash = digest(bytes);
+      const hash = verifiedHash ?? digest(bytes);
       if (!find.get(hash)) {
         index(hash, bytes.length, bytes, chunks(bytes), writes);
         if (fs.existsSync(store.blob(hash)))
@@ -127,10 +103,31 @@ export function sourceChunks(db, databaseFile, store, digest) {
       }
       return hash;
     },
-    read(hash) {
+    parts(hash) {
+      return store.all(
+        'SELECT offset,chunk FROM source_parts WHERE source=? ORDER BY offset',
+        hash
+      );
+    },
+    copyRange(hash, offset, length, target, dest) {
+      const first = db
+        .prepare('SELECT max(offset) AS offset FROM source_parts WHERE source=? AND offset<=?')
+        .get(hash, offset).offset;
+      const end = offset + length;
+      let copied = 0;
+      for (const part of db.prepare(ordered).iterate(hash, first, end - 1)) {
+        const bytes = part.bytes.subarray(Math.max(0, offset - part.offset), end - part.offset);
+        target.set(bytes, dest + copied);
+        copied += bytes.length;
+      }
+      if (copied !== length) throw Error('源稿索引不完整');
+    },
+    read(hash, shared = false) {
       const info = find.get(hash);
       if (!info) return fs.readFileSync(store.blob(hash));
-      const data = Buffer.allocUnsafe(info.size);
+      const data = shared
+        ? Buffer.from(new SharedArrayBuffer(info.size))
+        : Buffer.allocUnsafe(info.size);
       let written = 0;
       for (const { offset, bytes } of db.prepare(ordered).iterate(hash, 0, info.size)) {
         if (offset !== written) throw Error('源稿索引不完整');

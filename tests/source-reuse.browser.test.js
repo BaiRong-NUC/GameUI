@@ -1,0 +1,124 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { chromium } from 'playwright-core';
+import { writePsdBuffer } from 'ag-psd';
+import { service } from './service.js';
+
+test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输', async (t) => {
+  const root = path.resolve('.test-runs');
+  await fs.mkdir(root, { recursive: true });
+  const dir = await fs.mkdtemp(path.join(root, 'psb-reuse-'));
+  const server = service(dir);
+  await server.start();
+  t.after(server.stop);
+  const browser = await chromium.launch(
+    process.env.GAMEUI_BROWSER
+      ? { executablePath: process.env.GAMEUI_BROWSER }
+      : { channel: 'msedge' }
+  );
+  t.after(() => browser.close());
+  const ctx = await browser.newContext({ baseURL: server.url });
+  const post = async (url, options) => {
+    const r = await ctx.request.post('/api' + url, options);
+    assert.ok(r.ok(), await r.text());
+    return r.json();
+  };
+  await post('/setup', { data: { name: 'test', password: '123' } });
+  const { id } = await post('/projects', { data: { name: 'ParkingLoop' } });
+  const project = `/projects/${id}`,
+    endpoint = project + '/import';
+  const width = 1850,
+    height = 1750,
+    data = randomBytes(4 * width * height);
+  for (let i = 3; i < data.length; i += 4) data[i] = 255;
+  const model = { width, height, imageData: { width, height, data }, children: [] };
+  const psb = writePsdBuffer(model, { psb: true });
+  const first = await post(endpoint, {
+    multipart: {
+      source: { name: 'HOME_1.psb', mimeType: 'application/octet-stream', buffer: psb },
+      note: '初版',
+      format: 'image'
+    }
+  });
+  assert.equal(first.reusedParse, false);
+  await post(`/releases/${first.id}/confirm`, { data: {} });
+  const tiny = writePsdBuffer({
+    width: 1,
+    height: 1,
+    imageData: { width: 1, height: 1, data: Uint8Array.of(0, 0, 0, 255) }
+  });
+  await post(endpoint, {
+    multipart: {
+      source: { name: '商城.PSD', mimeType: 'application/octet-stream', buffer: tiny },
+      note: '初版',
+      format: 'image'
+    }
+  });
+  const db = new DatabaseSync(path.join(dir, 'studio.sqlite'));
+  db.prepare('DELETE FROM standalone_parses WHERE release=?').run(first.id);
+  db.close();
+  const page = await ctx.newPage();
+  const file = path.join(dir, 'HOME_1.psb');
+  async function submit(bytes) {
+    await fs.writeFile(file, bytes);
+    await page.goto(`/?project=${id}&doc=${first.doc}`);
+    await page.getByRole('button', { name: '为此文件导入新版' }).click();
+    await page.getByLabel('独立设计文件').setInputFiles(file);
+    await page.getByLabel('版本说明').fill('复测');
+    const started = performance.now();
+    const response = page.waitForResponse(
+      (r) => r.url().includes('/transfer/') && r.url().endsWith('/upload'),
+      { timeout: 30000 }
+    );
+    await page.getByRole('button', { name: '导入为草稿', exact: true }).click();
+    const r = await response;
+    assert.ok(r.ok(), await r.text());
+    const length = Number(await r.request().headerValue('content-length'));
+    assert.ok(length > 0);
+    const { job } = await r.json();
+    // Close the submitting page as soon as the transfer is acknowledged.
+    await page.goto('about:blank');
+    for (let i = 0; i < 120; i++) {
+      const jobs = await (await ctx.request.get('/api/import-jobs')).json();
+      const task = jobs.find((j) => j.id === job);
+      assert.notEqual(task?.phase, 'error', task?.error);
+      if (task?.phase === 'done') {
+        assert.equal(task.progress, 100);
+        t.diagnostic(
+          `源稿 ${bytes.length} B，导入请求 ${length} B，${Math.round(performance.now() - started)} ms`
+        );
+        return { result: task.result, length };
+      }
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+    assert.fail('等待后台解析超时');
+  }
+  const same = await submit(psb);
+  assert.equal(same.result.id, first.id);
+  assert.equal(same.result.reusedParse, true);
+  assert.ok(same.length < 8192);
+  const changed = Buffer.from(psb);
+  changed[changed.length - 3] ^= 1;
+  const diff = await submit(changed);
+  assert.equal(diff.result.reusedParse, false);
+  assert.notEqual(diff.result.id, first.id);
+  assert.ok(diff.length < changed.length / 5);
+  const row = await (await ctx.request.get(`/api/releases/${diff.result.id}`)).json();
+  const source = row.items.find((i) => i.kind === 'source');
+  assert.deepEqual(
+    await (await ctx.request.get(`/api/releases/${row.id}/assets/${source.id}/file`)).body(),
+    changed
+  );
+  assert.equal((await (await ctx.request.get('/api' + project + '/stats')).json()).psds, 2);
+  const other = await post('/projects', { data: { name: '其他项目' } });
+  assert.equal(
+    (
+      await ctx.request.post(`/api/projects/${other.id}/import/basis`, { data: { base: first.id } })
+    ).status(),
+    404
+  );
+});

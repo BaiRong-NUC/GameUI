@@ -1,5 +1,5 @@
 import { Worker } from 'node:worker_threads';
-export function runWorker(script, workerData) {
+export function runWorker(script, workerData, progress) {
   return new Promise((resolve, reject) => {
     // Structured cloning a typed-array view can truncate its length above 4 GiB.
     // Send the backing store and its numeric range separately for staged uploads.
@@ -16,8 +16,11 @@ export function runWorker(script, workerData) {
       };
     }
     const worker = new Worker(script, { workerData });
-    worker.once('message', (result) => {
-      result.error ? reject(Object.assign(Error(result.error), { status: 400 })) : resolve(result);
+    worker.on('message', (result) => {
+      if (result.progress !== undefined) return progress?.(result.progress);
+      result.error
+        ? reject(Object.assign(Error(result.error), { status: result.status || 400 }))
+        : resolve(result);
     });
     worker.once('error', (e) => {
       reject(e);

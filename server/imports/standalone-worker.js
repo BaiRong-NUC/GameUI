@@ -100,7 +100,9 @@ async function photoshop(bytes, name) {
     totalMemoryLimit: undefined
   });
   const profile = profileChunk(psd.imageResources?.iccProfile);
+  parentPort.postMessage({ progress: 10 });
   const region = await psdComposite(psd, profile);
+  parentPort.postMessage({ progress: 20 });
   const boards = [];
   const warnings = [];
   function collect(nodes, inheritedHidden = false) {
@@ -158,7 +160,23 @@ async function photoshop(bytes, name) {
       nodes: outside
     });
   const artboards = [];
+  function layerCount(nodes) {
+    return nodes.reduce((n, layer) => n + 1 + (layer.children ? layerCount(layer.children) : 0), 0);
+  }
+  const work = boards.map((b) => 1 + (b.hidden ? 0 : layerCount(b.nodes)));
+  const total = work.reduce((a, b) => a + b, 0);
+  let completed = 0,
+    lastProgress = 20;
+  function advance(units) {
+    completed += units;
+    const percent = 20 + Math.floor((70 * completed) / total);
+    if (percent > lastProgress) {
+      parentPort.postMessage({ progress: percent });
+      lastProgress = percent;
+    }
+  }
   for (const { nodes, ...board } of boards) {
+    const boardEnd = completed + work[artboards.length];
     const preview = await region({
       left: board.x,
       top: board.y,
@@ -172,10 +190,18 @@ async function photoshop(bytes, name) {
     const isolatedPreview = boards.length === 1 && board.id === 'image' ? preview : undefined;
     const slices = board.hidden
       ? []
-      : await psdSlices(nodes, board, warnings, profile, isolatedPreview, {
-          angle: psd.imageResources?.globalAngle ?? 120,
-          altitude: psd.imageResources?.globalAltitude ?? 30
-        });
+      : await psdSlices(
+          nodes,
+          board,
+          warnings,
+          profile,
+          isolatedPreview,
+          {
+            angle: psd.imageResources?.globalAngle ?? 120,
+            altitude: psd.imageResources?.globalAltitude ?? 30
+          },
+          () => advance(1)
+        );
     artboards.push({
       ...board,
       preview,
@@ -183,6 +209,7 @@ async function photoshop(bytes, name) {
       layers: boardLayers(nodes, board),
       slices
     });
+    advance(boardEnd - completed);
   }
   return { artboards, composite: region({ left: 0, top: 0, width, height }), warnings };
 }

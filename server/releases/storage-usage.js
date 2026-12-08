@@ -64,7 +64,7 @@ export function projectStats(s, pid, drafts) {
   const counts = s.one(
     `WITH visible AS (SELECT r.doc,r.number,r.parentNumber FROM releases r WHERE ${where})
      SELECT count(*) AS releases,
-       count(DISTINCT CASE WHEN lower(d.name) LIKE '%.psd' THEN d.id END) AS psds,
+       count(DISTINCT CASE WHEN lower(d.name) LIKE '%.psd' OR lower(d.name) LIKE '%.psb' THEN d.id END) AS psds,
        count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM visible child
          WHERE child.doc=v.doc AND child.parentNumber=v.number)) AS branches
      FROM visible v JOIN documents d ON d.id=v.doc`,

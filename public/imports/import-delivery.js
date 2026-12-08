@@ -1,6 +1,5 @@
 import {
   api,
-  apiUrl,
   appUrl,
   el,
   notice,
@@ -15,25 +14,28 @@ import {
 } from '../shared/ui.js';
 import { reviewImportScope } from './import-scope.js';
 import { filePicker } from './file-picker.js';
+import { prepareSource } from './source-reuse.js';
+import { refreshJobs, rememberJob } from './job-status.js';
 import { zipSync } from '../vendor/fflate.js';
 
-function uploadDesign(url, data, report) {
+function uploadDesign(ticket, data, report, reuse) {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
-    request.open('POST', apiUrl(url));
+    request.open('POST', appUrl(`/transfer/${ticket.id}/upload`));
+    request.setRequestHeader('X-Upload-Ticket', ticket.token);
     request.responseType = 'json';
     request.upload.onprogress = (event) => {
       if (event.lengthComputable)
-        report(`正在上传 ${Math.floor((event.loaded / event.total) * 100)}%`);
+        report(`${reuse || '正在上传'} ${Math.floor((event.loaded / event.total) * 100)}%`);
     };
-    request.upload.onload = () => report('上传完成，正在解析并保存草稿…');
+    request.upload.onload = () => report(`${reuse || '上传完成'}，正在处理草稿…`);
     request.onload = () => {
-      if (request.status >= 200 && request.status < 300 && request.response?.id)
+      if (request.status >= 200 && request.status < 300 && request.response?.job)
         resolve(request.response);
       else reject(Error(request.response?.error || `导入失败（HTTP ${request.status}）`));
     };
     request.onerror = () => reject(Error('连接中断，请刷新项目查看草稿是否已保存。'));
-    report('正在上传 0%');
+    report(reuse || '正在上传 0%');
     request.send(data);
   });
 }
@@ -54,6 +56,7 @@ export function importDelivery(
     ['folder', '导出文件夹']
   ]);
   const packageField = field('交付格式', packageFormat);
+  const native = el('div', null, 'native-import');
   const pluginDownload = el('div', null, 'photoshop-downloads');
   pluginDownload.append(
     link('下载 Photoshop 插件', appUrl('/photoshop/GameUI-Delivery.ccx'), 'text-link'),
@@ -85,6 +88,7 @@ export function importDelivery(
     archive.multiple = format === 'folder';
     archive.accept = standalone ? source.accept : format === 'zip' ? '.zip' : '';
     packageField.hidden = sourceField.label.hidden = pluginDownload.hidden = standalone;
+    native.hidden = !standalone;
     design.setAttribute('aria-pressed', String(standalone));
     pack.setAttribute('aria-pressed', String(!standalone));
     archiveField.setKind(format);
@@ -134,9 +138,8 @@ export function importDelivery(
     await onDone(result);
     notice(result.duplicate ? '内容相同，已定位现有版本' : '草稿已保存');
   }
-  form(body, latest ? '检查导入范围' : '导入为草稿', async (values) => {
+  function importOptions(values) {
     const data = new FormData();
-    const url = `/projects/${project.id}/import`;
     data.set('note', values.get('note'));
     if (doc) {
       data.set('doc', doc.id);
@@ -146,13 +149,36 @@ export function importDelivery(
     }
     if (editDraft) {
       data.set('editDraft', '1');
-      if (!archive.files.length) {
-        if (format !== 'image' && source.files.length) throw Error('请同时选择对应的交付包');
-        return saved(await api(url, data));
-      }
     }
     if (!doc && group.value === 'new') data.set('groupName', name.value);
     else if (!doc && group.value) data.set('groupId', group.value);
+    return data;
+  }
+  const url = `/projects/${project.id}/import`;
+  async function createJob(data, name) {
+    const ticket = await api(url + '/jobs', { ...Object.fromEntries(data), name });
+    rememberJob(ticket.id);
+    return ticket;
+  }
+  native.append(
+    button('后台上传…', async () => {
+      if (!note.reportValidity() || (!doc && group.value === 'new' && !name.reportValidity()))
+        return;
+      const ticket = await createJob(importOptions(new FormData(formNode)), doc?.name);
+      const transfer = new URL(appUrl(`/transfer/${ticket.id}/`), location.origin);
+      location.href = `gameui-upload://open/?url=${encodeURIComponent(transfer.href)}&token=${ticket.token}`;
+      close();
+      refreshJobs();
+    }),
+    link('安装 Windows 上传助手', appUrl('/tools/GameUI-Uploader.exe'), 'text-link'),
+    el('small', '网页上传期间请保持浏览器打开。需要关闭浏览器时，请用助手选文件。')
+  );
+  form(body, latest ? '检查导入范围' : '导入为草稿', async (values) => {
+    const data = importOptions(values);
+    if (editDraft && !archive.files.length) {
+      if (format !== 'image' && source.files.length) throw Error('请同时选择对应的交付包');
+      return saved(await api(url, data));
+    }
     if (format === 'folder') {
       const entries = Object.create(null);
       for (const f of archive.files)
@@ -185,11 +211,17 @@ export function importDelivery(
       fields.inert = true;
       const timer = setInterval(showStatus, 1000);
       try {
-        const result = await uploadDesign(url, data, (message) => {
+        const report = (message) => {
           phase = message;
           showStatus();
-        });
-        if (fields.closest('dialog[open]')) await saved(result);
+        };
+        const reuse = await prepareSource(url, data, archive.files[0], report);
+        const ticket = await createJob(importOptions(values), archive.files[0].name);
+        refreshJobs();
+        await uploadDesign(ticket, data, report, reuse);
+        if (fields.closest('dialog[open]')) close();
+        notice('文件已接收，正在后台解析');
+        refreshJobs();
       } finally {
         clearInterval(timer);
         fields.inert = false;
@@ -205,7 +237,8 @@ export function importDelivery(
     archiveField.label,
     sourceField.label,
     ...groupFields,
-    field('版本说明', note)
+    field('版本说明', note),
+    native
   );
   const formNode = fields.closest('form');
   formNode.className = 'delivery-import';
