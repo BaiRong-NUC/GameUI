@@ -1,4 +1,4 @@
-import { reject } from '../infra/storage.js';
+import { reject, text } from '../infra/storage.js';
 import { projectStats } from '../releases/storage-usage.js';
 
 function defaultLead(s, pid) {
@@ -60,6 +60,22 @@ export function installProjectLibrary(app, s, access, capabilities) {
   app.get('/api/projects/:pid/stats', (req, res) => {
     const role = access(req, req.params.pid);
     res.json(projectStats(s, req.params.pid, capabilities[role].includes('upload')));
+  });
+  app.patch('/api/projects/:pid', (req, res) => {
+    const { pid } = req.params;
+    const name = s.transaction(() => {
+      access(req, pid, 'rename');
+      const next = text(req.body?.name, '项目名称');
+      const { changes } = s.run(
+        'UPDATE projects SET name=? WHERE id=? AND name=?',
+        next,
+        pid,
+        req.body.previous ?? null
+      );
+      if (!changes) reject(409, '项目名称已变更，请刷新后重试');
+      return next;
+    });
+    res.json({ name });
   });
   app.patch('/api/projects/:pid/lead', (req, res) => {
     if (!req.user.admin) reject(403, '只有工作台管理员可以设置项目管理员');

@@ -231,7 +231,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await click(rootPage, '项目操作 ' + labels[1]);
   assert.deepEqual(
     await rootPage.locator('.project-actions:popover-open button').allTextContents(),
-    ['收藏', '置顶', '删除']
+    ['收藏', '置顶', '重命名', '删除']
   );
   await click(rootPage, '收藏 ' + labels[1]);
   await click(rootPage, '项目操作 ' + labels[2]);
@@ -303,9 +303,18 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await click(page, '项目操作 ' + labels[0]);
   assert.deepEqual(await page.locator('.project-actions:popover-open button').allTextContents(), [
     '收藏',
-    '置顶'
+    '置顶',
+    '重命名'
   ]);
-  await page.keyboard.press('Escape');
+  await click(page, '重命名项目 ' + labels[0]);
+  const renameField = page.getByRole('dialog').getByLabel('项目名称');
+  const original = await renameField.inputValue();
+  await renameField.fill('导航改名验证');
+  await click(page, '保存名称');
+  await click(page, '项目操作 导航改名验证');
+  await click(page, '重命名项目 导航改名验证');
+  await renameField.fill(original);
+  await click(page, '保存名称');
   await page.getByRole('button', { name: labels[0], exact: true }).dblclick();
   await page.locator('.project-header-meta .people-trigger').click();
   for (const name of ['沈青', '林舟'])

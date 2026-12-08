@@ -8,7 +8,7 @@ import { installMembers } from './members.js';
 
 const roles = ['designer', 'developer', 'viewer'];
 export const capabilities = {
-  owner: ['preview', 'slice', 'source', 'upload', 'confirm', 'invite', 'comment'],
+  owner: ['preview', 'slice', 'source', 'upload', 'confirm', 'invite', 'comment', 'rename'],
   designer: ['preview', 'slice', 'source', 'upload', 'confirm', 'comment'],
   developer: ['preview', 'slice', 'comment'],
   viewer: ['preview']

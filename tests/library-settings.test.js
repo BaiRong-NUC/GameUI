@@ -213,10 +213,17 @@ test('项目库、设置与旧库迁移', async (t) => {
     assert.deepEqual((await get('viewer', A)).lead, lead);
     await patch('root', A + '/members/' + viewer, { role: 'viewer' });
     await patch('root', A + '/lead', { uids: [designer, viewer] });
+    await patch('viewer', A, { previous: 'A', name: '  新名称  ' });
+    assert.equal((await get('root', A)).name, '新名称');
+    await patch('root', A, { previous: 'A', name: '过时修改' }, 409);
+    await patch('root', A, { previous: '新名称', name: '   ' }, 400);
+    await patch('root', A, { previous: '新名称', name: 'A' });
+    await patch('designer', B, { previous: 'B', name: '跨项目修改' }, 403);
     await get('designer', A + '/members');
     await get('viewer', A + '/members');
     await patch('root', A + '/lead', { uids: [viewer], previous: [root] }, 409);
     await patch('root', A + '/lead', { uids: [root] });
+    await patch('designer', A, { previous: 'A', name: '普通成员修改' }, 403);
     await get('designer', A + '/members', 403);
     await get('empty', A, 403);
     await get('designer', B, 403);

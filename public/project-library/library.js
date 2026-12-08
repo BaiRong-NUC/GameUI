@@ -3,6 +3,7 @@ import { projectPeople } from '../identity/avatars.js';
 import { projectManagers } from '../identity/roles.js';
 import { reviewProjectRemoval } from './project-removal.js';
 import { projectDetails } from './details.js';
+import { renameProject } from './new-project.js';
 
 const byName = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
 
@@ -201,6 +202,14 @@ export function projectLibrary(user, refresh, choose, create) {
         preferenceAction('favorites', '收藏', favorite),
         preferenceAction('pinned', '置顶', pinned.has(p.id))
       );
+      if (p.permissions.includes('rename')) {
+        const rename = button('重命名', () => {
+          menu.hidePopover();
+          renameProject(p, refresh);
+        });
+        rename.setAttribute('aria-label', `重命名项目 ${name}`);
+        menu.append(rename);
+      }
       const team = el('div', null, 'library-team');
       team.append(owner, projectPeople(p, user.admin ? refresh : undefined));
       const actionsRow = el('div', null, 'project-card-tools');
