@@ -62,7 +62,7 @@ test('项目邀请 → PS 导入 → 按素材去重 → 确认交付 → 历史
       { role: role === 'other' ? 'designer' : role },
       201
     );
-    await request(role, `/invites/${invite.token}/accept`, { name, password: '123' }, 400);
+    await request(role, `/invites/${invite.token}/accept`, { name, password: '' }, 400);
     await request(role, `/invites/${invite.token}/accept`, { name, password: passwords[role] });
     await request(role, `/invites/${invite.token}/accept`, {}, 404);
   }

@@ -162,3 +162,14 @@
     flex: none;
   }
 }
+.account-bar .profile-name {
+  background: transparent;
+  color: inherit;
+  border: 0;
+  padding: 2px;
+  min-width: 0;
+  text-align: start;
+}
+.account-bar .profile-name:hover { text-decoration: underline; }
+.name-inbox { display: grid; gap: 12px; }
+.name-inbox article { border: 1px solid var(--line); border-radius: 10px; padding: 14px; overflow-wrap: anywhere; }

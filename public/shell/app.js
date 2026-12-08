@@ -1,3 +1,4 @@
+import { requestName, nameInbox } from '../identity/name-requests.js';
 import { actionMenu } from '../shared/action-menu.js';
 import { signature } from '../identity/signature.js';
 import {
@@ -278,9 +279,13 @@ function profile(project) {
     el('span', user.admin || isOwner ? user.name : `${user.name} · ${role}`),
     ...roleBadges(user.admin, isOwner || isLead)
   );
+  const changeName = button('', () => requestName(user), 'profile-name');
+  changeName.title = '申请修改显示名';
+  changeName.setAttribute('aria-label', user.name + ' · 申请改名');
+  changeName.append(identity);
   footer.append(
     avatar(user),
-    identity,
+    changeName,
     button(
       '退出',
       async () => {
@@ -321,6 +326,7 @@ function render(selectedSlice) {
       nav.append(currentPage);
       if (canManage) nav.append(settingsButton());
     }
+    if (user.admin) nav.append(button('信箱', () => nameInbox(boot)));
     inner.append(brand(), nav, profile());
     top.append(inner);
     root.append(top, state.page === 'settings' ? settings : navigation.panel);
@@ -347,6 +353,7 @@ function render(selectedSlice) {
     crumb = el('span', '设计工作台　 /　 ' + projectLabel, 'crumb');
   const headerMeta = el('div', null, 'project-header-meta');
   headerMeta.append(projectPeople(project, user.admin ? refreshAccess : undefined));
+  if (user.admin) headerMeta.append(button('信箱', () => nameInbox(boot)));
   if (canManage) headerMeta.append(settingsButton());
   header.append(crumb, headerMeta);
   main.append(header);

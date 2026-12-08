@@ -4,6 +4,7 @@ import { installProjectCreation } from '../projects/projects.js';
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { digest, reject, text } from '../infra/storage.js';
 
+import { installNameRequests } from './name-requests.js';
 import { installMembers } from './members.js';
 
 const roles = ['designer', 'developer', 'viewer'];
@@ -14,13 +15,13 @@ export const capabilities = {
   viewer: ['preview']
 };
 function passwordHash(password) {
-  if (typeof password !== 'string' || password.length < 10 || password.length > 128)
-    reject(400, '密码长度须为 10–128 个字符');
+  if (typeof password !== 'string' || !password.length)
+    reject(400, '请输入密码');
   const salt = randomBytes(16).toString('hex');
   return salt + '.' + scryptSync(password, salt, 64).toString('hex');
 }
 function validPassword(password, stored) {
-  if (typeof password !== 'string' || password.length > 128) return false;
+  if (typeof password !== 'string' || !password.length) return false;
   const [salt, hash] = stored.split('.');
   return timingSafeEqual(scryptSync(password, salt, 64), Buffer.from(hash, 'hex'));
 }
@@ -81,7 +82,7 @@ export function installAuth(app, s) {
     if (++bucket.count > 25) reject(429, '尝试过于频繁，请稍后再试');
     attempts.set(key, bucket);
     const user = s.one(
-      'SELECT * FROM users WHERE name=? AND removed=0',
+      'SELECT * FROM users WHERE coalesce(loginName,name)=? AND removed=0',
       text(req.body.name, '账号')
     );
     if (!user || !validPassword(req.body.password, user.hash)) reject(401, '账号或密码有误');
@@ -93,7 +94,7 @@ export function installAuth(app, s) {
   });
   function registerAccount(data, existingMessage) {
     const name = text(data?.name, '账号');
-    const existing = s.one('SELECT removed FROM users WHERE name=?', name);
+    const existing = s.one('SELECT removed FROM users WHERE name=? OR loginName=?', name, name);
     if (existing)
       reject(409, existing.removed ? '该账号名已停用，请使用其他名称' : existingMessage);
     return s.insert('INSERT INTO users(name,hash) VALUES(?,?)', name, passwordHash(data.password));
@@ -194,6 +195,7 @@ export function installAuth(app, s) {
   }
   installProjectLibrary(app, s, access, capabilities);
   installMemberDirectory(app, s);
+  installNameRequests(app, s);
   installProjectCreation(app, s);
   app.post('/api/projects/:pid/invites', (req, res) => {
     access(req, req.params.pid, 'invite');

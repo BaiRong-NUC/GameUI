@@ -48,8 +48,7 @@ export function auth({ root, session, invitation, registrationToken, user, boot,
   name.autocomplete = 'username';
   password.autocomplete = invitation || session.setup ? 'new-password' : 'current-password';
   if (invitation || session.setup) {
-    password.minLength = 10;
-    password.placeholder = '至少 10 个字符';
+    password.placeholder = '输入密码';
   }
   let login = false;
   form(panel, invitation ? '设置密码并加入' : session.setup ? '建立工作台' : '登录', (v) => {
@@ -72,8 +71,7 @@ export function auth({ root, session, invitation, registrationToken, user, boot,
       modes.classList.toggle('existing', login);
       password.value = '';
       password.autocomplete = login ? 'current-password' : 'new-password';
-      password.minLength = login ? 1 : 10;
-      password.placeholder = login ? '输入已有账号的密码' : '至少 10 个字符';
+      password.placeholder = login ? '输入已有账号的密码' : '输入密码';
       submit.textContent = login ? '登录并加入' : '设置密码并加入';
       name.form.querySelector('.error').textContent = '';
     });

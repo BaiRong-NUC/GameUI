@@ -30,9 +30,7 @@ export async function registerWorkspaceAccount(panel, token, user, boot) {
   name.maxLength = 120;
   name.autocomplete = 'username';
   password.autocomplete = 'new-password';
-  password.minLength = 10;
-  password.maxLength = 128;
-  password.placeholder = '至少 10 个字符';
+  password.placeholder = '输入密码';
   form(panel, '注册并进入工作台', async (data) => {
     await api(endpoint + '/accept', Object.fromEntries(data));
     await finish();

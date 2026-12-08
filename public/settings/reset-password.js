@@ -27,11 +27,9 @@ export function resetPassword(account) {
     const control = input(name, 'password');
     Object.assign(control, {
       required: true,
-      minLength: 10,
-      maxLength: 128,
       autocomplete: 'new-password'
     });
-    control.placeholder = name === 'password' ? '10–128 个字符' : '再次输入新密码';
+    control.placeholder = name === 'password' ? '输入新密码' : '再次输入新密码';
     const row = el('div', null, 'password-row');
     const toggle = button('', () => {
       const reveal = control.type === 'password';

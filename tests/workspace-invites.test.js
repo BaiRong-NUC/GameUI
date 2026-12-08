@@ -88,7 +88,7 @@ test('工作台邀请注册与跨项目成员管理', async (t) => {
     const next = { password: randomUUID() };
     await request(401, 'anon', route, next, 'PUT');
     await request(403, 'manager', route, next, 'PUT');
-    await request(400, 'root', route, { password: '短' }, 'PUT');
+    await request(400, 'root', route, { password: '' }, 'PUT');
     await request(200, 'manager', '/projects');
     await request(200, 'root', route, next, 'PUT');
     await request(401, 'manager', '/projects');
@@ -120,7 +120,7 @@ test('工作台邀请注册与跨项目成员管理', async (t) => {
     await request(409, 'manager', accept(token), { name: '登录中', password });
     await request(409, 'anon', accept(token), { name: '旧库管理员', password });
     await request(400, 'anon', accept(token), { name: '', password });
-    await request(400, 'anon', accept(token), { name: '新成员', password: '短' });
+    await request(400, 'anon', accept(token), { name: '新成员', password: '' });
     const attempts = await Promise.all(
       ['新成员甲', '新成员乙'].map((name) => call(name, accept(token), { name, password }))
     );
