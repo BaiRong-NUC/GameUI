@@ -1,5 +1,6 @@
 import {
   api,
+  apiUrl,
   appUrl,
   el,
   notice,
@@ -15,6 +16,27 @@ import {
 import { reviewImportScope } from './import-scope.js';
 import { filePicker } from './file-picker.js';
 import { zipSync } from '../vendor/fflate.js';
+
+function uploadDesign(url, data, report) {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open('POST', apiUrl(url));
+    request.responseType = 'json';
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable)
+        report(`正在上传 ${Math.floor((event.loaded / event.total) * 100)}%`);
+    };
+    request.upload.onload = () => report('上传完成，正在解析并保存草稿…');
+    request.onload = () => {
+      if (request.status >= 200 && request.status < 300 && request.response?.id)
+        resolve(request.response);
+      else reject(Error(request.response?.error || `导入失败（HTTP ${request.status}）`));
+    };
+    request.onerror = () => reject(Error('连接中断，请刷新项目查看草稿是否已保存。'));
+    report('正在上传 0%');
+    request.send(data);
+  });
+}
 
 export function importDelivery(
   project,
@@ -150,6 +172,30 @@ export function importDelivery(
         data.set('reviewToken', token);
         await saved(await api(url, data));
       });
+    } else if (format === 'image') {
+      const originalLabel = submit.textContent;
+      const started = Date.now();
+      let phase = '';
+      const showStatus = () => {
+        status.textContent = `${phase} · ${Math.floor((Date.now() - started) / 1000)} 秒`;
+      };
+      submit.textContent = '导入中…';
+      dismiss.textContent = '关闭';
+      fields.inert = true;
+      const timer = setInterval(showStatus, 1000);
+      try {
+        const result = await uploadDesign(url, data, (message) => {
+          phase = message;
+          showStatus();
+        });
+        if (fields.closest('dialog[open]')) await saved(result);
+      } finally {
+        clearInterval(timer);
+        fields.inert = false;
+        dismiss.textContent = '取消';
+        status.textContent = '';
+        submit.textContent = originalLabel;
+      }
     } else await saved(await api(url, data));
   })(fields);
   fields.append(
@@ -165,7 +211,10 @@ export function importDelivery(
   const submit = formNode.querySelector('button[type=submit]');
   fields.append(formNode.querySelector('.error'));
   const footer = el('footer', null, 'delivery-footer');
-  footer.append(button('取消', close), submit);
+  const status = el('small', '', 'import-status');
+  status.setAttribute('role', 'status');
+  const dismiss = button('取消', close);
+  footer.append(status, dismiss, submit);
   formNode.append(footer);
   const packageDraft =
     editDraft &&
