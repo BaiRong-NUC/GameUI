@@ -157,6 +157,42 @@ async function pixels(board, id) {
   });
 }
 
+test('组样式保留在画板，子层保持透明边缘，剪贴去色合成到基底', async () => {
+  const {
+    artboards: [board]
+  } = await importPsd([
+    { id: 10, name: '背景', imageData: row([35, 35, 35, 35]) },
+    {
+      id: 11,
+      name: '带样式的组',
+      effects: { solidFill: [{ enabled: true, color: { r: 0, g: 0, b: 255 }, opacity: 1 }] },
+      children: [
+        {
+          id: 12,
+          name: '图标',
+          imageData: { width: 1, height: 1, data: Uint8ClampedArray.from([220, 80, 20, 128]) }
+        },
+        {
+          id: 13,
+          name: '去色',
+          clipping: true,
+          adjustment: {
+            type: 'hue/saturation',
+            master: { hue: 180, saturation: -100, lightness: 0 }
+          }
+        }
+      ]
+    }
+  ]);
+  const slice = board.slices.find((s) => s.layerId === 12);
+  assert.deepEqual(
+    [...(await sharp(Buffer.from(slice.bytes)).raw().toBuffer())],
+    [120, 120, 120, 128]
+  );
+  assert.match(board.layers.find((l) => l.layerId === 12).sliceWarning, /带样式的组/);
+  assert.equal(board.layers.find((l) => l.layerId === 13).coveredBySlice, true);
+});
+
 test('多图层 PSD 在透明底上生成带描边和投影的 PNG，坐标包含外部效果', async () => {
   const px = (value) => ({ units: 'Pixels', value });
   const foreground = {
