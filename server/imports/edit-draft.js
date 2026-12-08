@@ -12,7 +12,7 @@ export function checkDraftAnnotations(s, release, parsed) {
     if (
       board
         ? comment.x + comment.w > board.width || comment.y + comment.h > board.height
-        : parsed.scope !== 'selected'
+        : !['selected', 'layers'].includes(parsed.scope)
     )
       reject(409, '此次修改会使已有标注超出画板，请调整画板或先处理对应标注');
   }

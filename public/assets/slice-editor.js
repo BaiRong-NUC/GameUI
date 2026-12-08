@@ -74,9 +74,11 @@ export function sliceEditor(row, item, saved, onPreview) {
       onPreview({ ...size, x: item.x - dx, y: item.y - dy }, center);
     }
     hint.textContent =
-      w < item.width || h < item.height
-        ? '缩小画布会裁去边界外的像素。点击或拖动预览可设置中心点。'
-        : '点击或拖动预览可设置中心点，坐标从左上角起算。';
+      !x.validity.valid || !y.validity.valid
+        ? '原中心点超出新画布，请拖动预览重新定位。'
+        : w < item.width || h < item.height
+          ? '缩小画布会裁去边界外的像素。点击或拖动预览可设置中心点。'
+          : '点击或拖动预览可设置中心点，坐标从左上角起算。';
   }
   function changeCenter() {
     if (x.validity.valid && y.validity.valid)

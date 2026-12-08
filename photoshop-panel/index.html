@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body {
+        padding: 14px;
+        color: var(--uxp-host-text-color);
+      }
+      button {
+        display: block;
+        width: 100%;
+        margin-bottom: 8px;
+        padding: 8px;
+        border-radius: 6px;
+      }
+      #layers {
+        background: #245e46;
+        color: #fff;
+      }
+      p {
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <button id="layers">导出选中图层 / 组</button><button id="boards">导出所选画板</button>
+    <p id="status" role="status">在图层面板选中素材，导出 ZIP 后即可导入工作台。</p>
+    <script src="panel.js"></script>
+  </body>
+</html>

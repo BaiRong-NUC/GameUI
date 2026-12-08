@@ -1,3 +1,4 @@
+import { canvasPng } from '../assets/canvas.js';
 import { checkDraftAnnotations, saveDraft } from './edit-draft.js';
 import { importGroup } from '../documents/groups.js';
 import { safePath } from '../assets/asset-path.js';
@@ -24,7 +25,9 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical,
     paths = new Set(),
     previous = prior ? JSON.parse(prior.items) : [],
     selectedBoards =
-      prior && parsed.scope === 'selected' ? new Set(parsed.artboards.map((b) => b.id)) : null;
+      prior && ['selected', 'layers'].includes(parsed.scope)
+        ? new Set(parsed.artboards.map((b) => b.id))
+        : null;
   if (selectedBoards) {
     const error = outsideBoardMove(previous, parsed.artboards, selectedBoards);
     if (error) reject(409, error);
@@ -39,13 +42,59 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical,
         ? s.sources.save(bytes, previous.find((i) => i.kind === 'source')?.version, writes)
         : s.save(bytes, writes);
     const old = baseItems?.get(identity);
+    const priorSlice =
+      parsed.documentId &&
+      kind === 'slice' &&
+      previous.find((i) => i.kind === kind && i.key === key);
+    const metadataChanged =
+      priorSlice &&
+      (['name', 'path', 'board', 'x', 'y', 'width', 'height'].some(
+        (field) => priorSlice[field] !== fields[field]
+      ) ||
+        priorSlice.center?.x !== fields.center.x ||
+        priorSlice.center?.y !== fields.center.y);
     const version =
-      old && s.one('SELECT hash FROM versions WHERE id=?', old.version)?.hash === hash
+      old &&
+      !metadataChanged &&
+      s.one('SELECT hash FROM versions WHERE id=?', old.version)?.hash === hash
         ? { id: old.id, version: old.version, number: old.number }
-        : c.version(doc, kind, key, hash, user, note);
+        : c.version(doc, kind, key, hash, user, note, metadataChanged);
     items.push({ ...version, kind, key, ...fields });
   }
+  const archiveItem = previous.find((i) => i.kind === 'archive');
+  if (parsed.documentId && archiveItem && archiveItem.documentId !== parsed.documentId)
+    reject(409, '交付包来自其他 Photoshop 文档');
+  if (
+    parsed.documentId &&
+    prior &&
+    !archiveItem &&
+    previous.some((i) => i.kind === 'source') &&
+    previous.find((i) => i.kind === 'source').name !== parsed.document
+  )
+    reject(409, '交付包与已有源稿名称不一致');
   for (const b of parsed.artboards) {
+    let layers = [...b.texts, ...b.layers];
+    if (parsed.documentId) {
+      if (parsed.scope === 'layers') {
+        const oldBoard = previous.find((item) => item.kind === 'board' && item.key === b.id);
+        const incoming = new Set(layers.map((layer) => layer.layerId));
+        layers.push(...(oldBoard?.layers ?? []).filter((layer) => !incoming.has(layer.layerId)));
+      }
+      layers.sort((a, b) => (a.zOrder ?? 0) - (b.zOrder ?? 0));
+      // Exported groups already contain their descendants' appearance.
+      const keys = new Set(b.slices.map((slice) => String(slice.layerId)));
+      if (parsed.scope === 'layers')
+        for (const old of previous)
+          if (old.kind === 'slice' && old.board === b.id) keys.add(old.key);
+      const groups = new Set();
+      for (const layer of layers) {
+        const key = String(layer.layerId);
+        if (keys.has(key)) layer.sliceKey = key;
+        if (groups.has(layer.parentId)) layer.coveredBySlice = true;
+        if (layer.type === 'group' && (layer.coveredBySlice || keys.has(key)))
+          groups.add(layer.layerId);
+      }
+    }
     put('board', b.id, b.preview, {
       name: b.name,
       path: 'previews/' + b.id + '.png',
@@ -53,7 +102,7 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical,
       y: b.y,
       width: b.width,
       height: b.height,
-      layers: [...b.texts, ...b.layers]
+      layers
     });
     for (const slice of b.slices) {
       const name = safePath(slice.path);
@@ -66,7 +115,26 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical,
         x: slice.x,
         y: slice.y,
         width: slice.width,
-        height: slice.height
+        height: slice.height,
+        ...(parsed.documentId
+          ? {
+              center: slice.center ?? { x: slice.width / 2, y: slice.height / 2 },
+              sourceBounds: slice.sourceBounds ?? {
+                x: slice.x,
+                y: slice.y,
+                width: slice.width,
+                height: slice.height
+              },
+              padding: {
+                left: slice.paddingLeft ?? 0,
+                top: slice.paddingTop ?? 0,
+                right: slice.paddingRight ?? 0,
+                bottom: slice.paddingBottom ?? 0
+              },
+              webCanvas: slice.webCanvas,
+              customCenter: slice.customCenter
+            }
+          : {})
       });
     }
   }
@@ -88,10 +156,17 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical,
     const old = previous.find((i) => i.kind === 'source');
     if (old) items.push(old);
   }
+  if (parsed.zip)
+    put('archive', 'delivery', parsed.zip, {
+      name: parsed.document + '.zip',
+      path: parsed.document + '.zip',
+      documentId: parsed.documentId
+    });
   if (selectedBoards) {
     for (const old of previous) {
-      if (old.kind === 'source' || ids.has(old.kind + ':' + old.key)) continue;
-      if (outsideBoards(old, selectedBoards)) {
+      if (old.kind === 'source' || old.kind === 'archive' || ids.has(old.kind + ':' + old.key))
+        continue;
+      if (parsed.scope === 'layers' || outsideBoards(old, selectedBoards)) {
         if (old.kind === 'slice' && paths.has(old.path.toLowerCase()))
           reject(409, '新切图路径与保留画板的切图重名');
         items.push(old);
@@ -119,146 +194,175 @@ export function installImports(app, s, c, access) {
     access(req, req.params.pid, 'upload');
     next();
   };
-  app.post(
-    '/api/projects/:pid/import',
-    canUpload,
-    uploadDelivery,
-    async (req, res) => {
-      const { pid } = req.params,
-        archive = req.files.archive?.[0],
-        source = req.files.source?.[0],
-        note = text(req.body.note, '版本说明', 1000);
-      const raster = req.body.format === 'image';
-      const editing = req.body.editDraft === '1';
-      const existing = req.body.doc ? c.document(req, req.body.doc, 'upload').doc : null;
-      if (existing && existing.pid !== Number(pid)) reject(404, '目标文件不在当前项目');
-      function currentBase() {
-        const docAccess = existing && c.document(req, existing.id, 'upload');
-        const prior = existing
-          ? c.editingBase(existing.id, req.body.base, req.body.head, req.body.revision)
-          : null;
-        if (existing && !editing) c.requireNoDraft(existing.id);
-        if (editing) {
-          if (!prior || prior.confirmed) reject(409, '请选择未发布的草稿');
-          if (prior.author !== req.user.id && docAccess.role !== 'owner')
-            reject(403, '只有草稿作者或管理员可以编辑');
-          if (
-            s.one(
-              'SELECT id FROM releases WHERE doc=? AND parentNumber=?',
-              existing.id,
-              prior.number
-            )
-          )
-            reject(409, '此草稿已有后续版本，无法原位编辑');
-        }
-        return prior;
-      }
-      if (editing && !archive && !source) {
-        const result = s.transaction(() => {
-          const prior = currentBase();
-          if (prior.note !== note)
-            s.run('UPDATE releases SET note=?,revision=revision+1 WHERE id=?', note, prior.id);
-          return { id: prior.id, doc: prior.doc, number: prior.number };
-        });
-        return res.json(result);
-      }
-      if (raster && !source) reject(400, '请选择独立设计稿或图片');
-      if (!raster && !archive) reject(400, '请选择 PS 导出 ZIP 或文件夹');
-      if (source) sourceName(source);
-      const base = currentBase();
-      const previousSource =
-        base && !source ? JSON.parse(base.items).find((i) => i.kind === 'source') : null;
-      const metadataSource =
-        source?.buffer ?? (previousSource ? s.sources.read(c.hash(previousSource)) : undefined);
-      let parsed;
-      if (raster) {
-        parsed = await runWorker(new URL('./standalone-worker.js', import.meta.url), {
-          source: source.buffer,
-          name: sourceName(source)
-        });
+  app.post('/api/projects/:pid/import', canUpload, uploadDelivery, async (req, res) => {
+    const { pid } = req.params,
+      archive = req.files.archive?.[0],
+      source = req.files.source?.[0],
+      note = text(req.body.note, '版本说明', 1000);
+    const raster = req.body.format === 'image';
+    const editing = req.body.editDraft === '1';
+    const existing = req.body.doc ? c.document(req, req.body.doc, 'upload').doc : null;
+    if (existing && existing.pid !== Number(pid)) reject(404, '目标文件不在当前项目');
+    function currentBase() {
+      const docAccess = existing && c.document(req, existing.id, 'upload');
+      const prior = existing
+        ? c.editingBase(existing.id, req.body.base, req.body.head, req.body.revision)
+        : null;
+      if (existing && !editing) c.requireNoDraft(existing.id);
+      if (editing) {
+        if (!prior || prior.confirmed) reject(409, '请选择未发布的草稿');
+        if (prior.author !== req.user.id && docAccess.role !== 'owner')
+          reject(403, '只有草稿作者或管理员可以编辑');
         if (
-          base &&
-          parsed.artboards.every((b) => b.id === 'image') &&
-          !JSON.parse(base.items).some((i) => i.kind === 'board' && i.key === 'image')
+          s.one('SELECT id FROM releases WHERE doc=? AND parentNumber=?', existing.id, prior.number)
         )
-          reject(400, '此文档含 Photoshop 画板，请上传含画板的 PSD 或交付包');
-      } else
-        parsed = await runWorker(new URL('./delivery-worker.js', import.meta.url), {
-          archive: archive.buffer,
-          source: metadataSource
-        });
-      access(req, pid, 'upload');
-      currentBase();
-      if (!raster) {
-        const review = checkImportScope(req, parsed, base, archive.buffer, source);
-        if (review) return res.json({ review });
-      } else if (req.body.intent || req.body.scope || req.body.reviewToken)
-        reject(400, '独立设计文件无需选择画板范围');
-      const fingerprint = existing ? null : deliveryDigest(parsed, source);
-      const result = s.transaction(() => {
-        const role = access(req, pid, 'upload');
-        let targetGroup;
-        if (!existing) {
-          if (req.body.groupId) targetGroup = importGroup(s, pid, req.body, req.user.id, role);
-          const match = s.one(
-            'SELECT doc,release FROM initial_imports WHERE pid=? AND digest=?',
-            pid,
-            fingerprint
-          );
-          if (match) {
-            const current = s.one('SELECT groupId FROM documents WHERE id=?', match.doc);
-            if (
-              req.body.groupName ||
-              (req.body.groupId && Number(req.body.groupId) !== current.groupId)
-            )
-              reject(409, '此设计文件已在其他分组，请在文件列表中移动它');
-            return { doc: match.doc, id: match.release, duplicate: true };
-          }
-          if (!req.body.groupId) targetGroup = importGroup(s, pid, req.body, req.user.id, role);
-        }
-        const doc =
-          existing?.id ??
-          s.insert(
-            'INSERT INTO documents(id,pid,name,groupId,creatorId,creatorNumber) VALUES(?,?,?,?,?,?)',
-            s.nextNumber('documents', s.one('SELECT max(id) AS n FROM documents').n),
-            pid,
-            parsed.document,
-            targetGroup,
-            req.user.id,
-            s.one(
-              `INSERT INTO document_creator_counters(pid,uid,lastNumber) VALUES(?,?,1)
-               ON CONFLICT(pid,uid) DO UPDATE SET lastNumber=lastNumber+1 RETURNING lastNumber`,
-              pid,
-              req.user.id
-            ).lastNumber
-          );
-        const prior = currentBase();
-        if (editing) checkDraftAnnotations(s, prior.id, parsed);
-        const historical =
-          prior && req.body.head !== undefined && Number(req.body.head) !== prior.id;
-        const writes = new Map();
-        const items = importedItems(
-          s,
-          c,
-          doc,
-          parsed,
-          source,
-          prior,
-          req.user.id,
-          note,
-          historical || editing,
-          writes
-        );
-        const result = editing
-          ? saveDraft(s, prior, note, items)
-          : c.draft(doc, prior, items, req.user.id, note, historical ? prior.number : null);
-        if (!result.duplicate) recordStorageWrites(s, result.id, writes, editing);
-        if (!existing)
-          s.run('INSERT INTO initial_imports VALUES(?,?,?,?)', pid, fingerprint, doc, result.id);
-        return result;
-      });
-      if (source || editing) collect(s);
-      res.json({ ...result, warnings: parsed.warnings });
+          reject(409, '此草稿已有后续版本，无法原位编辑');
+      }
+      return prior;
     }
-  );
+    if (editing && !archive && !source) {
+      const result = s.transaction(() => {
+        const prior = currentBase();
+        if (prior.note !== note)
+          s.run('UPDATE releases SET note=?,revision=revision+1 WHERE id=?', note, prior.id);
+        return { id: prior.id, doc: prior.doc, number: prior.number };
+      });
+      return res.json(result);
+    }
+    if (raster && !source) reject(400, '请选择独立设计稿或图片');
+    if (!raster && !archive) reject(400, '请选择 PS 导出 ZIP 或文件夹');
+    if (source) sourceName(source);
+    const base = currentBase();
+    const previousSource =
+      base && !source ? JSON.parse(base.items).find((i) => i.kind === 'source') : null;
+    let parsed;
+    if (raster) {
+      parsed = await runWorker(new URL('./standalone-worker.js', import.meta.url), {
+        source: source.buffer,
+        name: sourceName(source)
+      });
+      if (
+        base &&
+        parsed.artboards.every((b) => b.id === 'image') &&
+        !JSON.parse(base.items).some((i) => i.kind === 'board' && i.key === 'image')
+      )
+        reject(400, '此文档含 Photoshop 画板，请上传含画板的 PSD 或交付包');
+    } else {
+      const worker = new URL('./delivery-worker.js', import.meta.url);
+      parsed = await runWorker(worker, {
+        archive: archive.buffer,
+        source: source?.buffer,
+        deferSource: !!previousSource
+      });
+      if (parsed.needsSource)
+        parsed = await runWorker(worker, {
+          archive: archive.buffer,
+          source: s.sources.read(c.hash(previousSource))
+        });
+      if (parsed.documentId) parsed.zip = archive.buffer;
+    }
+    access(req, pid, 'upload');
+    currentBase();
+    if (!raster) {
+      const review = checkImportScope(req, parsed, base, archive.buffer, source);
+      if (review) return res.json({ review });
+    } else if (req.body.intent || req.body.scope || req.body.reviewToken)
+      reject(400, '独立设计文件无需选择画板范围');
+    if (base && parsed.documentId) {
+      const oldSlices = new Map(
+        JSON.parse(base.items)
+          .filter((i) => i.kind === 'slice')
+          .map((i) => [i.key, i])
+      );
+      for (const board of parsed.artboards)
+        for (const slice of board.slices) {
+          const old = oldSlices.get(String(slice.layerId));
+          slice.sourceBounds = { x: slice.x, y: slice.y, width: slice.width, height: slice.height };
+          if (!old?.center) continue;
+          if (old.webCanvas || (old.webCanvas === undefined && !old.sourceBounds && old.center)) {
+            const png = await canvasPng(slice.bytes, slice, old.width, old.height);
+            slice.x -= Math.trunc((old.width - slice.width) / 2);
+            slice.y -= Math.trunc((old.height - slice.height) / 2);
+            Object.assign(slice, { width: old.width, height: old.height, webCanvas: true });
+            if (png) slice.bytes = png;
+          }
+          if (
+            old.customCenter ||
+            old.webCanvas ||
+            (!old.sourceBounds && old.webCanvas === undefined)
+          ) {
+            slice.center = old.center;
+            slice.customCenter = true;
+          }
+        }
+    }
+    const fingerprint = existing
+      ? null
+      : parsed.zip
+        ? digest(JSON.stringify([digest(archive.buffer), source ? digest(source.buffer) : null]))
+        : deliveryDigest(parsed, source);
+    const result = s.transaction(() => {
+      const role = access(req, pid, 'upload');
+      let targetGroup;
+      if (!existing) {
+        if (req.body.groupId) targetGroup = importGroup(s, pid, req.body, req.user.id, role);
+        const match = s.one(
+          'SELECT doc,release FROM initial_imports WHERE pid=? AND digest=?',
+          pid,
+          fingerprint
+        );
+        if (match) {
+          const current = s.one('SELECT groupId FROM documents WHERE id=?', match.doc);
+          if (
+            req.body.groupName ||
+            (req.body.groupId && Number(req.body.groupId) !== current.groupId)
+          )
+            reject(409, '此设计文件已在其他分组，请在文件列表中移动它');
+          return { doc: match.doc, id: match.release, duplicate: true };
+        }
+        if (!req.body.groupId) targetGroup = importGroup(s, pid, req.body, req.user.id, role);
+      }
+      const doc =
+        existing?.id ??
+        s.insert(
+          'INSERT INTO documents(id,pid,name,groupId,creatorId,creatorNumber) VALUES(?,?,?,?,?,?)',
+          s.nextNumber('documents', s.one('SELECT max(id) AS n FROM documents').n),
+          pid,
+          parsed.document,
+          targetGroup,
+          req.user.id,
+          s.one(
+            `INSERT INTO document_creator_counters(pid,uid,lastNumber) VALUES(?,?,1)
+               ON CONFLICT(pid,uid) DO UPDATE SET lastNumber=lastNumber+1 RETURNING lastNumber`,
+            pid,
+            req.user.id
+          ).lastNumber
+        );
+      const prior = currentBase();
+      if (editing) checkDraftAnnotations(s, prior.id, parsed);
+      const historical = prior && req.body.head !== undefined && Number(req.body.head) !== prior.id;
+      const writes = new Map();
+      const items = importedItems(
+        s,
+        c,
+        doc,
+        parsed,
+        source,
+        prior,
+        req.user.id,
+        note,
+        historical || editing,
+        writes
+      );
+      const result = editing
+        ? saveDraft(s, prior, note, items)
+        : c.draft(doc, prior, items, req.user.id, note, historical ? prior.number : null);
+      if (!result.duplicate) recordStorageWrites(s, result.id, writes, editing);
+      if (!existing)
+        s.run('INSERT INTO initial_imports VALUES(?,?,?,?)', pid, fingerprint, doc, result.id);
+      return result;
+    });
+    if (source || editing) collect(s);
+    res.json({ ...result, warnings: parsed.warnings });
+  });
 }

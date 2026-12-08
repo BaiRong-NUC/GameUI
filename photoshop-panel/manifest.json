@@ -1,0 +1,17 @@
+{
+  "manifestVersion": 5,
+  "id": "com.gameui.studio.delivery",
+  "name": "GameUI 交付",
+  "version": "1.0.0",
+  "main": "index.html",
+  "host": [{ "app": "PS", "minVersion": "24.4.0", "data": { "apiVersion": 2 } }],
+  "requiredPermissions": { "localFileSystem": "request" },
+  "entrypoints": [
+    {
+      "type": "panel",
+      "id": "delivery",
+      "label": { "default": "GameUI 交付" },
+      "minimumSize": { "width": 220, "height": 160 }
+    }
+  ]
+}

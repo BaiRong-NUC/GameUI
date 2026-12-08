@@ -26,7 +26,11 @@ export function outsideBoardMove(prior, artboards, boardIds) {
 export function checkImportScope(req, parsed, base, archive, source) {
   const { intent, scope, reviewToken } = req.body;
   if (intent !== undefined && intent !== 'review') reject(400, '无效的导入请求');
-  if (scope !== undefined && !scopes.includes(scope)) reject(400, '请选择有效的更新范围');
+  if (
+    scope !== undefined &&
+    !(scopes.includes(scope) || (scope === 'layers' && parsed.scope === 'layers'))
+  )
+    reject(400, '请选择有效的更新范围');
   if (parsed.scope && scope && parsed.scope !== scope) reject(400, '所选范围与清单声明冲突');
   if (!base) {
     if (intent || scope || reviewToken) reject(400, '首次建档无需核对已有画板');
@@ -67,10 +71,11 @@ export function checkImportScope(req, parsed, base, archive, source) {
   const names = new Map(prior.filter((i) => i.kind === 'board').map((i) => [i.key, i.name]));
   const choices = {};
   for (const choice of parsed.scope ? [parsed.scope] : scopes) {
-    const error =
-      choice === 'selected' ? outsideBoardMove(prior, parsed.artboards, boards) : undefined;
+    const error = choice !== 'full' ? outsideBoardMove(prior, parsed.artboards, boards) : undefined;
     if (error && (parsed.scope || scope) === choice) reject(409, error);
-    const removed = absent.filter((i) => choice === 'full' || !outsideBoards(i, boards));
+    const removed = absent.filter(
+      (i) => choice === 'full' || (choice === 'selected' && !outsideBoards(i, boards))
+    );
     choices[choice] = {
       error,
       removed: removed.map((i) => ({

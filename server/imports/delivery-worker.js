@@ -5,9 +5,12 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { unzipSync, strFromU8 } from 'fflate';
 import { createHash } from 'node:crypto';
 import { openImage } from '../infra/image.js';
-try {
-  const { layers: sourceLayers, preview: sourcePreview } = await readSource(workerData.source);
-  const archive = new Uint8Array(workerData.archive.buffer, workerData.archive.byteOffset, workerData.archive.byteLength);
+async function parse() {
+  const archive = new Uint8Array(
+    workerData.archive.buffer,
+    workerData.archive.byteOffset,
+    workerData.archive.byteLength
+  );
   const seen = new Set();
   const headers = unzipSync(archive, {
     filter: (f) => {
@@ -35,7 +38,7 @@ try {
   const m = JSON.parse(strFromU8(headers[manifestPath]).replace(/^\uFEFF/, ''));
   if (
     m.kind !== 'gameui-photoshop-delivery' ||
-    m.schemaVersion !== 1 ||
+    ![1, 2].includes(m.schemaVersion) ||
     typeof m.document !== 'string' ||
     !m.document ||
     m.document.length > 120 ||
@@ -43,7 +46,18 @@ try {
     !m.artboards.length
   )
     throw Error('不是有效的 GameUI Photoshop 交付包');
-  if (m.scope !== undefined && !['selected', 'full'].includes(m.scope))
+  const native = m.schemaVersion === 2;
+  if (
+    native &&
+    (typeof m.documentId !== 'string' ||
+      !m.documentId.trim() ||
+      m.documentId.length > 256 ||
+      !['selected', 'layers'].includes(m.scope))
+  )
+    throw Error('插件包缺少文档标识或选区范围');
+  if (!native && workerData.deferSource) return { needsSource: true };
+  const { layers: sourceLayers, preview: sourcePreview } = await readSource(workerData.source);
+  if (!native && m.scope !== undefined && !['selected', 'full'].includes(m.scope))
     throw Error('交付清单中的 scope 无效');
   const required = new Set();
   for (const board of m.artboards) {
@@ -89,7 +103,7 @@ try {
         previewWarnings.push(
           '画板「' +
             b.name +
-            '」的预览完全透明，请确认源画板是否为空；源稿有内容时请用新版脚本重新导出。'
+            '」的预览完全透明。请确认源画板是否为空，源稿有内容时请用 GameUI 交付插件重新导出。'
         );
     }
     const slices = [],
@@ -163,6 +177,16 @@ try {
         s.y + s.height - paddingBottom > b.height
       )
         throw Error('切图超出画板，请先调整 Photoshop 中的切图范围：' + s.name);
+      if (
+        native &&
+        s.center &&
+        (![s.center.x, s.center.y].every(Number.isFinite) ||
+          s.center.x < 0 ||
+          s.center.y < 0 ||
+          s.center.x > s.width ||
+          s.center.y > s.height)
+      )
+        throw Error('切图中心点无效');
       const img = await image(s.file);
       if (img.meta.width !== s.width || img.meta.height !== s.height)
         throw Error('切图实际尺寸与清单不一致：' + s.name);
@@ -205,7 +229,7 @@ try {
       width: b.width,
       height: b.height,
       preview: preview.bytes,
-      layers: layerMetadata(b.layers ?? sourceLayers.get(b.id) ?? [], b.width, b.height),
+      layers: layerMetadata(b.layers ?? sourceLayers.get(b.id) ?? [], b.width, b.height, native),
       slices,
       texts: (() => {
         if (b.texts === undefined) return [];
@@ -233,7 +257,16 @@ try {
             throw Error('文字样式无效');
           return {
             layerId: t.layerId,
-            name: 'text_' + t.layerId,
+            name: native ? String(t.name || '文字') : 'text_' + t.layerId,
+            ...(native
+              ? {
+                  parentId: t.parentId,
+                  depth: t.depth,
+                  hidden: !!t.hidden,
+                  zOrder: t.zOrder,
+                  alignment: String(t.alignment || '')
+                }
+              : {}),
             type: 'text',
             x: t.x,
             y: t.y,
@@ -255,15 +288,19 @@ try {
   );
   if (m.coordinateSpace !== 'document-pixels-to-artboard')
     warnings.unshift(
-      '此包由旧版脚本导出，可能存在画板内容偏移。请使用坐标修正版重新导出并追加版本。'
+      '此包缺少画板坐标标记，内容可能偏移。请使用 GameUI 交付插件重新导出并追加版本。'
     );
-  parentPort.postMessage({
+  return {
+    documentId: native ? m.documentId : null,
     document: m.document,
     sourcePreview,
     scope: m.scope ?? null,
     artboards,
     warnings
-  });
+  };
+}
+try {
+  parentPort.postMessage(await parse());
 } catch (e) {
   parentPort.postMessage({ error: e.message });
 }

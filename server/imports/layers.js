@@ -1,4 +1,4 @@
-export function layerMetadata(layers, width, height) {
+export function layerMetadata(layers, width, height, native = false) {
   if (!Array.isArray(layers)) throw Error('普通图层清单无效');
   const seen = new Set();
   return layers.map((layer) => {
@@ -7,8 +7,7 @@ export function layerMetadata(layers, width, height) {
       !Number.isSafeInteger(layerId) ||
       seen.has(layerId) ||
       ![x, y, w, h].every(Number.isFinite) ||
-      w <= 0 ||
-      h <= 0 ||
+      (native ? w < 0 || h < 0 : w <= 0 || h <= 0) ||
       x < 0 ||
       y < 0 ||
       x + w > width ||
@@ -18,7 +17,18 @@ export function layerMetadata(layers, width, height) {
     seen.add(layerId);
     return {
       layerId,
-      type: 'layer',
+      type:
+        native && ['group', 'shape', 'smart-object', 'adjustment'].includes(layer.type)
+          ? layer.type
+          : 'layer',
+      ...(native
+        ? {
+            parentId: layer.parentId,
+            depth: layer.depth,
+            hidden: !!layer.hidden,
+            zOrder: layer.zOrder
+          }
+        : {}),
       name: String(layer.name || '图层').slice(0, 160),
       x,
       y,

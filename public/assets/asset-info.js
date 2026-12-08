@@ -1,5 +1,5 @@
 import { apiUrl } from '../shared/ui.js';
-export const kindName = { board: '画板', slice: '切图', source: '源稿' };
+export const kindName = { board: '画板', slice: '切图', source: '源稿', archive: '交付包' };
 export function standaloneImage(row) {
   if (row.items.some((item) => item.kind === 'slice')) return;
   return row.items.find(

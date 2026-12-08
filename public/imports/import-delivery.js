@@ -54,7 +54,11 @@ export function importDelivery(
     ['folder', '导出文件夹']
   ]);
   const packageField = field('交付格式', packageFormat);
-  const script = link('下载 Photoshop 导出脚本', appUrl('/photoshop/GameUI-Export.jsx'), 'text-link');
+  const pluginDownload = el('div', null, 'photoshop-downloads');
+  pluginDownload.append(
+    link('下载 Photoshop 插件', appUrl('/photoshop/GameUI-Delivery.ccx'), 'text-link'),
+    el('small', 'Photoshop 24.4 或更高版本。双击安装，在「插件 → GameUI 交付」导出 ZIP。', 'muted')
+  );
   const types = el('div', null, 'delivery-types');
   types.setAttribute('role', 'group');
   types.setAttribute('aria-label', '导入方式');
@@ -80,7 +84,7 @@ export function importDelivery(
     archive.toggleAttribute('webkitdirectory', format === 'folder');
     archive.multiple = format === 'folder';
     archive.accept = standalone ? source.accept : format === 'zip' ? '.zip' : '';
-    packageField.hidden = sourceField.label.hidden = script.hidden = standalone;
+    packageField.hidden = sourceField.label.hidden = pluginDownload.hidden = standalone;
     design.setAttribute('aria-pressed', String(standalone));
     pack.setAttribute('aria-pressed', String(!standalone));
     archiveField.setKind(format);
@@ -94,7 +98,7 @@ export function importDelivery(
   const context = el('div', null, 'import-context');
   context.append(
     el('strong', doc ? `${project.name} / ${doc.name}` : `目标项目 · ${project.name}`),
-    script
+    pluginDownload
   );
   const fields = el('section', null, 'delivery-fields');
   fields.append(context);

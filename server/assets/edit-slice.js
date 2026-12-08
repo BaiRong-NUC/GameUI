@@ -1,4 +1,4 @@
-import { openImage } from '../infra/image.js';
+import { canvasPng } from './canvas.js';
 import { reject } from '../infra/storage.js';
 import { checkRevision, itemFor } from '../releases/catalog.js';
 import { saveDraft } from '../imports/edit-draft.js';
@@ -28,7 +28,8 @@ export function installSliceEditor(app, s, c) {
       /\.(png|jpe?g|webp)$/i.test(item.name) &&
       !base.items.some((asset) => asset.kind === 'slice');
     if (item.kind !== 'slice' && !standalone) reject(400, '请选择独立切图');
-    if (![width, height].every(n => Number.isSafeInteger(n) && n > 0)) reject(400, '宽高须为正整数');
+    if (![width, height].every((n) => Number.isSafeInteger(n) && n > 0))
+      reject(400, '宽高须为正整数');
     if (
       !center ||
       ![center.x, center.y].every(Number.isFinite) ||
@@ -41,26 +42,7 @@ export function installSliceEditor(app, s, c) {
 
     const dx = Math.trunc((width - item.width) / 2),
       dy = Math.trunc((height - item.height) / 2);
-    let png;
-    if (width !== item.width || height !== item.height) {
-      let pipeline = openImage(c.file(item)).ensureAlpha();
-      if (width < item.width || height < item.height)
-        pipeline = pipeline.extract({
-          left: Math.max(0, -dx),
-          top: Math.max(0, -dy),
-          width: Math.min(width, item.width),
-          height: Math.min(height, item.height)
-        });
-      if (width > item.width || height > item.height)
-        pipeline = pipeline.extend({
-          left: Math.max(0, dx),
-          right: Math.max(0, width - item.width - dx),
-          top: Math.max(0, dy),
-          bottom: Math.max(0, height - item.height - dy),
-          background: { r: 0, g: 0, b: 0, alpha: 0 }
-        });
-      png = await pipeline.png().toBuffer();
-    }
+    const png = await canvasPng(c.file(item), item, width, height);
     const result = s.transaction(() => {
       const current = editable();
       const prior = c.latest(current.doc);
@@ -80,6 +62,8 @@ export function installSliceEditor(app, s, c) {
           y: item.y - dy,
           width,
           height,
+          webCanvas: !!(item.webCanvas || width !== item.width || height !== item.height),
+          customCenter: true,
           center: { x: center.x, y: center.y }
         }
       );

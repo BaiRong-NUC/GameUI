@@ -78,3 +78,8 @@
   content: '✓';
   border: 0;
 }
+.photoshop-downloads:not([hidden]) {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}

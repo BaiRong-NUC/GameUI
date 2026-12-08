@@ -9,7 +9,11 @@ export function reviewImportScope(review, documentName, save) {
     summary = el('section', null, 'scope-removals');
   summary.setAttribute('aria-live', 'polite');
   let choice = review.scope;
-  if (choice) choices.append(el('legend', '交付清单已声明范围'), el('strong', labels[choice]));
+  if (choice)
+    choices.append(
+      el('legend', '交付清单已声明范围'),
+      el('strong', choice === 'layers' ? '仅更新选中图层' : labels[choice])
+    );
   else {
     choices.append(el('legend', '旧交付包未声明范围，请选择'));
     for (const [value, label] of Object.entries(labels)) {
@@ -45,9 +49,11 @@ export function reviewImportScope(review, documentName, save) {
     summary.append(
       el(
         'p',
-        choice === 'selected'
-          ? '保留包外画板；包内画板缺少的原切图会从新草稿移除。'
-          : '按照本包重建画板清单，包内缺少的原画板和切图会从新草稿移除。'
+        choice === 'layers'
+          ? '按图层 ID 更新，保留其他切图。'
+          : choice === 'selected'
+            ? '保留包外画板；包内画板缺少的原切图会从新草稿移除。'
+            : '按照本包重建画板清单，包内缺少的原画板和切图会从新草稿移除。'
       )
     );
     const boards = removed.filter((i) => i.kind === 'board').length;

@@ -12,6 +12,7 @@ export function installAssetDownloads(app, s, c) {
   app.get('/api/releases/:id/assets/:aid/preview', async (req, res) => {
     const row = c.release(req, req.params.id),
       item = itemFor(row, req.params.aid);
+    if (item.kind === 'archive') reject(404, '交付包没有图片预览');
     if (item.kind === 'source') {
       const preview = s.one('SELECT hash FROM source_previews WHERE version=?', item.version);
       if (!preview) reject(404, '该源稿没有可读取的合成预览');
@@ -112,7 +113,7 @@ export function installAssetDownloads(app, s, c) {
         release: r.id,
         releaseNumber: r.number,
         path: i.path,
-        hasPreview: i.kind !== 'source' || !!i.hasPreview
+        hasPreview: !['archive', 'source'].includes(i.kind) || !!i.hasPreview
       });
     }
     res.json(history);

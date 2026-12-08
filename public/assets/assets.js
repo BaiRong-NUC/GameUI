@@ -11,7 +11,7 @@ function assetCard(row, item, permissions, change, onPick, openSlice) {
     const thumbnail = image(assetUrl(row.id, item.id), item.name);
     thumbnail.loading = 'lazy';
     preview.append(thumbnail);
-  } else preview.append(el('strong', '源稿'));
+  } else preview.append(el('strong', item.kind === 'archive' ? 'ZIP' : '源稿'));
   const info = el('div', null, 'asset-info');
   const meta = el('div', null, 'asset-meta');
   const badge = el(
@@ -49,7 +49,7 @@ export function assetView(parent, row, permissions, versionPicker, openSlice) {
     for (const item of row.summary[type]) changes.set(item.id, type);
   const boards = row.items.filter((item) => item.kind === 'board');
   const slices = row.items.filter((item) => item.kind === 'slice');
-  const sources = row.items.filter((item) => item.kind === 'source');
+  const sources = row.items.filter((item) => ['source', 'archive'].includes(item.kind));
   if (sources.length) {
     const section = el('section', null, 'asset-sources');
     section.append(el('h2', '交付源稿'));
