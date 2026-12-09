@@ -78,7 +78,7 @@ async function documentIdentity(doc) {
   const id =
     /xmpMM:DocumentID\s*=\s*["']([^"']+)/i.exec(xml)?.[1] ||
     /<xmpMM:DocumentID>([^<]+)/i.exec(xml)?.[1];
-  if (!id) throw Error('请先保存 PSD / PSB，再导出交付包以关联文档。');
+  if (!id) throw Error('请先保存一次 PSD / PSB，以便工作台关联这份设计稿。');
   return id;
 }
 
@@ -328,22 +328,28 @@ async function save(scope, direct = false) {
     temp = await folder.createFile(`render-${Date.now()}.png`, { overwrite: true });
     const { bytes, count } = await core.executeAsModal(
       (ctx) => exportSelection(doc, selected, scope, temp, ctx),
-      { commandName: '导出 GameUI 交付包' }
+      { commandName: direct ? '识别选中素材' : '导出选中素材' }
     );
     if (direct) {
       status.textContent = '正在上传选中素材…';
       await workbench.upload(destination, bytes);
-      status.textContent = `已上传 ${count} 张切图，可在工作台查看解析进度和草稿。`;
+      status.textContent = `已向「${destination.body.name}」发送 ${count} 张切图。解析完成后可在工作台查看草稿。`;
     } else {
       await target.write(bytes.buffer, { format: formats.binary });
       status.textContent = `已导出 ${target.name}，可在工作台导入。`;
     }
   } catch (err) {
-    status.textContent = `导出未完成：${err.message}`;
+    status.textContent = `${direct ? '发送' : '导出'}未完成：${err.message}`;
   } finally {
     if (temp) await temp.delete();
   }
 }
+document.getElementById('offline-toggle').onclick = (event) => {
+  const exportsPanel = document.getElementById('exports');
+  const open = exportsPanel.style.display === 'none';
+  exportsPanel.style.display = open ? 'block' : 'none';
+  event.currentTarget.setAttribute('aria-expanded', String(open));
+};
 document.getElementById('layers').onclick = () => workbench.run(() => save('layers'));
 document.getElementById('send').onclick = () => workbench.run(() => save('auto', true));
 document.getElementById('boards').onclick = () => workbench.run(() => save('selected'));
