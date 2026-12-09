@@ -8,18 +8,33 @@
   flex-wrap: wrap;
 }
 .asset-heading {
+  container: slice-toolbar / inline-size;
   justify-content: space-between;
-  padding-bottom: 16px;
+  gap: 12px 20px;
+  margin-bottom: 14px;
+}
+.asset-heading > .asset-controls {
+  flex: 1 1 0;
+  min-width: 0;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+.asset-heading :is(select, .button),
+.slice-search input[type='search'] {
+  height: 38px;
+  border-radius: 8px;
 }
 .slice-search {
   position: relative;
-  flex: 1 1 210px;
-  max-width: 100%;
+  display: flex;
+  min-width: 0;
+  flex: 0 1 240px;
 }
-.slice-search input {
+.slice-search input[type='search'] {
   width: 100%;
   min-width: 0;
-  padding-left: 34px;
+  padding-inline-start: 36px;
   transition:
     border-color 150ms,
     box-shadow 150ms;
@@ -47,6 +62,34 @@
 .slice-search input:focus {
   border-color: var(--forest);
   box-shadow: 0 0 0 3px #23725220;
+}
+@container slice-toolbar (max-width: 850px) {
+  .asset-heading > .asset-controls {
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+  .slice-search {
+    flex: 1 1 0;
+  }
+}
+@container slice-toolbar (max-width: 620px) {
+  .asset-heading > .asset-controls {
+    flex-wrap: wrap;
+  }
+  .slice-search {
+    flex-basis: 100%;
+  }
+  .asset-heading .button {
+    margin-inline-start: auto;
+  }
+}
+@container slice-toolbar (max-width: 410px) {
+  .asset-heading select {
+    flex: 1 1 0;
+  }
+  .asset-heading .button {
+    flex-basis: 100%;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .slice-search input {

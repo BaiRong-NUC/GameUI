@@ -127,6 +127,27 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
   await boardHeading.waitFor();
   assert.equal(await boardHeading.evaluate((heading) => heading.parentElement.open), false);
   const search = page.getByRole('searchbox', { name: '搜索切图、画板或图层编号' });
+  const toolbar = page.locator('.asset-heading');
+  for (const width of [1200, 700, 500, 320]) {
+    const layout = await toolbar.evaluate((header, width) => {
+      header.style.width = `${width}px`;
+      const controls = [...header.querySelectorAll('input, select, a.button')];
+      const boxes = controls.map((control) => control.getBoundingClientRect());
+      return {
+        rows: boxes.map((box) => Math.round(box.top - boxes[0].top)),
+        fits: header.scrollWidth <= width,
+        textInset: parseFloat(getComputedStyle(controls[0]).paddingLeft)
+      };
+    }, width);
+    assert.ok(layout.fits && layout.textInset >= 32);
+    if (width >= 700) assert.deepEqual(layout.rows, [0, 0, 0, 0]);
+    else {
+      assert.ok(layout.rows[1] > 0);
+      assert.equal(layout.rows[1], layout.rows[2]);
+      assert.equal(layout.rows[3] === layout.rows[2], width === 500);
+    }
+  }
+  await toolbar.evaluate((header) => header.style.removeProperty('width'));
   await search.fill('备用');
   assert.equal(await page.locator('.asset-grid .asset-card').count(), 1);
   await hiddenCard.waitFor();
