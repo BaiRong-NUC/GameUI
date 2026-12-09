@@ -1,3 +1,4 @@
+import { storageDashboard } from '../project-library/storage-dashboard.js';
 import { requestName, nameInbox } from '../identity/name-requests.js';
 import { actionMenu } from '../shared/action-menu.js';
 import { signature } from '../identity/signature.js';
@@ -150,6 +151,8 @@ function navigate(pid, page = pid ? 'project' : 'library') {
   for (const key of ['doc', 'version', 'tab']) url.searchParams.delete(key);
   if (pid) url.searchParams.set('project', pid);
   else url.searchParams.delete('project');
+  if (page === 'storage') url.searchParams.set('dashboard', 'storage');
+  else url.searchParams.delete('dashboard');
   if (page === 'settings') url.searchParams.set('settings', 'members');
   else url.searchParams.delete('settings');
   if (url.href !== location.href) {
@@ -167,7 +170,9 @@ function applyLocation() {
     raw = query.get('project');
   const project = projects.find((p) => String(p.id) === raw);
   let page = query.get('settings') === 'members' ? 'settings' : project ? 'project' : 'library';
+  if (query.get('dashboard') === 'storage') page = 'storage';
   if (
+    (page === 'storage' && !user.admin) ||
     (raw !== null && !project) ||
     (page === 'settings' && !user.admin && !managedProjects().length)
   ) {
@@ -323,22 +328,25 @@ function render(selectedSlice) {
     const nav = el('nav', null, 'workspace-nav');
     nav.setAttribute('aria-label', '工作台导航');
     const inSettings = state.page === 'settings';
-    const currentPage = el('span', inSettings ? '设置' : '项目库');
+    const dashboard = state.page === 'storage';
+    const currentPage = el('span', dashboard ? '数据大屏' : inSettings ? '设置' : '项目库');
     currentPage.setAttribute('aria-current', 'page');
-    if (inSettings) {
+    if (inSettings || dashboard) {
       nav.append(
         button('项目库', () => navigate(null)),
         currentPage
       );
+      if (dashboard) nav.append(settingsButton());
       if (project) nav.append(button('返回项目', () => navigate(project.id)));
     } else {
       nav.append(currentPage);
       if (canManage) nav.append(settingsButton());
     }
+    if (user.admin && !dashboard) nav.append(button('数据大屏', () => navigate(null, 'storage')));
     if (user.admin) nav.append(button('信箱', () => nameInbox(boot)));
     inner.append(brand(), nav, profile());
     top.append(inner);
-    root.append(top, state.page === 'settings' ? settings : navigation.panel);
+    root.append(top, dashboard ? storageDashboard() : inSettings ? settings : navigation.panel);
     return;
   }
   const app = el('div', null, 'shell'),

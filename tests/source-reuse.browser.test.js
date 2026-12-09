@@ -192,4 +192,50 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
     ).status(),
     404
   );
+  const group = await post(project + '/groups', { data: { name: '新起点' } });
+  const usage = async () => (await ctx.request.get('/api/admin/storage')).json();
+  const before = await usage();
+  const original = { name: 'HOME_1.psb', mimeType: 'application/octet-stream', buffer: psb };
+  const copy = await post(endpoint, {
+    multipart: { groupId: String(group.id), source: original, format: 'image' }
+  });
+  assert.notEqual(copy.doc, first.doc);
+  assert.equal(copy.number, 1);
+  assert.equal(
+    (
+      await post(endpoint, {
+        multipart: { groupId: String(group.id), source: original, format: 'image' }
+      })
+    ).doc,
+    copy.doc
+  );
+  await post(`/projects/${other.id}/import`, { multipart: { source: original, format: 'image' } });
+  const after = await usage();
+  assert.equal(after.projectBytes, before.projectBytes);
+  assert.ok(after.projects.find((p) => p.id === other.id).bytes > 0);
+  assert.equal(after.projectBytes + after.free + after.other, after.total);
+  await post(endpoint, {
+    multipart: {
+      doc: String(copy.doc),
+      base: String(copy.id),
+      editDraft: '1',
+      source: { ...original, buffer: changed },
+      format: 'image'
+    }
+  });
+  const originalRow = await (await ctx.request.get(`/api/releases/${first.id}`)).json();
+  const originalAsset = originalRow.items.find((i) => i.kind === 'source');
+  const originalUrl = `/api/releases/${first.id}/assets/${originalAsset.id}/file`;
+  assert.deepEqual(await (await ctx.request.get(originalUrl)).body(), psb);
+  const removal = await (await ctx.request.get(`/api/documents/${copy.doc}/removal`)).json();
+  assert.ok(
+    (
+      await ctx.request.delete(`/api/documents/${copy.doc}`, { data: { token: removal.token } })
+    ).ok()
+  );
+  assert.deepEqual(await (await ctx.request.get(originalUrl)).body(), psb);
+  await page.goto('/');
+  await page.getByRole('button', { name: '数据大屏' }).click();
+  await page.getByRole('heading', { name: '各项目存储占比' }).waitFor();
+  await page.getByText('服务器内文件', { exact: true }).waitFor();
 });

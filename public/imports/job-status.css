@@ -2,7 +2,7 @@
   position: fixed;
   right: 20px;
   bottom: 18px;
-  width: min(290px, 90vw);
+  width: min(440px, calc(100vw - 40px));
   z-index: 12;
   display: grid;
   gap: 8px;

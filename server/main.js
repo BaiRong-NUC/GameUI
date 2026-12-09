@@ -2,7 +2,8 @@ import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { openStore } from './infra/storage.js';
+import { runWorker } from './infra/run-worker.js';
+import { openStore, reject } from './infra/storage.js';
 import { installAuth } from './identity/auth.js';
 import { catalog } from './releases/catalog.js';
 import { installUnity } from './releases/unity.js';
@@ -50,6 +51,16 @@ installPacks(app, store, repository);
 installReleaseRemoval(app, store, repository);
 installProjectRemoval(app, store);
 installUnity(app, store, repository);
+let storageRequest;
+app.get('/api/admin/storage', async (req, res) => {
+  if (!req.user.admin) reject(403, '只有工作台管理员可以查看存储数据');
+  storageRequest ??= runWorker(new URL('./releases/storage-worker.js', import.meta.url), {
+    directory
+  }).finally(() => {
+    storageRequest = undefined;
+  });
+  res.set('Cache-Control', 'no-store').json(await storageRequest);
+});
 app.use('/api', (req, res) => res.status(404).json({ error: '接口不存在' }));
 app.use(legacyPublicPaths);
 app.use(express.static(path.join(root, 'public'), { index: 'index.html' }));

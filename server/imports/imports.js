@@ -191,9 +191,20 @@ export function installImports(app, s, c, access) {
   s.run(
     'CREATE TABLE IF NOT EXISTS source_previews(version INTEGER PRIMARY KEY REFERENCES versions,hash TEXT NOT NULL)'
   );
-  s.run(
-    'CREATE TABLE IF NOT EXISTS initial_imports(pid INTEGER,digest TEXT,doc INTEGER REFERENCES documents,release INTEGER REFERENCES releases,PRIMARY KEY(pid,digest))'
-  );
+  s.transaction(() => {
+    const columns = s.all('PRAGMA table_info(initial_imports)');
+    const legacy = columns.some((column) => column.name === 'pid' && column.pk);
+    if (legacy) s.run('ALTER TABLE initial_imports RENAME TO legacy_initial_imports');
+    s.run(`CREATE TABLE IF NOT EXISTS initial_imports(pid INTEGER,digest TEXT,
+      doc INTEGER PRIMARY KEY REFERENCES documents,release INTEGER REFERENCES releases)`);
+    if (legacy) {
+      s.run(
+        'INSERT INTO initial_imports SELECT pid,digest,doc,release FROM legacy_initial_imports'
+      );
+      s.run('DROP TABLE legacy_initial_imports');
+    }
+    s.run('CREATE INDEX IF NOT EXISTS initial_import_digest ON initial_imports(pid,digest)');
+  });
   const canUpload = (req, res, next) => {
     access(req, req.params.pid, 'upload');
     next();
@@ -364,24 +375,20 @@ export function createImporter(s, c, access) {
         reject(409, '复用的解析版本已变化，请重新提交');
       let targetGroup;
       if (!existing) {
-        if (req.body.groupId) targetGroup = importGroup(s, pid, req.body, req.user.id, role);
+        targetGroup = importGroup(s, pid, req.body, req.user.id, role);
         const match =
           !plugin &&
           s.one(
-            'SELECT doc,release FROM initial_imports WHERE pid=? AND digest=?',
+            `SELECT i.doc,i.release FROM initial_imports i JOIN documents d ON d.id=i.doc
+           WHERE i.pid=? AND i.digest=? AND d.groupId IS ? AND d.creatorId=? AND d.name=?
+           ORDER BY i.doc LIMIT 1`,
             pid,
-            fingerprint
+            fingerprint,
+            targetGroup,
+            req.user.id,
+            documentName
           );
-        if (match) {
-          const current = s.one('SELECT groupId FROM documents WHERE id=?', match.doc);
-          if (
-            req.body.groupName ||
-            (req.body.groupId && Number(req.body.groupId) !== current.groupId)
-          )
-            reject(409, '此设计文件已在其他分组，请在文件列表中移动它');
-          return { doc: match.doc, id: match.release, duplicate: true };
-        }
-        if (!req.body.groupId) targetGroup = importGroup(s, pid, req.body, req.user.id, role);
+        if (match) return { doc: match.doc, id: match.release, duplicate: true };
       }
       const doc =
         existing?.id ??
@@ -429,13 +436,7 @@ export function createImporter(s, c, access) {
           );
       if (!result.duplicate) recordStorageWrites(s, result.id, writes, editing);
       if (!existing)
-        s.run(
-          'INSERT INTO initial_imports VALUES(?,?,?,?) ON CONFLICT(pid,digest) DO NOTHING',
-          pid,
-          fingerprint,
-          doc,
-          result.id
-        );
+        s.run('INSERT INTO initial_imports VALUES(?,?,?,?)', pid, fingerprint, doc, result.id);
       if (
         photoshop &&
         !(reusedParse && result.duplicate && cache.exists(pid, source.hash, source.originalname))

@@ -75,3 +75,42 @@ export function projectStats(s, pid, drafts) {
     bytes += unit.bytes ?? fs.statSync(s.blob(unit.key.slice(5))).size;
   return { ...counts, bytes };
 }
+
+// A content unit may be referenced by many versions in several projects.
+export function storageOverview(s, directory) {
+  const projects = s.all('SELECT id,name FROM projects ORDER BY id');
+  const units = new Map();
+  for (const project of projects) {
+    project.bytes = 0;
+    for (const unit of contentUnits(
+      s,
+      'r.doc IN (SELECT id FROM documents WHERE pid=?)',
+      project.id
+    )) {
+      let shared = units.get(unit.key);
+      if (!shared) {
+        shared = {
+          bytes:
+            unit.bytes ??
+            fs.statSync(s.blob(unit.key.slice(5)), { throwIfNoEntry: false })?.size ??
+            0,
+          projects: []
+        };
+        units.set(unit.key, shared);
+      }
+      shared.projects.push(project);
+    }
+  }
+  for (const unit of units.values()) {
+    const share = Math.floor(unit.bytes / unit.projects.length);
+    const remainder = unit.bytes % unit.projects.length;
+    unit.projects.forEach((project, index) => {
+      project.bytes += share + Number(index < remainder);
+    });
+  }
+  const disk = fs.statfsSync(directory);
+  const total = disk.blocks * disk.bsize;
+  const free = disk.bavail * disk.bsize;
+  const projectBytes = projects.reduce((sum, p) => sum + p.bytes, 0);
+  return { total, free, projectBytes, other: Math.max(0, total - free - projectBytes), projects };
+}

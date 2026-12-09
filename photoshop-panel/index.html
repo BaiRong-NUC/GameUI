@@ -61,7 +61,7 @@
       }
       #login,
       #send {
-        background: #245e46;
+        background: #474747;
         color: white;
       }
       p {
@@ -116,16 +116,15 @@
         flex: 1;
       }
       #folder-menu {
-        position: absolute;
-        left: 10px;
-        right: 10px;
+        flex: 1;
+        min-height: 0;
         flex-direction: column;
         box-sizing: border-box;
         overflow-y: auto;
         padding: 6px;
-        background-color: #263d33;
-        color: #edf5ef;
-        border: 1px solid #737773;
+        background-color: #343434;
+        color: #ededed;
+        border: 1px solid #686868;
         border-radius: 6px;
       }
       .folder-actions {
@@ -154,7 +153,7 @@
         min-height: 24px;
       }
       .folder-entry.chosen {
-        background: #305746;
+        background: #545454;
         color: white;
       }
       .folder-entry .branch,
@@ -182,7 +181,7 @@
       .tree-document:hover,
       .branch:hover,
       .tree-more:hover {
-        background-color: #395749;
+        background-color: #505050;
       }
       .folder-label {
         font-size: 13px;
@@ -210,7 +209,7 @@
       .tree-author,
       .tree-empty {
         font-size: 11px;
-        color: #c0d4c7;
+        color: #c7c7c7;
       }
       .folder-choice .tree-author {
         margin-left: 5px;
@@ -222,7 +221,7 @@
         flex-shrink: 0;
         margin-right: 2px;
         padding: 1px 3px;
-        background-color: #385046;
+        background-color: #525252;
         border-radius: 4px;
         font-size: 11px;
       }
@@ -236,7 +235,7 @@
       .folder-children {
         margin-left: 8px;
         padding-left: 4px;
-        border-left: 1px solid #587265;
+        border-left: 1px solid #626262;
         flex-shrink: 0;
       }
       .tree-document,
@@ -246,7 +245,7 @@
       }
       .document-icon {
         margin-right: 5px;
-        color: #c0d4c7;
+        color: #c7c7c7;
       }
       .document-info {
         flex: 1;
@@ -256,7 +255,7 @@
         opacity: 0.7;
       }
       #folder-toggle {
-        border: 1px solid #767b78;
+        border: 1px solid #797979;
         padding: 4px 6px;
         border-radius: 4px;
         min-height: 26px;
@@ -265,13 +264,54 @@
         flex-direction: column;
         padding: 7px;
         margin-bottom: 6px;
-        border-left: 2px solid #75ac91;
+        border-left: 2px solid #969696;
       }
       #group-editor .form-row {
         margin: 0;
       }
       #create-path {
         margin: 0 0 5px;
+      }
+      #folder-menu {
+        margin: 6px;
+        padding: 8px;
+      }
+      .picker-heading {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 6px;
+      }
+      #folder-search {
+        flex: 0 0 auto;
+        width: 100%;
+        margin-bottom: 8px;
+      }
+      .panel-action {
+        padding: 5px 8px;
+        border: 1px solid #696969;
+        border-radius: 4px;
+        background: #424242;
+        color: #ededed;
+        font-size: 12px;
+        text-align: center;
+        cursor: pointer;
+        margin: 2px;
+      }
+      .panel-action:hover,
+      .panel-action:focus {
+        background: #5b5b5b;
+      }
+      .panel-action[aria-disabled='true'] {
+        opacity: 0.45;
+      }
+      #folder-toggle {
+        background: #393939;
+        color: #eee;
+      }
+      #folder-label {
+        text-align: left;
       }
     </style>
   </head>
@@ -293,7 +333,7 @@
       </section>
       <section id="delivery" style="display: none">
         <p id="identity"></p>
-        <button id="disconnect">切换服务器或账号</button>
+        <div role="button" tabindex="0" class="panel-action" id="disconnect">切换服务器或账号</div>
         <div class="form-row">
           <label>目标项目</label
           ><sp-dropdown id="project"><sp-menu slot="options"></sp-menu></sp-dropdown>
@@ -322,10 +362,19 @@
           <label for="document-name">文件名称</label
           ><input id="document-name" placeholder="默认使用当前 PS 文件名" />
         </div>
-        <button id="send">识别并发送选中素材</button>
+        <div role="button" tabindex="0" class="panel-action" id="send">识别并发送选中素材</div>
       </section>
       <p id="status" role="status">在 PS 图层面板选中画板、组或图层，点「识别并发送选中素材」。</p>
-      <button id="offline-toggle" aria-expanded="false" aria-controls="exports">离线导出…</button>
+      <div
+        role="button"
+        tabindex="0"
+        class="panel-action"
+        id="offline-toggle"
+        aria-expanded="false"
+        aria-controls="exports"
+      >
+        离线导出…
+      </div>
       <div id="exports" style="display: none">
         <p>保存到本机（ZIP）</p>
         <div class="export-actions">
@@ -335,27 +384,42 @@
       </div>
     </div>
     <div id="folder-menu" style="display: none">
+      <div class="picker-heading">
+        <strong>上传位置</strong>
+        <div
+          role="button"
+          tabindex="0"
+          class="panel-action"
+          id="close-folders"
+          aria-label="关闭文件夹选择"
+        >
+          完成
+        </div>
+      </div>
+      <input id="folder-search" aria-label="搜索文件夹" placeholder="搜索文件夹或路径" />
       <div id="group-tree" role="group" aria-label="我的分组"></div>
       <div class="folder-actions" id="folder-actions">
-        <button id="add-group">新建一级文件夹</button
-        ><button id="clear-group" style="display: none">清除选择</button>
+        <div role="button" tabindex="0" class="panel-action" id="add-group">新建一级文件夹</div>
+        <div role="button" tabindex="0" class="panel-action" id="clear-group" style="display: none">
+          清除选择
+        </div>
       </div>
       <div id="group-editor" style="display: none">
         <p id="create-path"></p>
         <div id="folder-commands">
-          <button id="child-group">新建子文件夹</button>
-          <button id="rename-group">重命名文件夹</button>
-          <button id="delete-group">删除文件夹</button>
+          <div role="button" tabindex="0" class="panel-action" id="child-group">新建子文件夹</div>
+          <div role="button" tabindex="0" class="panel-action" id="sibling-group">
+            新建同级文件夹
+          </div>
+          <div role="button" tabindex="0" class="panel-action" id="rename-group">重命名文件夹</div>
+          <div role="button" tabindex="0" class="panel-action" id="delete-group">删除文件夹</div>
         </div>
         <p id="delete-hint">删除后，目录内的设计文件将移到未分组。</p>
         <div class="form-row" id="folder-form">
-          <input id="folder-name" aria-label="文件夹名称" placeholder="文件夹名称" /><button
-            id="create-group"
-          >
-            创建
-          </button>
+          <input id="folder-name" aria-label="文件夹名称" placeholder="文件夹名称" />
+          <div role="button" tabindex="0" class="panel-action" id="create-group">创建</div>
         </div>
-        <button id="cancel-group">返回目录</button>
+        <div role="button" tabindex="0" class="panel-action" id="cancel-group">返回目录</div>
       </div>
     </div>
     <script src="panel.js"></script>
