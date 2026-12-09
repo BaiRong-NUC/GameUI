@@ -52,6 +52,11 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
     imageData: { width: 1, height: 1, data: Uint8Array.of(0, 0, 0, 255) },
     children: [
       {
+        id: 50,
+        name: '主图标',
+        imageData: { width: 1, height: 1, data: Uint8Array.of(30, 80, 90, 255) }
+      },
+      {
         id: 51,
         name: '备用图标',
         hidden: true,
@@ -78,6 +83,9 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
   await eye.click();
   assert.equal(await page.locator('.layer-previews img').count(), 0);
   await page.getByRole('button', { name: '素材库', exact: true }).click();
+  assert.equal(await page.getByLabel('切图筛选').inputValue(), 'all');
+  for (const name of ['主图标', '备用图标'])
+    await page.locator('.asset-card').getByRole('heading', { name, exact: true }).waitFor();
   await page.getByLabel('切图筛选').selectOption('hidden');
   await page.getByRole('button', { name: '在素材库展示此切图' }).click();
   await page.getByLabel('切图筛选').selectOption('shown');

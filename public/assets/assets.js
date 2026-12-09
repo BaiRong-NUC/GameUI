@@ -98,7 +98,7 @@ export function assetView(parent, row, permissions, versionPicker, openSlice, sa
       ['all', '全部切图'],
       ['changes', '仅新增和修改']
     ],
-    'shown'
+    'all'
   );
   filter.setAttribute('aria-label', '切图筛选');
   filter.title = row.comparisonBase ? `与已确认的 V${row.comparisonBase.number} 比较` : '首次交付';
