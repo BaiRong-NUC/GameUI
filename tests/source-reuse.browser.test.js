@@ -235,7 +235,16 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
   );
   assert.deepEqual(await (await ctx.request.get(originalUrl)).body(), psb);
   await page.goto('/');
-  await page.getByRole('button', { name: '数据大屏' }).click();
+  const nav = page.getByRole('navigation', { name: '工作台导航' });
+  const tabs = ['项目库', '设置', '数据大屏', '信箱'];
+  const current = nav.locator('[aria-current="page"]');
+  await current.waitFor();
+  assert.deepEqual(await nav.locator(':scope > *').allTextContents(), tabs);
+  for (const label of ['数据大屏', '设置', '项目库', '数据大屏']) {
+    await nav.getByRole('button', { name: label, exact: true }).click();
+    await current.filter({ hasText: label }).waitFor();
+    assert.deepEqual(await nav.locator(':scope > *').allTextContents(), tabs);
+  }
   await page.getByRole('heading', { name: '各项目存储占比' }).waitFor();
   await page.getByText('服务器内文件', { exact: true }).waitFor();
 });

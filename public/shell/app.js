@@ -329,21 +329,20 @@ function render(selectedSlice) {
     nav.setAttribute('aria-label', '工作台导航');
     const inSettings = state.page === 'settings';
     const dashboard = state.page === 'storage';
-    const currentPage = el('span', dashboard ? '数据大屏' : inSettings ? '设置' : '项目库');
-    currentPage.setAttribute('aria-current', 'page');
-    if (inSettings || dashboard) {
-      nav.append(
-        button('项目库', () => navigate(null)),
-        currentPage
-      );
-      if (dashboard) nav.append(settingsButton());
-      if (project) nav.append(button('返回项目', () => navigate(project.id)));
-    } else {
-      nav.append(currentPage);
-      if (canManage) nav.append(settingsButton());
+    function pageTab(page, label, pid = null) {
+      if (page !== state.page) return button(label, () => navigate(pid, page));
+      const current = el('span', label);
+      current.setAttribute('aria-current', 'page');
+      return current;
     }
-    if (user.admin && !dashboard) nav.append(button('数据大屏', () => navigate(null, 'storage')));
-    if (user.admin) nav.append(button('信箱', () => nameInbox(boot)));
+    nav.append(pageTab('library', '项目库'));
+    if (canManage) nav.append(pageTab('settings', '设置', state.project));
+    if (user.admin)
+      nav.append(
+        pageTab('storage', '数据大屏'),
+        button('信箱', () => nameInbox(boot))
+      );
+    if (project) nav.append(button('返回项目', () => navigate(project.id)));
     inner.append(brand(), nav, profile());
     top.append(inner);
     root.append(top, dashboard ? storageDashboard() : inSettings ? settings : navigation.panel);

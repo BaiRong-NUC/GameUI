@@ -39,9 +39,8 @@
   padding: 0 12px;
   position: relative;
   border-radius: 0;
-}
-.workspace-nav [aria-current] {
   font-weight: 650;
+  white-space: nowrap;
 }
 .workspace-nav [aria-current]::after {
   content: '';
