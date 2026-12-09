@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { digest, reject, text } from '../infra/storage.js';
 import { runWorker } from '../infra/run-worker.js';
-import { sourceBasis } from './source-reuse.js';
+import { pipeline } from 'node:stream/promises';
 import { stageDelivery } from './upload.js';
 
 export function installImportJobs(app, s, c, access, directory) {
@@ -16,10 +16,30 @@ export function installImportJobs(app, s, c, access, directory) {
     "UPDATE import_jobs SET phase='error',error='传输中断，请重新选择文件',updated=? WHERE phase='uploading'",
     Date.now()
   );
+  function stageDirectory(stage) {
+    const { file } = JSON.parse(stage);
+    return path.dirname(file.path);
+  }
+  function expireReviews() {
+    for (const job of s.all(
+      "SELECT id,stage FROM import_jobs WHERE phase='review' AND updated<?",
+      Date.now() - 86400000
+    )) {
+      s.run(
+        "UPDATE import_jobs SET phase='error',stage=NULL,error='核对已过期，请重新上传',updated=? WHERE id=?",
+        Date.now(),
+        job.id
+      );
+      fs.rmSync(stageDirectory(job.stage), { recursive: true, force: true });
+    }
+  }
+  expireReviews();
+  const cleanup = setInterval(expireReviews, 3600000);
+  cleanup.unref();
   const retained = new Set(
     s
-      .all("SELECT stage FROM import_jobs WHERE phase='queued'")
-      .map((r) => path.dirname(JSON.parse(r.stage).file.path))
+      .all("SELECT stage FROM import_jobs WHERE phase IN ('queued','review')")
+      .map((r) => stageDirectory(r.stage))
   );
   for (const entry of fs.readdirSync(spool, { withFileTypes: true })) {
     const dir = path.join(spool, entry.name);
@@ -38,15 +58,22 @@ export function installImportJobs(app, s, c, access, directory) {
           "SELECT * FROM import_jobs WHERE phase='queued' ORDER BY updated,rowid LIMIT 1"
         ))
       ) {
-        const { body, file } = JSON.parse(job.stage);
+        const stage = JSON.parse(job.stage);
         s.run("UPDATE import_jobs SET phase='parsing' WHERE id=?", job.id);
         progress.set(job.id, 1);
         try {
-          await runWorker(
+          const result = await runWorker(
             new URL('./job-worker.js', import.meta.url),
-            { directory, uid: job.uid, pid: job.pid, jobId: job.id, body, file },
+            { directory, uid: job.uid, pid: job.pid, jobId: job.id, ...stage },
             (p) => progress.set(job.id, p)
           );
+          if (result.review)
+            s.run(
+              "UPDATE import_jobs SET phase='review',result=?,updated=? WHERE id=?",
+              JSON.stringify(result),
+              Date.now(),
+              job.id
+            );
         } catch (err) {
           s.run(
             "UPDATE import_jobs SET phase='error',error=?,updated=? WHERE id=? AND phase<>'done'",
@@ -56,12 +83,14 @@ export function installImportJobs(app, s, c, access, directory) {
           );
         } finally {
           progress.delete(job.id);
-          await fs.promises.rm(path.dirname(file.path), {
-            recursive: true,
-            force: true,
-            maxRetries: 3
-          });
-          s.run('UPDATE import_jobs SET stage=NULL WHERE id=?', job.id);
+          if (s.one('SELECT phase FROM import_jobs WHERE id=?', job.id)?.phase !== 'review') {
+            await fs.promises.rm(path.dirname(stage.file.path), {
+              recursive: true,
+              force: true,
+              maxRetries: 3
+            });
+            s.run('UPDATE import_jobs SET stage=NULL WHERE id=?', job.id);
+          }
         }
       }
     } finally {
@@ -73,7 +102,9 @@ export function installImportJobs(app, s, c, access, directory) {
   app.post('/api/projects/:pid/import/jobs', (req, res) => {
     const pid = Number(req.params.pid);
     access(req, pid, 'upload');
-    const options = { format: 'image', note: text(req.body.note, '版本说明', 1000) };
+    const format = req.body.format ?? 'image';
+    if (!['image', 'package', 'plugin'].includes(format)) reject(400, '导入方式无效');
+    const options = { format, note: text(req.body.note, '版本说明', 1000) };
     for (const key of ['doc', 'base', 'head', 'revision', 'editDraft', 'groupId', 'groupName'])
       if (req.body[key] != null) options[key] = String(req.body[key]);
     if (options.doc && c.document(req, options.doc, 'upload').doc.pid !== pid)
@@ -99,7 +130,7 @@ export function installImportJobs(app, s, c, access, directory) {
   app.get('/api/import-jobs', (req, res) => {
     const rows = s.all(
       `SELECT id,pid,phase,name,updated,result,error FROM import_jobs WHERE uid=? AND
-      ((phase IN ('waiting','error') AND updated>?) OR phase IN ('uploading','queued','parsing') OR (phase='done' AND updated>?)) ORDER BY updated`,
+      ((phase IN ('waiting','error') AND updated>?) OR phase IN ('uploading','queued','parsing','review') OR (phase='done' AND updated>?)) ORDER BY updated`,
       req.user.id,
       Date.now() - 3600000,
       Date.now() - 15000
@@ -122,31 +153,50 @@ export function installImportJobs(app, s, c, access, directory) {
     );
   });
 
-  // A one-time ticket authorizes this specific import only, without exporting a browser session.
-  app.post('/transfer/:id/:step', async (req, res) => {
+  app.post('/api/import-jobs/:id/review', (req, res) => {
+    const job = s.one(
+      "SELECT * FROM import_jobs WHERE id=? AND uid=? AND phase='review'",
+      req.params.id,
+      req.user.id
+    );
+    if (!job) reject(409, '此任务已处理，请刷新');
+    access(req, job.pid, 'upload');
+    const stage = JSON.parse(job.stage);
+    if (req.body.cancel === true) {
+      s.run('DELETE FROM import_jobs WHERE id=?', job.id);
+      fs.rmSync(path.dirname(stage.file.path), { recursive: true, force: true });
+    } else {
+      const { scope, token } = req.body;
+      const choice = JSON.parse(job.result).review.choices[scope];
+      if (!choice || choice.error || !token || token !== choice.token)
+        reject(400, '请选择有效的更新范围');
+      delete stage.body.intent;
+      Object.assign(stage.body, { scope, reviewToken: token });
+      s.run(
+        "UPDATE import_jobs SET phase='queued',stage=?,result=NULL,updated=? WHERE id=?",
+        JSON.stringify(stage),
+        Date.now(),
+        job.id
+      );
+      schedule();
+    }
+    res.json({});
+  });
+  // Only a job issued by a signed-in uploader can accept a package from Photoshop.
+  app.post('/transfer/:id/upload', async (req, res) => {
     const job = s.one(
       'SELECT * FROM import_jobs WHERE id=? AND secret=?',
       req.params.id,
       digest(req.get('X-Upload-Ticket') || '')
     );
     if (!job || job.phase !== 'waiting' || job.updated < Date.now() - 3600000)
-      reject(409, '上传任务已失效，请重新发起');
+      reject(409, '投递已失效，请从工作台重新发起');
+    const options = JSON.parse(job.options);
+    const plugin = options.format === 'plugin';
+    if (plugin && !req.is('application/zip')) reject(400, '请选择插件交付包');
     req.user = s.one('SELECT id,admin FROM users WHERE id=? AND removed=0', job.uid);
     if (!req.user) reject(403, '账号已移除');
-    req.params.pid = job.pid;
     access(req, job.pid, 'upload');
-    const options = JSON.parse(job.options);
-    if (req.params.step === 'cancel') {
-      s.run('DELETE FROM import_jobs WHERE id=?', job.id);
-      return res.json({});
-    }
-    if (req.params.step === 'basis') {
-      const name = text(req.body.name, '文件名', 255);
-      s.run('UPDATE import_jobs SET name=?,updated=? WHERE id=?', name, Date.now(), job.id);
-      req.body = { name, base: options.base };
-      return res.json(sourceBasis(s, c, req));
-    }
-    if (req.params.step !== 'upload') reject(404, '未知上传操作');
     s.run(
       "UPDATE import_jobs SET phase='uploading',secret=NULL,updated=? WHERE id=?",
       Date.now(),
@@ -162,21 +212,38 @@ export function installImportJobs(app, s, c, access, directory) {
     // Install multer's consumers before the request stream can start flowing.
     req.pause();
     try {
-      stage = await stageDelivery(req, res, spool);
-      const file = req.files?.source?.[0];
-      if (!file || req.files.archive) reject(400, '请选择独立设计稿');
-      if (req.body.nativeName) {
-        if (typeof req.body.nativeName !== 'string' || /[\\/\u0000]/.test(req.body.nativeName))
-          reject(400, '文件名称无效');
-        file.originalname = req.body.nativeName;
-      }
+      let file, source;
       const body = { ...options };
-      for (const key of ['ranges', 'sourceSize', 'reuseRelease', 'reuseHash'])
-        if (req.body[key] !== undefined) body[key] = req.body[key];
+      if (plugin) {
+        stage = await fs.promises.mkdtemp(path.join(spool, 'gameui-upload-'));
+        const target = path.join(stage, 'delivery.zip');
+        await pipeline(req, fs.createWriteStream(target, { flags: 'wx' }));
+        file = {
+          path: target,
+          originalname: 'Photoshop 交付.zip',
+          size: (await fs.promises.stat(target)).size
+        };
+      } else {
+        stage = await stageDelivery(req, res, spool);
+        source = req.files?.source?.[0];
+        const archive = req.files?.archive?.[0];
+        file = body.format === 'image' ? source : archive;
+        if (!file || (body.format === 'image' && archive)) reject(400, '文件与导入方式不符');
+        if (body.format === 'image') {
+          source = undefined;
+          for (const key of ['ranges', 'sourceSize', 'reuseRelease', 'reuseHash'])
+            if (req.body[key] !== undefined) body[key] = req.body[key];
+        } else if (Number(body.base)) body.intent = 'review';
+      }
       s.run(
         "UPDATE import_jobs SET phase='queued',name=?,stage=?,updated=? WHERE id=?",
         file.originalname,
-        JSON.stringify({ body, file }),
+        JSON.stringify({
+          body,
+          file,
+          source,
+          reviewKey: body.intent ? randomBytes(32).toString('hex') : undefined
+        }),
         Date.now(),
         job.id
       );

@@ -8,6 +8,34 @@ dialog[open]:has(.delivery-import, .delivery-review) {
 dialog:has(.delivery-review) {
   width: min(700px, 94vw);
 }
+.dialog-head .plugin-download {
+  display: none;
+}
+dialog:has(.delivery-import) .dialog-head {
+  justify-content: flex-start;
+  gap: 10px;
+}
+dialog:has(.delivery-import) .plugin-download {
+  display: inline-block;
+  font-size: 13px;
+}
+dialog:has(.delivery-import) #close {
+  flex: none;
+  margin-left: auto;
+}
+@media (max-width: 420px) {
+  dialog:has(.delivery-import) .dialog-head {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 4px 10px;
+  }
+  dialog:has(.delivery-import) .plugin-download {
+    grid-column: 1;
+  }
+  dialog:has(.delivery-import) #close {
+    grid-area: 1 / 2;
+  }
+}
 dialog:has(.delivery-import, .delivery-review) .dialog-head {
   padding: 16px 22px;
   margin: 0;

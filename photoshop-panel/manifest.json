@@ -2,10 +2,13 @@
   "manifestVersion": 5,
   "id": "com.gameui.studio.delivery",
   "name": "GameUI 交付",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "main": "index.html",
   "host": [{ "app": "PS", "minVersion": "24.4.0", "data": { "apiVersion": 2 } }],
-  "requiredPermissions": { "localFileSystem": "request" },
+  "requiredPermissions": {
+    "localFileSystem": "request",
+    "network": { "domains": ["http://192.168.1.128:3211"] }
+  },
   "entrypoints": [
     {
       "type": "panel",

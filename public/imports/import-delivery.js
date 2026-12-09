@@ -4,7 +4,6 @@ import {
   el,
   notice,
   button,
-  link,
   input,
   field,
   select,
@@ -12,7 +11,6 @@ import {
   close,
   form
 } from '../shared/ui.js';
-import { reviewImportScope } from './import-scope.js';
 import { filePicker } from './file-picker.js';
 import { prepareSource } from './source-reuse.js';
 import { refreshJobs, rememberJob } from './job-status.js';
@@ -28,7 +26,7 @@ function uploadDesign(ticket, data, report, reuse) {
       if (event.lengthComputable)
         report(`${reuse || '正在上传'} ${Math.floor((event.loaded / event.total) * 100)}%`);
     };
-    request.upload.onload = () => report(`${reuse || '上传完成'}，正在处理草稿…`);
+    request.upload.onload = () => report(`${reuse || '上传完成'}，正在接收文件…`);
     request.onload = () => {
       if (request.status >= 200 && request.status < 300 && request.response?.job)
         resolve(request.response);
@@ -56,11 +54,14 @@ export function importDelivery(
     ['folder', '导出文件夹']
   ]);
   const packageField = field('交付格式', packageFormat);
-  const native = el('div', null, 'native-import');
+  const instructions = el('small', '上传完成后可以关闭浏览器，工作台会继续解析。', 'muted');
   const pluginDownload = el('div', null, 'photoshop-downloads');
   pluginDownload.append(
-    link('下载 Photoshop 插件', appUrl('/photoshop/GameUI-Delivery.ccx'), 'text-link'),
-    el('small', 'Photoshop 24.4 或更高版本。双击安装，在「插件 → GameUI 交付」导出 ZIP。', 'muted')
+    el(
+      'small',
+      'Photoshop 24.4 或更高版本。双击安装。在 PS 中选中图层或组，可直接发送到当前项目。',
+      'muted'
+    )
   );
   const types = el('div', null, 'delivery-types');
   types.setAttribute('role', 'group');
@@ -88,7 +89,7 @@ export function importDelivery(
     archive.multiple = format === 'folder';
     archive.accept = standalone ? source.accept : format === 'zip' ? '.zip' : '';
     packageField.hidden = sourceField.label.hidden = pluginDownload.hidden = standalone;
-    native.hidden = !standalone;
+
     design.setAttribute('aria-pressed', String(standalone));
     pack.setAttribute('aria-pressed', String(!standalone));
     archiveField.setKind(format);
@@ -160,19 +161,36 @@ export function importDelivery(
     rememberJob(ticket.id);
     return ticket;
   }
-  native.append(
-    button('后台上传…', async () => {
-      if (!note.reportValidity() || (!doc && group.value === 'new' && !name.reportValidity()))
-        return;
-      const ticket = await createJob(importOptions(new FormData(formNode)), doc?.name);
-      const transfer = new URL(appUrl(`/transfer/${ticket.id}/`), location.origin);
-      location.href = `gameui-upload://open/?url=${encodeURIComponent(transfer.href)}&token=${ticket.token}`;
-      close();
+  const destination = input('destination');
+  destination.readOnly = true;
+  const destinationField = field('投递地址（粘贴到 PS 插件）', destination);
+  destinationField.hidden = true;
+  const connect = button('从 Photoshop 直接投递', async () => {
+    if (!doc && group.value === 'new' && !name.reportValidity()) return;
+    if (!note.value.trim()) note.value = 'Photoshop 选区交付';
+    if (!note.reportValidity()) return;
+    connect.disabled = true;
+    try {
+      const options = importOptions(new FormData(formNode));
+      options.set('format', 'plugin');
+      const ticket = await createJob(options, doc?.name || project.name);
+      const endpoint = new URL(appUrl(`/transfer/${ticket.id}/upload`), location.origin);
+      destination.value = endpoint.href + '#' + ticket.token;
+      destinationField.hidden = false;
+      destination.focus();
+      destination.select();
+      let copied = false;
+      try {
+        copied = document.execCommand('copy');
+      } catch {}
+      if (copied) close();
       refreshJobs();
-    }),
-    link('安装 Windows 上传助手', appUrl('/tools/GameUI-Uploader.exe'), 'text-link'),
-    el('small', '网页上传期间请保持浏览器打开。需要关闭浏览器时，请用助手选文件。')
-  );
+      notice(copied ? '投递地址已复制，粘贴到 PS 插件即可发送' : '请复制已选中的投递地址');
+    } finally {
+      connect.disabled = false;
+    }
+  });
+  pluginDownload.append(connect, destinationField);
   form(body, latest ? '检查导入范围' : '导入为草稿', async (values) => {
     const data = importOptions(values);
     if (editDraft && !archive.files.length) {
@@ -189,24 +207,14 @@ export function importDelivery(
       data.append('source', archive.files[0]);
     } else data.append('archive', archive.files[0]);
     if (format !== 'image' && source.files[0]) data.append('source', source.files[0]);
-    if (latest && format !== 'image') {
-      data.set('intent', 'review');
-      const { review } = await api(url, data);
-      if (!types.closest('dialog[open]')) return;
-      reviewImportScope(review, doc.name, async (scope, token) => {
-        data.delete('intent');
-        data.set('scope', scope);
-        data.set('reviewToken', token);
-        await saved(await api(url, data));
-      });
-    } else if (format === 'image') {
+    {
       const originalLabel = submit.textContent;
       const started = Date.now();
       let phase = '';
       const showStatus = () => {
         status.textContent = `${phase} · ${Math.floor((Date.now() - started) / 1000)} 秒`;
       };
-      submit.textContent = '导入中…';
+      submit.textContent = '上传中…';
       dismiss.textContent = '关闭';
       fields.inert = true;
       const timer = setInterval(showStatus, 1000);
@@ -215,8 +223,11 @@ export function importDelivery(
           phase = message;
           showStatus();
         };
-        const reuse = await prepareSource(url, data, archive.files[0], report);
-        const ticket = await createJob(importOptions(values), archive.files[0].name);
+        const file = archive.files[0];
+        const reuse = format === 'image' ? await prepareSource(url, data, file, report) : undefined;
+        const options = importOptions(values);
+        options.set('format', format === 'image' ? 'image' : 'package');
+        const ticket = await createJob(options, file.name);
         refreshJobs();
         await uploadDesign(ticket, data, report, reuse);
         if (fields.closest('dialog[open]')) close();
@@ -229,7 +240,7 @@ export function importDelivery(
         status.textContent = '';
         submit.textContent = originalLabel;
       }
-    } else await saved(await api(url, data));
+    }
   })(fields);
   fields.append(
     types,
@@ -238,7 +249,7 @@ export function importDelivery(
     sourceField.label,
     ...groupFields,
     field('版本说明', note),
-    native
+    instructions
   );
   const formNode = fields.closest('form');
   formNode.className = 'delivery-import';

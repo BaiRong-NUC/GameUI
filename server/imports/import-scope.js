@@ -53,7 +53,7 @@ export function checkImportScope(req, parsed, base, archive, source) {
     source && [source.originalname, digest(source.buffer)]
   ];
   const tokenFor = (choice) =>
-    createHmac('sha256', key)
+    createHmac('sha256', req.reviewKey ?? key)
       .update(JSON.stringify([...identity, choice]))
       .digest('hex');
   if (!intent) {

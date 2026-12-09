@@ -2,7 +2,7 @@ import { el, button, input, modal, close, form } from '../shared/ui.js';
 
 const labels = { selected: '仅更新包中画板', full: '完整替换' };
 
-export function reviewImportScope(review, documentName, save) {
+export function reviewImportScope(review, documentName, save, cancel = close) {
   const body = modal('核对画板更新范围');
   body.append(el('strong', `${documentName} · 当前底本为交付 V${review.number}`));
   const choices = el('fieldset', null, 'scope-choices'),
@@ -32,7 +32,7 @@ export function reviewImportScope(review, documentName, save) {
     if (choice && !review.choices[choice].error) await save(choice, review.choices[choice].token);
   })(choices, summary);
   const submit = body.querySelector('button[type=submit]');
-  body.append(button('取消', close));
+  body.append(button('取消', cancel));
   function render() {
     const option = review.choices[choice];
     submit.disabled = !option || !!option.error;

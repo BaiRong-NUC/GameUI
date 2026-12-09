@@ -1,4 +1,6 @@
-import { api, appUrl, el, button } from '../shared/ui.js';
+import { api, appUrl, el, button, modal, close } from '../shared/ui.js';
+
+import { reviewImportScope } from './import-scope.js';
 
 let refresh = () => {};
 const origins = new Map();
@@ -9,10 +11,12 @@ export function watchImportJobs(onComplete) {
   const panel = el('aside', null, 'import-jobs');
   panel.setAttribute('aria-label', '后台导入');
   document.body.append(panel);
+  const prompted = new Set();
   const seen = new Map(),
     dismissed = new Set();
   const labels = {
-    waiting: '等待选择或比对文件',
+    waiting: '等待文件上传',
+    review: '等待核对更新范围',
     uploading: '正在上传',
     queued: '等待解析',
     parsing: '正在解析',
@@ -33,6 +37,34 @@ export function watchImportJobs(onComplete) {
       panel.replaceChildren();
       for (const job of jobs) {
         if (dismissed.has(job.id)) continue;
+        const samePage = origins.get(job.id) === location.href;
+        const showReview = () => {
+          const endpoint = `/import-jobs/${job.id}/review`;
+          reviewImportScope(
+            job.result.review,
+            job.name,
+            async (scope, token) => {
+              await api(endpoint, { scope, token });
+              close();
+              refreshJobs();
+            },
+            async () => {
+              await api(endpoint, { cancel: true });
+              close();
+              refreshJobs();
+            }
+          );
+        };
+        if (
+          (job.phase === 'review' || job.phase === 'error') &&
+          samePage &&
+          !prompted.has(job.id + job.phase) &&
+          !document.getElementById('dialog').open
+        ) {
+          prompted.add(job.id + job.phase);
+          if (job.phase === 'review') showReview();
+          else modal('导入失败').append(el('p', job.error, 'error'));
+        }
         if (job.phase === 'done') {
           if (!seen.has(job.id)) {
             seen.set(job.id, Date.now());
@@ -53,7 +85,8 @@ export function watchImportJobs(onComplete) {
           });
           hide.setAttribute('aria-label', '收起任务');
           head.append(hide);
-        } else head.append(el('span', `${job.progress}%`));
+        } else if (job.phase === 'review') head.append(button('核对范围', showReview));
+        else if (job.phase !== 'queued') head.append(el('span', `${job.progress}%`));
         card.append(head, detail);
         if (['uploading', 'parsing', 'done'].includes(job.phase)) {
           const bar = el('progress');

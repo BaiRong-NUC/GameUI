@@ -6,10 +6,14 @@ import { createImporter } from './imports.js';
 import { readUpload } from './upload.js';
 
 try {
-  const { directory, uid, pid, body, file, jobId } = workerData;
+  const { directory, uid, pid, body, file, source, reviewKey, jobId } = workerData;
   const s = openStore(directory);
   const access = projectAccess(s);
-  const req = { params: { pid }, body, files: { source: [file] }, jobId };
+  const files =
+    body.format === 'image'
+      ? { source: [file] }
+      : { archive: [file], ...(source && { source: [source] }) };
+  const req = { params: { pid }, body, files, reviewKey, jobId };
   // Re-read the account when the importer checks permissions before committing.
   Object.defineProperty(req, 'user', {
     get() {
@@ -21,6 +25,7 @@ try {
   });
   access(req, pid, 'upload');
   file.buffer = await readUpload(file);
+  if (source) source.buffer = await readUpload(source);
   const result = await createImporter(
     s,
     catalog(s, access),

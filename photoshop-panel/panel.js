@@ -138,10 +138,12 @@ async function png(doc, board, entry, layer, file) {
 
 async function exportSelection(doc, selected, scope, file, context) {
   const boardIds = new Set(Array.from(doc.artboards, (b) => b.id));
+  const canvas = { id: 'image', name: doc.name, layers: doc.layers, visible: true };
   const owners = new Map();
   for (const layer of selected) {
     let owner = layer;
     while (owner && !boardIds.has(owner.id)) owner = owner.parent;
+    if (!owner && !boardIds.size) owner = canvas;
     if (!owner) throw Error(`「${layer.name}」位于画板外，请选择画板内的素材。`);
     if (scope === 'layers' && layer.id === owner.id)
       throw Error('选中了画板，请使用「导出所选画板」。');
@@ -159,8 +161,12 @@ async function exportSelection(doc, selected, scope, file, context) {
   };
   const files = {};
   for (const owner of owners.values()) {
-    const info = await descriptor({ _ref: 'layer', _id: owner.id }, 'artboard');
-    const area = rect(info.artboard.artboardRect);
+    const area =
+      owner === canvas
+        ? { left: 0, top: 0, right: doc.width, bottom: doc.height }
+        : rect(
+            (await descriptor({ _ref: 'layer', _id: owner.id }, 'artboard')).artboard.artboardRect
+          );
     const board = {
       id: String(owner.id),
       name: owner.name,
@@ -246,7 +252,7 @@ async function exportSelection(doc, selected, scope, file, context) {
   return zipSync(files, { level: 0 });
 }
 
-async function save(scope) {
+async function save(scope, direct = false) {
   const buttons = Array.from(document.querySelectorAll('button'));
   buttons.forEach((b) => (b.disabled = true));
   let temp;
@@ -258,16 +264,43 @@ async function save(scope) {
       /[\\/:*?"<>|]/g,
       '_'
     );
-    const target = await localFileSystem.getFileForSaving(`${name}.zip`, { types: ['zip'] });
-    if (!target) return;
+    const destination = document.getElementById('destination');
+    let target, endpoint, token;
+    if (direct) {
+      const match =
+        /^(http:\/\/192\.168\.1\.128:3211\/(?:[\w-]+\/)?transfer\/[\da-f-]{36}\/upload)#([\da-f]{64})$/.exec(
+          destination.value.trim()
+        );
+      if (!match)
+        throw Error(
+          '请在内网工作台的「Photoshop 交付包」中点击「从 Photoshop 直接投递」，然后粘贴投递地址。'
+        );
+      [, endpoint, token] = match;
+    } else {
+      target = await localFileSystem.getFileForSaving(`${name}.zip`, { types: ['zip'] });
+      if (!target) return;
+    }
     const folder = await localFileSystem.getTemporaryFolder();
     temp = await folder.createFile(`render-${Date.now()}.png`, { overwrite: true });
     const bytes = await core.executeAsModal(
       (ctx) => exportSelection(doc, selected, scope, temp, ctx),
       { commandName: '导出 GameUI 交付包' }
     );
-    await target.write(bytes.buffer, { format: formats.binary });
-    status.textContent = `已导出 ${target.name}，可在工作台导入。`;
+    if (direct) {
+      status.textContent = '正在上传选中素材…';
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/zip', 'X-Upload-Ticket': token },
+        body: bytes.buffer
+      });
+      if (!response.ok)
+        throw Error((await response.json()).error || `上传失败（${response.status}）`);
+      destination.value = '';
+      status.textContent = '上传完成，可继续在 PS 中工作。解析进度和草稿可在工作台查看。';
+    } else {
+      await target.write(bytes.buffer, { format: formats.binary });
+      status.textContent = `已导出 ${target.name}，可在工作台导入。`;
+    }
   } catch (err) {
     status.textContent = `导出未完成：${err.message}`;
   } finally {
@@ -276,4 +309,5 @@ async function save(scope) {
   }
 }
 document.getElementById('layers').onclick = () => save('layers');
+document.getElementById('send').onclick = () => save('layers', true);
 document.getElementById('boards').onclick = () => save('selected');

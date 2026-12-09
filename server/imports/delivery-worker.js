@@ -65,6 +65,10 @@ async function parse() {
     for (const slice of board.slices ?? []) required.add(prefix + slice.file);
   }
   const entries = unzipSync(archive, { filter: (file) => required.has(file.name) });
+  parentPort.postMessage({ progress: 15 });
+  const totalImages = m.artboards.reduce((n, b) => n + 1 + b.slices.length, 0);
+  let completedImages = 0,
+    lastProgress = 15;
   const image = async (file) => {
     if (
       typeof file !== 'string' ||
@@ -77,6 +81,11 @@ async function parse() {
     if (!bytes) throw Error('图片缺失：' + file);
     const meta = await openImage(bytes).metadata();
     if (meta.format !== 'png') throw Error('交付图片必须为 PNG');
+    const percent = 15 + Math.floor((75 * ++completedImages) / totalImages);
+    if (percent > lastProgress) {
+      lastProgress = percent;
+      parentPort.postMessage({ progress: percent });
+    }
     return { bytes, meta };
   };
   const previewWarnings = [],
@@ -85,7 +94,7 @@ async function parse() {
   for (const b of m.artboards) {
     if (
       typeof b.id !== 'string' ||
-      !/^\d+$/.test(b.id) ||
+      (!/^\d+$/.test(b.id) && !(native && b.id === 'image' && m.artboards.length === 1)) ||
       boardIds.has(b.id) ||
       typeof b.name !== 'string' ||
       !b.name.trim() ||

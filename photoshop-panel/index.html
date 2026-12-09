@@ -14,18 +14,26 @@
         padding: 8px;
         border-radius: 6px;
       }
-      #layers {
+      #send {
         background: #245e46;
         color: #fff;
       }
       p {
         font-size: 12px;
       }
+      input {
+        width: 100%;
+        margin-bottom: 8px;
+      }
     </style>
   </head>
   <body>
-    <button id="layers">导出选中图层 / 组</button><button id="boards">导出所选画板</button>
-    <p id="status" role="status">在图层面板选中素材，导出 ZIP 后即可导入工作台。</p>
+    <label for="destination">工作台投递地址</label>
+    <input id="destination" type="text" placeholder="粘贴工作台复制的投递地址" />
+    <button id="send">发送选中素材到工作台</button>
+    <button id="layers">导出选中图层 / 组为 ZIP</button
+    ><button id="boards">导出所选画板为 ZIP</button>
+    <p id="status" role="status">在图层面板多选图片或组。选中整个组时，会导出一张合成切图。</p>
     <script src="panel.js"></script>
   </body>
 </html>

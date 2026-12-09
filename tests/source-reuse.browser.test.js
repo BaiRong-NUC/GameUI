@@ -67,6 +67,13 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
     await fs.writeFile(file, bytes);
     await page.goto(`/?project=${id}&doc=${first.doc}`);
     await page.getByRole('button', { name: '为此文件导入新版' }).click();
+    const download = page
+      .locator('dialog .dialog-head')
+      .getByRole('link', { name: '下载 Photoshop 插件' });
+    assert.ok(await download.isVisible());
+    const title = await page.locator('dialog .dialog-head h2').boundingBox();
+    const link = await download.boundingBox();
+    assert.ok(link.x >= title.x + title.width && link.y < title.y + title.height);
     await page.getByLabel('独立设计文件').setInputFiles(file);
     await page.getByLabel('版本说明').fill('复测');
     const started = performance.now();

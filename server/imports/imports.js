@@ -280,16 +280,26 @@ export function createImporter(s, c, access) {
         reject(400, '此文档含 Photoshop 画板，请上传含画板的 PSD 或交付包');
     } else {
       const worker = new URL('./delivery-worker.js', import.meta.url);
-      parsed = await runWorker(worker, {
-        archive: archive.buffer,
-        source: source?.buffer,
-        deferSource: !!previousSource
-      });
-      if (parsed.needsSource)
-        parsed = await runWorker(worker, {
+      parsed = await runWorker(
+        worker,
+        {
           archive: archive.buffer,
-          source: s.sources.read(c.hash(previousSource))
-        });
+          source: source?.buffer,
+          deferSource: !!previousSource
+        },
+        progress
+      );
+      if (parsed.needsSource)
+        parsed = await runWorker(
+          worker,
+          {
+            archive: archive.buffer,
+            source: s.sources.read(c.hash(previousSource))
+          },
+          progress
+        );
+      if (req.body.format === 'plugin' && (!parsed.documentId || parsed.scope !== 'layers'))
+        reject(400, '直接投递仅接受插件导出的选中图层');
       if (parsed.documentId) parsed.zip = archive.buffer;
     }
     access(req, pid, 'upload');
