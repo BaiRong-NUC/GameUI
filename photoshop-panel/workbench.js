@@ -1,4 +1,4 @@
-﻿const { secureStorage } = require('uxp').storage;
+const { secureStorage } = require('uxp').storage;
 const control = (id) => document.getElementById(id);
 const status = (message) => {
   control('status').textContent = message;
@@ -9,6 +9,7 @@ let server = '',
   token = '',
   user,
   projects = [],
+  selectedProjectId,
   files = [];
 let loading = false,
   refreshing = false,
@@ -44,7 +45,7 @@ function savedLocation(key) {
 }
 function rememberLocation() {
   if (!displayedDocument || displayedDocument !== activeDocumentKey()) return;
-  const location = { project: selectedValue('project'), group: groupId };
+  const location = { project: selectedProjectId, group: groupId };
   if (displayedDocument.startsWith('session:')) unsavedLocations.set(displayedDocument, location);
   else localStorage.setItem('destination:' + displayedDocument, JSON.stringify(location));
 }
@@ -113,6 +114,8 @@ async function clearSession() {
   displayedDocument = undefined;
   user = null;
   projects = [];
+  selectedProjectId = undefined;
+  setProjectMenu(false);
   files = [];
   clearFolders();
   options('file', []);
@@ -254,7 +257,7 @@ function renderFolders() {
     };
     return node;
   }
-  const project = projects.find((p) => String(p.id) === selectedValue('project'));
+  const project = projects.find((p) => String(p.id) === selectedProjectId);
   const documents = new Map();
   for (const file of files) {
     if (!documents.has(file.groupId)) documents.set(file.groupId, []);
@@ -290,13 +293,18 @@ function renderFolders() {
     arrow.setAttribute('aria-expanded', String(open));
     row.appendChild(arrow);
     let lastClick = 0;
-    const choice = actionRow('', 'folder-choice', folder.path || folder.name, () => {
-      const now = Date.now();
-      // Some Photoshop hosts only deliver individual click events.
-      if (highlightedGroup === id && now - lastClick < 450) chooseFolder(id);
-      else highlightFolder(id);
-      lastClick = now;
-    });
+    const choice = actionRow(
+      folder.name,
+      'folder-choice folder-label',
+      folder.path || folder.name,
+      () => {
+        const now = Date.now();
+        // Some Photoshop hosts only deliver individual click events.
+        if (highlightedGroup === id && now - lastClick < 450) chooseFolder(id);
+        else highlightFolder(id);
+        lastClick = now;
+      }
+    );
     choice.setAttribute('data-group', id);
     choice.addEventListener('dblclick', () => {
       if (control('folder-menu').style.display !== 'none') chooseFolder(id);
@@ -310,10 +318,12 @@ function renderFolders() {
     };
     const icon = part('div', '', 'folder-icon');
     icon.appendChild(part('div', '', 'folder-tab'));
-    choice.appendChild(icon);
-    choice.appendChild(part('div', folder.name, 'folder-label'));
-    choice.appendChild(part('div', folder.creatorName || user.name, 'tree-author'));
+    icon.onclick = choice.onclick;
+    row.appendChild(icon);
     row.appendChild(choice);
+    const author = part('div', folder.creatorName || user.name, 'folder-author');
+    author.onclick = choice.onclick;
+    row.appendChild(author);
     row.appendChild(part('div', String(counts.get(folder.id) || 0), 'folder-count'));
     row.appendChild(
       actionRow('⋯', 'tree-more', `管理 ${folder.name}`, () => editFolder('menu', folder))
@@ -365,7 +375,7 @@ function showNameField() {
   control('document-name-row').style.display = selectedValue('file') === 'auto' ? 'flex' : 'none';
 }
 function listFiles(preferred) {
-  const project = projects.find((p) => String(p.id) === selectedValue('project'));
+  const project = projects.find((p) => String(p.id) === selectedProjectId);
   options(
     'file',
     [
@@ -391,7 +401,7 @@ async function loadFiles(preferredGroup, preferredFile) {
   control('group-editor').style.display = 'none';
   control('folder-name').value = '';
   control('document-name').value = '';
-  const project = projects.find((p) => String(p.id) === selectedValue('project'));
+  const project = projects.find((p) => String(p.id) === selectedProjectId);
   if (!project) {
     return;
   }
@@ -441,7 +451,7 @@ async function refreshProjects(silent = false) {
   const saved = switched ? savedLocation(key) : null;
   const next = (await json('/projects')).filter((p) => p.permissions.includes('upload'));
   if (stamp !== generation || !user) return;
-  const prior = selectedValue('project');
+  const prior = selectedProjectId;
   const wanted = saved?.project || prior || localStorage.getItem(projectPreference());
   const project = next.find((p) => String(p.id) === wanted) || next[0];
   const [groups, documents] = project
@@ -453,16 +463,19 @@ async function refreshProjects(silent = false) {
   if (stamp !== generation || !user) return;
   if (key !== activeDocumentKey()) return;
   if (switched) {
+    setProjectMenu(false);
     setFolderMenu(false);
     control('document-name').value = '';
   }
   displayedDocument = key;
+  const choicesChanged =
+    projects.length !== next.length ||
+    next.some((p, i) => p.id !== projects[i].id || p.name !== projects[i].name);
   projects = next;
-  options(
-    'project',
-    projects.map((p) => ({ value: String(p.id), label: `${p.name} #${p.id}` })),
-    project && String(project.id)
-  );
+  showProject(project);
+  if (!project) setProjectMenu(false);
+  else if (choicesChanged && control('project-menu').style.display !== 'none')
+    renderProjectResults();
   if (project) {
     const same = prior === String(project.id);
     showFiles(
@@ -592,12 +605,64 @@ control('disconnect').onclick = () =>
     status('可修改服务器地址或使用其他账号登录。');
   });
 control('reload').onclick = () => run(refreshProjects);
-control('project').addEventListener('change', () =>
-  run(async () => {
-    await loadFiles();
-    rememberLocation();
-  })
-);
+function showProject(project) {
+  selectedProjectId = project && String(project.id);
+  control('project-label').textContent = project ? `${project.name} #${project.id}` : '选择项目';
+}
+function renderProjectResults() {
+  const results = control('project-results');
+  while (results.firstChild) results.removeChild(results.firstChild);
+  const query = control('project-search').value.trim().toLowerCase();
+  for (const project of projects) {
+    const label = `${project.name} #${project.id}`;
+    if (!label.toLowerCase().includes(query)) continue;
+    const row = document.createElement('div');
+    row.textContent = label;
+    row.title = label;
+    row.className = 'project-option';
+    row.setAttribute('role', 'button');
+    row.setAttribute('tabindex', '0');
+    row.setAttribute('aria-pressed', String(String(project.id) === selectedProjectId));
+    row.onclick = () =>
+      run(async () => {
+        setProjectMenu(false);
+        if (selectedProjectId !== String(project.id)) {
+          showProject(project);
+          await loadFiles();
+          rememberLocation();
+        }
+        control('project').focus();
+      });
+    row.onkeydown = (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        row.click();
+      }
+    };
+    results.appendChild(row);
+  }
+  if (!results.firstChild) results.textContent = '没有匹配的项目';
+}
+function setProjectMenu(open) {
+  control('project-menu').style.display = open ? 'flex' : 'none';
+  control('project').setAttribute('aria-expanded', String(open));
+  if (open || control('folder-menu').style.display === 'none')
+    control('panel-scroll').style.display = open ? 'none' : 'block';
+  if (open) {
+    control('project-search').value = '';
+    renderProjectResults();
+    control('project-search').focus();
+  }
+}
+control('project').onclick = () => setProjectMenu(true);
+control('project-search').addEventListener('input', renderProjectResults);
+control('close-projects').onclick = () => {
+  setProjectMenu(false);
+  control('project').focus();
+};
+control('project-menu').addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') control('close-projects').click();
+});
 control('folder-search').addEventListener('input', renderFolders);
 control('close-folders').onclick = () => {
   if (!folderAction) return chooseFolder(highlightedGroup);
@@ -659,7 +724,7 @@ document.addEventListener('keydown', (event) => {
 });
 control('file').addEventListener('change', showNameField);
 function editFolder(mode, folder) {
-  folderAction = mode ? { mode, folder, project: selectedValue('project') } : null;
+  folderAction = mode ? { mode, folder, project: selectedProjectId } : null;
   control('folder-search').style.display = mode ? 'none' : 'block';
   control('group-tree').style.display = mode ? 'none' : 'flex';
   control('folder-actions').style.display = mode ? 'none' : 'flex';
@@ -705,7 +770,7 @@ for (const [id, mode] of [
 control('cancel-group').onclick = () => editFolder(null);
 control('create-group').onclick = () =>
   run(async () => {
-    if (!folderAction || folderAction.project !== selectedValue('project')) return;
+    if (!folderAction || folderAction.project !== selectedProjectId) return;
     const { mode, folder, project } = folderAction;
     const route = `/projects/${project}/groups`,
       name = control('folder-name').value.trim();
@@ -736,7 +801,7 @@ control('create-group').onclick = () =>
 async function target(name) {
   if (displayedDocument !== activeDocumentKey()) await refreshProjects(true);
   if (displayedDocument !== activeDocumentKey()) throw Error('当前设计稿已切换，请重新发送。');
-  const project = projects.find((p) => String(p.id) === selectedValue('project'));
+  const project = projects.find((p) => String(p.id) === selectedProjectId);
   if (!user || !project) throw Error('请先登录并选择目标项目。');
   const selected = selectedValue('file');
   if (!selected || !groupId) throw Error('请先刷新并选择目标分组。');

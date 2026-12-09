@@ -92,6 +92,7 @@
         flex-direction: row;
         align-items: center;
       }
+      #project,
       #folder-toggle {
         flex: 1;
         min-width: 0;
@@ -106,15 +107,18 @@
       }
       .folder-label,
       #folder-label,
+      #project-label,
       #create-path {
         min-width: 0;
         overflow: hidden;
         white-space: nowrap;
         text-overflow: ellipsis;
       }
+      #project-label,
       #folder-label {
         flex: 1;
       }
+      #project-menu,
       #folder-menu {
         flex: 1;
         min-height: 0;
@@ -150,7 +154,9 @@
       .folder-entry {
         flex-shrink: 0;
         border-radius: 4px;
-        min-height: 24px;
+        height: 28px;
+        flex-wrap: nowrap;
+        overflow: hidden;
       }
       .folder-entry.chosen {
         background: #545454;
@@ -163,7 +169,6 @@
         text-align: center;
         cursor: pointer;
       }
-      .folder-entry .folder-choice,
       .tree-document {
         display: flex;
         flex-direction: row;
@@ -174,8 +179,7 @@
         cursor: pointer;
       }
       .folder-choice {
-        flex: 1;
-        height: 25px;
+        cursor: pointer;
       }
       .folder-choice:hover,
       .tree-document:hover,
@@ -207,15 +211,20 @@
         background-color: #e3c380;
       }
       .tree-author,
+      .folder-author,
       .tree-empty {
         font-size: 11px;
         color: #c7c7c7;
       }
-      .folder-choice .tree-author {
+      .folder-author {
         margin-left: 5px;
+        margin-right: auto;
+        max-width: 27%;
+        min-width: 0;
         flex-shrink: 1;
         overflow: hidden;
         white-space: nowrap;
+        text-overflow: ellipsis;
       }
       .folder-count {
         flex-shrink: 0;
@@ -254,6 +263,7 @@
       .read-only {
         opacity: 0.7;
       }
+      #project,
       #folder-toggle {
         border: 1px solid #797979;
         padding: 4px 6px;
@@ -272,6 +282,7 @@
       #create-path {
         margin: 0 0 5px;
       }
+      #project-menu,
       #folder-menu {
         margin: 6px;
         padding: 8px;
@@ -283,6 +294,7 @@
         justify-content: space-between;
         margin-bottom: 6px;
       }
+      #project-search,
       #folder-search {
         flex: 0 0 auto;
         width: 100%;
@@ -306,12 +318,33 @@
       .panel-action[aria-disabled='true'] {
         opacity: 0.45;
       }
+      #project,
       #folder-toggle {
         background: #393939;
         color: #eee;
       }
+      #project-label,
       #folder-label {
         text-align: left;
+      }
+      #project-results {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+      }
+      .project-option {
+        padding: 6px 8px;
+        border-radius: 4px;
+        text-align: left;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      .project-option:hover,
+      .project-option:focus,
+      .project-option[aria-pressed='true'] {
+        background: #595959;
       }
     </style>
   </head>
@@ -335,8 +368,18 @@
         <p id="identity"></p>
         <div role="button" tabindex="0" class="panel-action" id="disconnect">切换服务器或账号</div>
         <div class="form-row">
-          <label>目标项目</label
-          ><sp-dropdown id="project"><sp-menu slot="options"></sp-menu></sp-dropdown>
+          <label for="project">目标项目</label>
+          <div
+            id="project"
+            role="button"
+            tabindex="0"
+            class="panel-action"
+            aria-expanded="false"
+            aria-controls="project-menu"
+          >
+            <div id="project-label">选择项目</div>
+            <div aria-hidden="true">▾</div>
+          </div>
           <button id="reload" aria-label="刷新项目和文件" title="刷新项目和文件">↻</button>
         </div>
         <div id="folder-picker">
@@ -382,6 +425,14 @@
           <button id="boards" title="导出所选画板的预览、图层信息和切图">所选画板</button>
         </div>
       </div>
+    </div>
+    <div id="project-menu" style="display: none">
+      <div class="picker-heading">
+        <strong>目标项目</strong>
+        <div id="close-projects" role="button" tabindex="0" class="panel-action">返回</div>
+      </div>
+      <input id="project-search" aria-label="搜索项目" placeholder="搜索项目名称或编号" />
+      <div id="project-results" role="group" aria-label="可上传的项目"></div>
     </div>
     <div id="folder-menu" style="display: none">
       <div class="picker-heading">
