@@ -224,3 +224,52 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
   assert.equal((await pluginRequest('/projects', undefined, token)).status, 401);
   assert.equal((await api('/session')).user.name, 'artist');
 });
+
+test('插件自动识别画板和多选组，合成依赖并跳过隐藏和空图层', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const { unzipSync, strFromU8 } = await import('fflate');
+  const zip = unzipSync(await fs.readFile('public/photoshop/GameUI-Delivery.ccx'));
+  const mod = { exports: {} };
+  runInNewContext(strFromU8(zip['selection.js']), { module: mod });
+  const { planSlices, groupComposite } = mod.exports;
+  function node(id, children = null, options = {}) {
+    return {
+      item: { layerId: id, type: children ? 'group' : 'layer', width: 8, height: 8 },
+      children,
+      ...options
+    };
+  }
+  const mask = node(5, [node(6)], { composite: true });
+  const clip = node(7, null, { clipped: true });
+  const group = node(1, [node(2), node(3), mask, clip, node(8)]);
+  const hidden = node(9, [node(10)]);
+  hidden.item.hidden = true;
+  const empty = node(11);
+  empty.item.width = 0;
+  const adj = node(12);
+  adj.item.type = 'adjustment';
+  function check(ids, expected, board = false) {
+    const slices = planSlices([group, hidden, empty, adj, node(13)], new Set(ids), board);
+    assert.deepEqual(
+      Array.from(slices, (n) => n.item.layerId),
+      expected
+    );
+    return slices;
+  }
+  check([], [2, 3, 5, 8, 13], true);
+  check([1, 2, 5, 6], [2, 3, 5, 8]);
+  check([6], [5]);
+  assert.equal(check([7], [8])[0].overlays[0], clip);
+  check([9, 10, 11, 12], []);
+  assert.equal(
+    groupComposite({ name: '标题' }, { layerEffects: { shadow: { enabled: false } } }, []),
+    false
+  );
+  assert.equal(
+    groupComposite({ name: '标题' }, { layerEffects: { shadows: [{ enabled: true }] } }, []),
+    true
+  );
+  assert.equal(groupComposite({ name: '标题' }, { hasUserMask: true }, []), true);
+  assert.equal(groupComposite({ name: '-s-icon' }, {}, []), true);
+  assert.equal(groupComposite({ name: '调色' }, {}, [adj]), true);
+});

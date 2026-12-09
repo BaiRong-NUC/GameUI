@@ -195,7 +195,7 @@ async function refreshProjects() {
   await loadFiles(undefined, selectedValue('project') === priorProject ? priorFile : 'auto');
   status(
     projects.length
-      ? '选择项目后，即可发送 PS 图层面板里选中的素材。'
+      ? '选中画板、组或图层，点击「识别并发送选中素材」。'
       : '当前账号没有可上传的项目。'
   );
 }

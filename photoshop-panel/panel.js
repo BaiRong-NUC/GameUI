@@ -2,6 +2,7 @@ const { app, core, action, imaging } = require('photoshop');
 const { localFileSystem, formats } = require('uxp').storage;
 const { zipSync, strToU8 } = require('./fflate.js');
 const workbench = require('./workbench.js');
+const { planSlices, groupComposite } = require('./selection.js');
 const status = document.getElementById('status');
 
 async function descriptor(target, property) {
@@ -81,7 +82,7 @@ async function documentIdentity(doc) {
   return id;
 }
 
-async function png(doc, board, entry, layer, file) {
+async function png(doc, board, entry, layer, file, overlays = []) {
   const width = entry.width,
     height = entry.height;
   const temp = await app.createDocument({
@@ -99,13 +100,45 @@ async function png(doc, board, entry, layer, file) {
     if (layer) {
       app.activeDocument = doc;
       const original = rect(layer.bounds);
-      const [copy] = await doc.duplicateLayers([layer], temp);
+      const stack = [...overlays.map((node) => node.layer), layer];
+      const copies = await doc.duplicateLayers(stack, temp);
       app.activeDocument = temp;
+      const copy = copies[copies.length - 1];
       copy.visible = true;
       const placed = rect(copy.bounds);
       const dx = original.left - left - placed.left,
         dy = original.top - top - placed.top;
-      if (dx || dy) await copy.translate(dx, dy);
+      if (dx || dy) {
+        if (copies.length === 1) await copy.translate(dx, dy);
+        else {
+          // Move the clipping stack together, before Photoshop rasterizes the cropped canvas.
+          const select = copies.map((part, index) => ({
+            _obj: 'select',
+            _target: [{ _ref: 'layer', _id: part.id }],
+            ...(index && {
+              selectionModifier: { _enum: 'selectionModifierType', _value: 'addToSelection' }
+            }),
+            makeVisible: false
+          }));
+          const results = await action.batchPlay(
+            [
+              ...select,
+              {
+                _obj: 'move',
+                _target: [{ _ref: 'layer', _enum: 'ordinal', _value: 'targetEnum' }],
+                to: {
+                  _obj: 'offset',
+                  horizontal: { _unit: 'pixelsUnit', _value: dx },
+                  vertical: { _unit: 'pixelsUnit', _value: dy }
+                }
+              }
+            ],
+            {}
+          );
+          const failure = results.find((result) => result._obj === 'error');
+          if (failure) throw Error(failure.message);
+        }
+      }
     } else {
       const result = await imaging.getPixels({
         documentID: doc.id,
@@ -156,7 +189,7 @@ async function exportSelection(doc, selected, scope, file, context) {
     schemaVersion: 2,
     document: doc.name,
     documentId: await documentIdentity(doc),
-    scope,
+    scope: scope === 'auto' ? 'layers' : scope,
     coordinateSpace: 'document-pixels-to-artboard',
     artboards: []
   };
@@ -180,9 +213,10 @@ async function exportSelection(doc, selected, scope, file, context) {
       texts: [],
       slices: []
     };
-    const tasks = [];
+    let tasks = [];
     let order = 0;
     async function walk(layers, parentId, depth, hidden, covered) {
+      const nodes = [];
       for (const layer of layers) {
         if (context.isCancelled) throw Error('导出已取消');
         const d = await descriptor({ _ref: 'layer', _id: layer.id });
@@ -212,6 +246,19 @@ async function exportSelection(doc, selected, scope, file, context) {
         if (d.textKey && item.width && item.height)
           board.texts.push(textInfo(d.textKey, item, doc.resolution));
         else board.layers.push(item);
+        if (scope === 'auto') {
+          const descendants = children
+            ? await walk(children, layer.id, depth + 1, item.hidden, false)
+            : null;
+          nodes.push({
+            layer,
+            item,
+            clipped: d.group === true,
+            children: descendants,
+            composite: descendants && groupComposite(layer, d, descendants)
+          });
+          continue;
+        }
         const marked = /^-[hs]-/i.test(layer.name);
         const exportIt =
           scope === 'layers'
@@ -228,18 +275,23 @@ async function exportSelection(doc, selected, scope, file, context) {
         if (include) tasks.push({ layer, item });
         if (children) await walk(children, layer.id, depth + 1, item.hidden, covered || include);
       }
+      return nodes;
     }
-    await walk(owner.layers, null, 0, !owner.visible, false);
+    const nodes = await walk(owner.layers, null, 0, !owner.visible, false);
+    if (scope === 'auto') {
+      tasks = planSlices(nodes, selectedIds, selectedIds.has(owner.id));
+      if (!tasks.length) continue;
+    }
     if (scope === 'layers' && !tasks.length)
       throw Error(`画板「${owner.name}」的选区没有可导出的像素范围。`);
     status.textContent = `正在导出画板「${owner.name}」…`;
     files[board.preview] = await png(doc, area, board, null, file);
-    for (const { layer, item } of tasks) {
+    for (const { layer, item, overlays } of tasks) {
       if (context.isCancelled) throw Error('导出已取消');
-      status.textContent = `正在导出「${item.name}」…`;
+      status.textContent = `正在导出 ${board.slices.length + 1} / ${tasks.length} · ${item.name}`;
       const safe = item.name.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 70) || 'slice';
       const path = `slices/${owner.id}/${safe}_${layer.id}.png`;
-      files[path] = await png(doc, area, item, layer, file);
+      files[path] = await png(doc, area, item, layer, file, overlays);
       board.slices.push({
         ...item,
         file: path,
@@ -249,8 +301,11 @@ async function exportSelection(doc, selected, scope, file, context) {
     }
     manifest.artboards.push(board);
   }
+  if (!manifest.artboards.length)
+    throw Error('选区没有可单独导出的可见素材，请选中画板、可见图层或包含底图的组。');
   files['manifest.json'] = strToU8(JSON.stringify(manifest));
-  return zipSync(files, { level: 0 });
+  const count = manifest.artboards.reduce((total, board) => total + board.slices.length, 0);
+  return { bytes: zipSync(files, { level: 0 }), count };
 }
 
 async function save(scope, direct = false) {
@@ -271,14 +326,14 @@ async function save(scope, direct = false) {
     }
     const folder = await localFileSystem.getTemporaryFolder();
     temp = await folder.createFile(`render-${Date.now()}.png`, { overwrite: true });
-    const bytes = await core.executeAsModal(
+    const { bytes, count } = await core.executeAsModal(
       (ctx) => exportSelection(doc, selected, scope, temp, ctx),
       { commandName: '导出 GameUI 交付包' }
     );
     if (direct) {
       status.textContent = '正在上传选中素材…';
       await workbench.upload(destination, bytes);
-      status.textContent = '上传完成，可继续在 PS 中工作。解析进度和草稿可在工作台查看。';
+      status.textContent = `已上传 ${count} 张切图，可在工作台查看解析进度和草稿。`;
     } else {
       await target.write(bytes.buffer, { format: formats.binary });
       status.textContent = `已导出 ${target.name}，可在工作台导入。`;
@@ -290,5 +345,5 @@ async function save(scope, direct = false) {
   }
 }
 document.getElementById('layers').onclick = () => workbench.run(() => save('layers'));
-document.getElementById('send').onclick = () => workbench.run(() => save('layers', true));
+document.getElementById('send').onclick = () => workbench.run(() => save('auto', true));
 document.getElementById('boards').onclick = () => workbench.run(() => save('selected'));
