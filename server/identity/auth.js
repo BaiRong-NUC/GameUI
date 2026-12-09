@@ -11,11 +11,13 @@ const roles = ['designer', 'developer', 'viewer'];
 function pluginRoute(req) {
   if (req.method === 'GET')
     return (
-      ['/projects', '/session'].includes(req.path) || /^\/projects\/\d+\/documents$/.test(req.path)
+      ['/projects', '/session'].includes(req.path) ||
+      /^\/projects\/\d+\/(documents|groups)$/.test(req.path)
     );
   return (
     req.method === 'POST' &&
     (req.path === '/logout' ||
+      /^\/projects\/\d+\/groups$/.test(req.path) ||
       (req.body?.format === 'plugin' && /^\/projects\/\d+\/import\/jobs$/.test(req.path)))
   );
 }

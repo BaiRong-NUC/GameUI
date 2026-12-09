@@ -159,6 +159,67 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
   );
   assert.equal(slices[1].board, 'image');
   assert.deepEqual(slices[1].center, { x: 2, y: 3 });
+  const groups = `/projects/${project.id}/groups`;
+  const rootGroup = await (await pluginRequest(groups, { name: '界面' }, token)).json();
+  const child = await (
+    await pluginRequest(groups, { name: '商城', parentId: rootGroup.id }, token)
+  ).json();
+  const ownGroups = await (await pluginRequest(groups, undefined, token)).json();
+  assert.equal(ownGroups.find((g) => g.id === child.id).path, '界面 / 商城');
+  assert.deepEqual(await (await pluginRequest(groups, undefined, viewer.token)).json(), []);
+  const custom = { groupId: child.id, documentName: '商城首页.psd' };
+  const first = await deliver([slice(10, '主页')], custom);
+  const grouped = (await api(`/projects/${project.id}/documents`)).find((f) => f.id === first.doc);
+  assert.equal(grouped.name, custom.documentName);
+  assert.equal(grouped.groupId, child.id);
+  const ticketPath = `/projects/${project.id}/import/jobs`;
+  assert.equal(
+    (await pluginRequest(ticketPath, { format: 'plugin', note: '重复新建', ...custom }, token))
+      .status,
+    409
+  );
+  await api(`/releases/${first.id}/confirm`, {});
+  const next = await deliver([slice(10, '主页')], {
+    groupId: child.id,
+    doc: first.doc,
+    base: first.id
+  });
+  assert.equal(next.doc, first.doc);
+  assert.equal(next.number, 2);
+  const revised = await deliver([slice(11, '开始')], {
+    groupId: child.id,
+    doc: first.doc,
+    base: next.id,
+    editDraft: '1'
+  });
+  assert.equal(revised.id, next.id);
+  const inviteArtist = await api(`/projects/${project.id}/invites`, { role: 'designer' });
+  await fetch(server.url + `/api/invites/${inviteArtist.token}/accept`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'artist2', password: '123' })
+  });
+  const secondArtist = await (
+    await pluginRequest('/photoshop/login', { name: 'artist2', password: '123' })
+  ).json();
+  const foreign = await (
+    await pluginRequest(groups, { name: '其他美术' }, secondArtist.token)
+  ).json();
+  assert.ok(foreign.id);
+  assert.equal(
+    (
+      await pluginRequest(
+        ticketPath,
+        { format: 'plugin', note: '归属校验', groupId: foreign.id },
+        token
+      )
+    ).status,
+    403
+  );
+  assert.equal(
+    (await pluginRequest(groups, { name: '子目录', parentId: foreign.id }, token)).status,
+    403
+  );
   assert.equal((await pluginRequest('/logout', {}, token)).status, 200);
   assert.equal((await pluginRequest('/projects', undefined, token)).status, 401);
   assert.equal((await api('/session')).user.name, 'artist');

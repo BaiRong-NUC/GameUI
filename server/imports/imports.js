@@ -1,6 +1,6 @@
 import { canvasPng } from '../assets/canvas.js';
 import { checkDraftAnnotations, saveDraft } from './edit-draft.js';
-import { importGroup } from '../documents/groups.js';
+import { checkPluginDestination, importGroup } from '../documents/groups.js';
 import { safePath } from '../assets/asset-path.js';
 import { uploadDelivery } from './upload.js';
 import { runWorker } from '../infra/run-worker.js';
@@ -214,6 +214,7 @@ export function createImporter(s, c, access) {
       note = text(req.body.note, '版本说明', 1000);
     const raster = req.body.format === 'image';
     const editing = req.body.editDraft === '1';
+    const plugin = req.body.format === 'plugin';
     const existing = req.body.doc ? c.document(req, req.body.doc, 'upload').doc : null;
     if (existing && existing.pid !== Number(pid)) reject(404, '目标文件不在当前项目');
     function currentBase() {
@@ -338,6 +339,10 @@ export function createImporter(s, c, access) {
         }
     }
     progress(95);
+    const documentName =
+      plugin && req.body.documentName
+        ? text(req.body.documentName, '设计文件名称')
+        : parsed.document;
     const fingerprint = existing
       ? null
       : parsed.zip
@@ -345,17 +350,27 @@ export function createImporter(s, c, access) {
         : deliveryDigest(parsed, source ? (source.hash ?? digest(source.buffer)) : null, digest);
     function commit() {
       const role = access(req, pid, 'upload');
+      if (plugin)
+        checkPluginDestination(
+          s,
+          pid,
+          { ...req.body, documentName },
+          req.user.id,
+          existing && c.document(req, existing.id, 'upload').doc
+        );
       // A different request may have removed the release owning the cached blobs.
       if (reusedParse && !cache.exists(pid, source.hash, source.originalname))
         reject(409, '复用的解析版本已变化，请重新提交');
       let targetGroup;
       if (!existing) {
         if (req.body.groupId) targetGroup = importGroup(s, pid, req.body, req.user.id, role);
-        const match = s.one(
-          'SELECT doc,release FROM initial_imports WHERE pid=? AND digest=?',
-          pid,
-          fingerprint
-        );
+        const match =
+          !plugin &&
+          s.one(
+            'SELECT doc,release FROM initial_imports WHERE pid=? AND digest=?',
+            pid,
+            fingerprint
+          );
         if (match) {
           const current = s.one('SELECT groupId FROM documents WHERE id=?', match.doc);
           if (
@@ -373,7 +388,7 @@ export function createImporter(s, c, access) {
           'INSERT INTO documents(id,pid,name,groupId,creatorId,creatorNumber) VALUES(?,?,?,?,?,?)',
           s.nextNumber('documents', s.one('SELECT max(id) AS n FROM documents').n),
           pid,
-          parsed.document,
+          documentName,
           targetGroup,
           req.user.id,
           s.one(
@@ -401,10 +416,24 @@ export function createImporter(s, c, access) {
       );
       const result = editing
         ? saveDraft(s, prior, note, items)
-        : c.draft(doc, prior, items, req.user.id, note, historical ? prior.number : null);
+        : c.draft(
+            doc,
+            prior,
+            items,
+            req.user.id,
+            note,
+            historical ? prior.number : null,
+            plugin && !!prior?.confirmed
+          );
       if (!result.duplicate) recordStorageWrites(s, result.id, writes, editing);
       if (!existing)
-        s.run('INSERT INTO initial_imports VALUES(?,?,?,?)', pid, fingerprint, doc, result.id);
+        s.run(
+          'INSERT INTO initial_imports VALUES(?,?,?,?) ON CONFLICT(pid,digest) DO NOTHING',
+          pid,
+          fingerprint,
+          doc,
+          result.id
+        );
       if (
         photoshop &&
         !(reusedParse && result.duplicate && cache.exists(pid, source.hash, source.originalname))

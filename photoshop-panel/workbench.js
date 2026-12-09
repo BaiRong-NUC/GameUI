@@ -8,7 +8,8 @@ const defaultServer = '192.168.1.128:3211';
 let server = '',
   token = '',
   user,
-  projects = [];
+  projects = [],
+  files = [];
 let loading = false;
 
 function serverAddress(input) {
@@ -126,34 +127,72 @@ function writable(file, project) {
       project.leads.some((lead) => lead.id === user.id))
   );
 }
-async function loadFiles() {
+function groupFiles(rows) {
+  const groupId = Number(selectedValue('group')) || null;
+  return rows.filter((f) => f.groupId === groupId && (groupId !== null || f.creatorId === user.id));
+}
+function showNameField() {
+  control('document-name-row').style.display = selectedValue('file') === 'auto' ? 'flex' : 'none';
+}
+function listFiles(preferred) {
+  const project = projects.find((p) => String(p.id) === selectedValue('project'));
+  options(
+    'file',
+    [
+      { value: 'auto', label: '按名称新建或更新' },
+      ...groupFiles(files)
+        .filter((f) => writable(f, project))
+        .map((f) => {
+          const head = f.releases[0];
+          return {
+            value: String(f.id),
+            label: `${f.name} #${f.id}${head ? ` · V${head.number}${head.confirmed ? ' 已发布' : ' 草稿'}` : ''}`
+          };
+        })
+    ],
+    preferred
+  );
+  showNameField();
+}
+async function loadFiles(preferredGroup, preferredFile) {
   options('file', []);
+  options('group', []);
+  files = [];
+  control('group-editor').style.display = 'none';
+  control('folder-name').value = '';
+  control('document-name').value = '';
   const project = projects.find((p) => String(p.id) === selectedValue('project'));
   if (!project) {
     return;
   }
   localStorage.setItem(projectPreference(), String(project.id));
-  const files = await json(`/projects/${project.id}/documents`);
+  const [groups, documents] = await Promise.all([
+    json(`/projects/${project.id}/groups`),
+    json(`/projects/${project.id}/documents`)
+  ]);
+  files = documents;
   options(
-    'file',
+    'group',
     [
-      { value: 'auto', label: '按当前 PS 文件名匹配' },
-      { value: 'new', label: '新增设计文件' },
-      ...files
-        .filter((f) => writable(f, project))
-        .map((f) => ({ value: String(f.id), label: `${f.name} #${f.id}` }))
+      { value: '0', label: '未分组' },
+      ...groups
+        .filter((g) => g.creatorId === user.id)
+        .map((g) => ({ value: String(g.id), label: g.path }))
     ],
-    'auto'
+    preferredGroup ?? localStorage.getItem(`${projectPreference()}:${project.id}:group`)
   );
+  listFiles(preferredFile);
 }
 async function refreshProjects() {
+  const priorFile = selectedValue('file');
+  const priorProject = selectedValue('project');
   projects = (await json('/projects')).filter((p) => p.permissions.includes('upload'));
   options(
     'project',
     projects.map((p) => ({ value: String(p.id), label: `${p.name} #${p.id}` })),
     localStorage.getItem(projectPreference())
   );
-  await loadFiles();
+  await loadFiles(undefined, selectedValue('project') === priorProject ? priorFile : 'auto');
   status(
     projects.length
       ? '选择项目后，即可发送 PS 图层面板里选中的素材。'
@@ -161,10 +200,24 @@ async function refreshProjects() {
   );
 }
 function busy(value) {
-  for (const id of ['login', 'disconnect', 'reload', 'project', 'file', 'send', 'layers', 'boards'])
+  for (const id of [
+    'login',
+    'disconnect',
+    'reload',
+    'project',
+    'file',
+    'group',
+    'add-group',
+    'create-group',
+    'document-name',
+    'send',
+    'layers',
+    'boards'
+  ])
     control(id).disabled = value;
   if (!value) {
     control('project').disabled = !projects.length;
+    control('group').disabled = control('add-group').disabled = !selectedValue('group');
     control('file').disabled = control('send').disabled =
       !selectedValue('file') || !projects.length;
   }
@@ -228,26 +281,60 @@ control('disconnect').onclick = () =>
     status('可修改服务器地址或使用其他账号登录。');
   });
 control('reload').onclick = () => run(refreshProjects);
-control('project').addEventListener('change', () => run(loadFiles));
+control('project').addEventListener('change', () => run(() => loadFiles()));
+function rememberGroup() {
+  localStorage.setItem(
+    `${projectPreference()}:${selectedValue('project')}:group`,
+    selectedValue('group')
+  );
+}
+control('group').addEventListener('change', () => {
+  rememberGroup();
+  control('document-name').value = '';
+  control('group-editor').style.display = 'none';
+  listFiles('auto');
+});
+control('file').addEventListener('change', showNameField);
+control('add-group').onclick = () => {
+  const editor = control('group-editor');
+  editor.style.display = editor.style.display === 'none' ? 'flex' : 'none';
+  if (editor.style.display === 'flex') control('folder-name').focus();
+};
+control('create-group').onclick = () =>
+  run(async () => {
+    const pid = selectedValue('project');
+    const name = control('folder-name').value.trim();
+    if (!name) throw Error('请输入新分组名称。');
+    const group = await json(`/projects/${pid}/groups`, {
+      name,
+      parentId: Number(selectedValue('group')) || null
+    });
+    await loadFiles(String(group.id));
+    rememberGroup();
+    status(`已选中新分组「${group.name}」。`);
+  });
 
 async function target(name) {
   const project = projects.find((p) => String(p.id) === selectedValue('project'));
   if (!user || !project) throw Error('请先登录并选择目标项目。');
   const selected = selectedValue('file');
-  const latest = await json(`/projects/${project.id}/documents`);
-  const matches = latest.filter((f) => f.name === name);
+  if (!selected || !selectedValue('group')) throw Error('请先刷新并选择目标分组。');
+  const documentName = selected === 'auto' ? control('document-name').value.trim() || name : name;
+  const latest = groupFiles(await json(`/projects/${project.id}/documents`));
+  const matches = latest.filter((f) => f.name.toLowerCase() === documentName.toLowerCase());
   if (selected === 'auto' && matches.length > 1)
     throw Error('有多个同名文件，请在设计文件列表中选择目标。');
   const file = selected === 'auto' ? matches[0] : latest.find((f) => String(f.id) === selected);
-  if (!file && !['new', 'auto'].includes(selected))
-    throw Error('目标文件已移除，请刷新项目和文件。');
+  if (!file && selected !== 'auto') throw Error('目标文件已移除，请刷新项目和文件。');
   if (file && !writable(file, project)) throw Error('当前账号不能编辑该文件或其最新草稿。');
   const head = file?.releases[0];
   return {
     pid: project.id,
     body: {
       format: 'plugin',
-      name,
+      name: file?.name || documentName,
+      ...(!file && { documentName }),
+      ...(Number(selectedValue('group')) && { groupId: Number(selectedValue('group')) }),
       note: 'Photoshop 选区交付',
       ...(file && {
         doc: file.id,

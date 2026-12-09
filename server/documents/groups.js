@@ -52,6 +52,36 @@ export function importGroup(s, pid, { groupId, groupName }, creatorId, role) {
   return writableGroup(s, pid, groupId, role, creatorId).id;
 }
 
+export function checkPluginDestination(s, pid, options, userId, doc) {
+  const groupId = options.groupId === undefined ? (doc?.groupId ?? null) : Number(options.groupId);
+  if (
+    groupId !== null &&
+    !s.one(
+      'SELECT id FROM document_groups WHERE pid=? AND id=? AND creatorId=?',
+      pid,
+      groupId,
+      userId
+    )
+  )
+    reject(403, '只能投递到自己创建的分组');
+  if (options.groupName !== undefined) reject(400, '请先创建并选择目标分组');
+  if (doc && doc.groupId !== groupId) reject(409, '文件所在分组已变化，请刷新后重新选择');
+  if (doc && groupId === null && doc.creatorId !== userId) reject(403, '请选择自己的未分组文件');
+  if (
+    !doc &&
+    options.documentName &&
+    s.one(
+      `SELECT id FROM documents WHERE pid=? AND groupId IS ? AND name=? COLLATE NOCASE
+     AND (groupId IS NOT NULL OR creatorId=?)`,
+      pid,
+      groupId,
+      options.documentName,
+      userId
+    )
+  )
+    reject(409, '分组内已有同名文件，请刷新并选择已有文件');
+}
+
 export function installDocumentGroups(app, s, access) {
   const base = '/api/projects/:pid/groups';
   const document = documentAccess(s, access);
@@ -65,6 +95,7 @@ export function installDocumentGroups(app, s, access) {
             ' SELECT g.*,t.path,t.rootCreator,u.name AS creatorName,u.removed AS creatorRemoved FROM tree t JOIN document_groups g ON g.id=t.id LEFT JOIN users u ON u.id=g.creatorId ORDER BY g.name,g.id',
           pid
         )
+        .filter((g) => !req.get('Authorization') || g.creatorId === req.user.id)
         .map(({ rootCreator, ...g }) => ({
           ...g,
           canCreateChild: ['designer', 'owner'].includes(role) && rootCreator === req.user.id,

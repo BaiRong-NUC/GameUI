@@ -5,6 +5,7 @@ import { digest, reject, text } from '../infra/storage.js';
 import { runWorker } from '../infra/run-worker.js';
 import { pipeline } from 'node:stream/promises';
 import { stageDelivery } from './upload.js';
+import { checkPluginDestination } from '../documents/groups.js';
 
 export function installImportJobs(app, s, c, access, directory) {
   const spool = path.join(directory, 'import-spool');
@@ -109,8 +110,13 @@ export function installImportJobs(app, s, c, access, directory) {
     const options = { format, note: text(req.body.note, '版本说明', 1000) };
     for (const key of ['doc', 'base', 'head', 'revision', 'editDraft', 'groupId', 'groupName'])
       if (req.body[key] != null) options[key] = String(req.body[key]);
-    if (options.doc && c.document(req, options.doc, 'upload').doc.pid !== pid)
-      reject(404, '目标文件不在当前项目');
+    const doc = options.doc && c.document(req, options.doc, 'upload').doc;
+    if (doc && doc.pid !== pid) reject(404, '目标文件不在当前项目');
+    if (format === 'plugin') {
+      if (req.body.documentName !== undefined)
+        options.documentName = text(req.body.documentName, '设计文件名称');
+      checkPluginDestination(s, pid, options, req.user.id, doc);
+    }
     const id = randomUUID(),
       token = randomBytes(32).toString('hex');
     s.run(

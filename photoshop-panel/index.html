@@ -68,6 +68,10 @@
       #layers {
         margin-right: 4px;
       }
+      .form-row button {
+        width: auto;
+        margin: 0 0 0 4px;
+      }
     </style>
   </head>
   <body>
@@ -94,8 +98,24 @@
           ><sp-dropdown id="project"><sp-menu slot="options"></sp-menu></sp-dropdown>
         </div>
         <div class="form-row">
+          <label>我的分组</label
+          ><sp-dropdown id="group"><sp-menu slot="options"></sp-menu></sp-dropdown>
+          <button id="add-group" title="在所选位置新建分组">新建</button>
+        </div>
+        <div class="form-row" id="group-editor" style="display: none">
+          <label for="folder-name">分组名称</label><input id="folder-name" /><button
+            id="create-group"
+          >
+            创建
+          </button>
+        </div>
+        <div class="form-row">
           <label>设计文件</label
           ><sp-dropdown id="file"><sp-menu slot="options"></sp-menu></sp-dropdown>
+        </div>
+        <div class="form-row" id="document-name-row">
+          <label for="document-name">文件名称</label
+          ><input id="document-name" placeholder="默认使用当前 PS 文件名" />
         </div>
         <button id="send">发送选中素材到工作台</button>
         <button id="reload">刷新项目和文件</button>

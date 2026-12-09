@@ -74,10 +74,15 @@ export function catalog(s, access) {
     checkRevision(source, revision);
     return source;
   }
-  function draft(doc, prior, items, user, note, sourceNumber = null) {
+  function draft(doc, prior, items, user, note, sourceNumber = null, forceNewVersion = false) {
     items.sort((a, b) => a.id - b.id);
     const summary = differences(prior ? JSON.parse(prior.items) : [], items);
-    if (prior && sourceNumber === null && !Object.values(summary).some((list) => list.length))
+    if (
+      !forceNewVersion &&
+      prior &&
+      sourceNumber === null &&
+      !Object.values(summary).some((list) => list.length)
+    )
       return { id: prior.id, doc, number: prior.number, duplicate: true, summary };
     const number = s.one(
       'SELECT coalesce(max(number),0)+1 AS next FROM releases WHERE doc=?',
