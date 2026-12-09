@@ -101,6 +101,7 @@
   user-select: none;
 }
 .surface img,
+.layer-previews,
 .overlay,
 .pins {
   width: 100%;
@@ -110,6 +111,11 @@
 }
 .overlay,
 .pins {
+  pointer-events: none;
+}
+.layer-previews {
+  isolation: isolate;
+  overflow: hidden;
   pointer-events: none;
 }
 .layer-box {
@@ -229,7 +235,7 @@
 .tree-row:hover {
   background: #f2f6f2;
 }
-.tree-row:has([aria-pressed='true']) {
+.tree-row:has(.layer-row[aria-pressed='true']) {
   background: #def3e5;
 }
 .tree-toggle,
@@ -258,21 +264,38 @@
   justify-content: flex-start;
   padding: 5px;
 }
-.layer-row:only-child {
+.layer-row:first-child {
   margin-inline-start: 22px;
 }
 .layer-icon {
-  width: 16px;
-  color: var(--muted);
-  text-align: center;
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: #547469;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.45;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
-.folder-icon::before {
-  content: '';
-  display: inline-block;
-  width: 13px;
-  height: 10px;
-  background: #b8ceb4;
-  clip-path: polygon(0 0, 42% 0, 54% 20%, 100% 20%, 100% 100%, 0 100%);
+.layer-preview-toggle {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+}
+.layer-preview-toggle:hover,
+.layer-preview-toggle[aria-pressed='true'] {
+  background: #d9ecdf;
+}
+.layer-hidden-label {
+  color: var(--muted);
+  margin-inline-end: 5px;
 }
 .layer-name {
   overflow: hidden;

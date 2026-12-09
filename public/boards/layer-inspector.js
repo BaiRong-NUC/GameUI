@@ -2,6 +2,7 @@ import { button, el } from '../shared/ui.js';
 
 import { paneDivider } from './pane-divider.js';
 import { effectPanel } from './layer-effects.js';
+import { layerIcon } from './layer-icons.js';
 
 const types = {
   text: '文字',
@@ -12,7 +13,7 @@ const types = {
   shape: '形状'
 };
 
-export function layerInspector(board, layers, selectLayer, openSlice) {
+export function layerInspector(board, layers, selectLayer, openSlice, sliceFor, togglePreview) {
   const panel = el('section', null, 'layer-inspector');
   const list = el('div', null, 'layer-list');
   list.setAttribute('role', 'group');
@@ -32,23 +33,8 @@ export function layerInspector(board, layers, selectLayer, openSlice) {
     item.title = `${type} · ${label}`;
     item.setAttribute('aria-label', item.title);
     item.setAttribute('aria-pressed', 'false');
-    const icon = el(
-      'span',
-      { text: 'T', slice: '✂', group: '', adjustment: '◐' }[layer.type] ?? '▱',
-      'layer-icon'
-    );
-    if (layer.type === 'group') icon.classList.add('folder-icon');
-    icon.setAttribute('aria-hidden', 'true');
-    item.append(icon, el('span', label, 'layer-name'));
-
-    if (layer.hidden || layer.clipping)
-      item.append(
-        el(
-          'small',
-          [layer.hidden && '隐藏', layer.clipping && '剪贴'].filter(Boolean).join(' · '),
-          'muted'
-        )
-      );
+    item.append(layerIcon(layer.type), el('span', label, 'layer-name'));
+    if (layer.clipping) item.append(el('small', '剪贴', 'muted'));
     return item;
   });
   const children = new Map();
@@ -83,6 +69,34 @@ export function layerInspector(board, layers, selectLayer, openSlice) {
       for (const child of sub) appendLayer(nested, child, depth + 1);
     }
     row.append(buttons[index]);
+    if (layer.hidden) {
+      if (sliceFor(layer)) {
+        const toggle = button(
+          '',
+          async () => {
+            toggle.disabled = true;
+            try {
+              update(await togglePreview(index));
+            } finally {
+              toggle.disabled = false;
+            }
+          },
+          'layer-preview-toggle'
+        );
+        function update(on) {
+          toggle.replaceChildren(layerIcon(on ? 'eye' : 'eye-off'));
+          toggle.setAttribute('aria-pressed', String(on));
+          toggle.setAttribute('aria-label', `预览隐藏图层 ${layer.name}`);
+          toggle.title = on ? '关闭画板叠加预览' : '在画板上叠加预览';
+        }
+        update(false);
+        row.append(toggle);
+      } else {
+        const label = el('small', '隐藏', 'layer-hidden-label');
+        label.title = '此版本缺少该图层的独立切图';
+        row.append(label);
+      }
+    }
   }
   for (const index of children.get(null) || []) appendLayer(list, index, 0);
   layers.forEach((_, index) => {
@@ -128,6 +142,14 @@ export function layerInspector(board, layers, selectLayer, openSlice) {
       );
     }
     details.append(el('h4', '所选图层属性'), props);
+    if (layer.hidden && !slice)
+      details.append(
+        el(
+          'p',
+          '此版本缺少该隐藏图层的独立切图。在 PS 中选中该图层，用 GameUI 交付插件重新发送即可预览。',
+          'muted'
+        )
+      );
     const extra = el('dl', null, 'layer-extra');
     const base =
       layer.clipping &&

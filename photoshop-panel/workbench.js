@@ -13,6 +13,11 @@ let server = '',
 let loading = false,
   refreshing = false,
   generation = 0;
+let folders = [],
+  groupId,
+  treeProject,
+  treeSignature;
+const folded = new Set();
 
 function serverAddress(input) {
   const match = /^(?:(https?):\/\/)?(\[[\da-f:]+\]|[a-z\d.-]+)(?::(\d+))?(\/[\w-]+)?\/?$/i.exec(
@@ -142,8 +147,90 @@ function writable(file, project) {
   );
 }
 function groupFiles(rows) {
-  const groupId = Number(selectedValue('group')) || null;
-  return rows.filter((f) => f.groupId === groupId && (groupId !== null || f.creatorId === user.id));
+  const id = Number(groupId) || null;
+  return rows.filter((f) => f.groupId === id && (id !== null || f.creatorId === user.id));
+}
+function renderFolders() {
+  const tree = control('group-tree');
+  while (tree.firstChild) tree.removeChild(tree.firstChild);
+  const children = new Map(),
+    byId = new Map(folders.map((g) => [g.id, g]));
+  for (const folder of folders) {
+    const parent = byId.has(folder.parentId) ? folder.parentId : null;
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push(folder);
+  }
+  const counts = new Map();
+  for (const file of files) {
+    if (file.groupId === null && file.creatorId !== user.id) continue;
+    let id = file.groupId ?? 0;
+    while (id != null) {
+      counts.set(id, (counts.get(id) || 0) + 1);
+      id = byId.get(id)?.parentId;
+    }
+  }
+  function part(tag, text, cls) {
+    const element = document.createElement(tag);
+    element.textContent = text;
+    element.className = cls;
+    return element;
+  }
+  function add(folder, depth) {
+    const id = String(folder.id),
+      current = id === groupId;
+    const row = part('div', '', current ? 'folder-entry chosen' : 'folder-entry');
+    row.style.paddingLeft = Math.min(depth, 6) * 12 + 'px';
+    const nested = children.get(folder.id);
+    const arrow = part(
+      nested ? 'button' : 'span',
+      nested ? (folded.has(id) ? '▸' : '▾') : '',
+      'branch'
+    );
+    if (nested) {
+      arrow.setAttribute('aria-label', `${folded.has(id) ? '展开' : '折叠'} ${folder.name}`);
+      arrow.setAttribute('aria-expanded', String(!folded.has(id)));
+      arrow.onclick = () => {
+        if (folded.has(id)) folded.delete(id);
+        else folded.add(id);
+        renderFolders();
+      };
+    }
+    const choice = part('button', '', 'folder-choice');
+    choice.title = folder.path || folder.name;
+    choice.setAttribute('aria-pressed', String(current));
+    choice.setAttribute('aria-label', choice.title);
+    choice.appendChild(part('span', folder.id ? '📁' : '⌂', 'folder-graphic'));
+    choice.appendChild(part('span', folder.name, 'folder-name'));
+    choice.appendChild(part('span', String(counts.get(folder.id) || 0), 'folder-count'));
+    choice.onclick = () => {
+      if (loading || current) return;
+      groupId = id;
+      rememberGroup();
+      control('group-editor').style.display = 'none';
+      control('folder-name').value = '';
+      listFiles('auto');
+      renderFolders();
+    };
+    row.appendChild(arrow);
+    row.appendChild(choice);
+    tree.appendChild(row);
+    if (nested && !folded.has(id)) nested.forEach((child) => add(child, depth + 1));
+  }
+  if (groupId !== undefined) {
+    add({ id: 0, name: '未分组' }, 0);
+    for (const folder of children.get(null) || []) add(folder, 0);
+  }
+  const current = byId.get(Number(groupId));
+  control('add-group').textContent = current ? '新建子文件夹' : '新建一级文件夹';
+  control('add-group').disabled = loading || !groupId || current?.canCreateChild === false;
+  control('create-path').textContent = `创建位置：${current?.path || '项目根目录'}`;
+  control('folder-name').placeholder = current ? '子文件夹名称' : '一级文件夹名称';
+}
+function clearFolders() {
+  folders = [];
+  groupId = treeSignature = undefined;
+  control('group-editor').style.display = 'none';
+  renderFolders();
 }
 function showNameField() {
   control('document-name-row').style.display = selectedValue('file') === 'auto' ? 'flex' : 'none';
@@ -170,7 +257,7 @@ function listFiles(preferred) {
 }
 async function loadFiles(preferredGroup, preferredFile) {
   options('file', []);
-  options('group', []);
+  clearFolders();
   files = [];
   control('group-editor').style.display = 'none';
   control('folder-name').value = '';
@@ -188,16 +275,24 @@ async function loadFiles(preferredGroup, preferredFile) {
 }
 function showFiles(project, groups, documents, preferredGroup, preferredFile) {
   files = documents;
-  options(
-    'group',
-    [
-      { value: '0', label: '未分组' },
-      ...groups
-        .filter((g) => g.creatorId === user.id)
-        .map((g) => ({ value: String(g.id), label: g.path }))
-    ],
-    preferredGroup ?? localStorage.getItem(`${projectPreference()}:${project.id}:group`)
-  );
+  const context = `${projectPreference()}:${project.id}`;
+  const wanted = preferredGroup ?? localStorage.getItem(`${context}:group`);
+  folders = groups.filter((g) => g.creatorId === user.id);
+  const selected = folders.find((g) => String(g.id) === wanted);
+  const nextId = String(selected?.id ?? 0);
+  if (treeProject !== context) folded.clear();
+  if (treeProject !== context || groupId !== nextId) {
+    control('group-editor').style.display = 'none';
+    for (let node = selected; node?.parentId; node = folders.find((g) => g.id === node.parentId))
+      folded.delete(String(node.parentId));
+  }
+  const signature = JSON.stringify([context, folders, files.map((f) => [f.groupId, f.creatorId])]);
+  if (signature !== treeSignature || groupId !== nextId) {
+    groupId = nextId;
+    treeProject = context;
+    treeSignature = signature;
+    renderFolders();
+  }
   listFiles(preferredFile);
 }
 async function refreshProjects(silent = false) {
@@ -226,7 +321,7 @@ async function refreshProjects(silent = false) {
       project,
       groups,
       documents,
-      same ? selectedValue('group') : undefined,
+      same ? groupId : undefined,
       same ? selectedValue('file') : 'auto'
     );
     if (prior && !same) {
@@ -235,7 +330,7 @@ async function refreshProjects(silent = false) {
     }
   } else {
     files = [];
-    options('group', []);
+    clearFolders();
     options('file', []);
   }
   if (!silent || !project)
@@ -262,7 +357,6 @@ function busy(value) {
     'reload',
     'project',
     'file',
-    'group',
     'add-group',
     'create-group',
     'document-name',
@@ -273,7 +367,8 @@ function busy(value) {
     control(id).disabled = value;
   if (!value) {
     control('project').disabled = !projects.length;
-    control('group').disabled = control('add-group').disabled = !selectedValue('group');
+    control('add-group').disabled =
+      !groupId || folders.find((g) => String(g.id) === groupId)?.canCreateChild === false;
     control('file').disabled = control('send').disabled =
       !selectedValue('file') || !projects.length;
   }
@@ -340,17 +435,8 @@ control('disconnect').onclick = () =>
 control('reload').onclick = () => run(refreshProjects);
 control('project').addEventListener('change', () => run(() => loadFiles()));
 function rememberGroup() {
-  localStorage.setItem(
-    `${projectPreference()}:${selectedValue('project')}:group`,
-    selectedValue('group')
-  );
+  localStorage.setItem(`${projectPreference()}:${selectedValue('project')}:group`, groupId);
 }
-control('group').addEventListener('change', () => {
-  rememberGroup();
-  control('document-name').value = '';
-  control('group-editor').style.display = 'none';
-  listFiles('auto');
-});
 control('file').addEventListener('change', showNameField);
 control('add-group').onclick = () => {
   const editor = control('group-editor');
@@ -364,9 +450,11 @@ control('create-group').onclick = () =>
     if (!name) throw Error('请输入新分组名称。');
     const group = await json(`/projects/${pid}/groups`, {
       name,
-      parentId: Number(selectedValue('group')) || null
+      parentId: Number(groupId) || null
     });
+    const draftName = control('document-name').value;
     await loadFiles(String(group.id));
+    control('document-name').value = draftName;
     rememberGroup();
     status(`已选中新分组「${group.name}」。`);
   });
@@ -375,7 +463,7 @@ async function target(name) {
   const project = projects.find((p) => String(p.id) === selectedValue('project'));
   if (!user || !project) throw Error('请先登录并选择目标项目。');
   const selected = selectedValue('file');
-  if (!selected || !selectedValue('group')) throw Error('请先刷新并选择目标分组。');
+  if (!selected || !groupId) throw Error('请先刷新并选择目标分组。');
   const documentName = selected === 'auto' ? control('document-name').value.trim() || name : name;
   const latest = groupFiles(await json(`/projects/${project.id}/documents`));
   const matches = latest.filter((f) => f.name.toLowerCase() === documentName.toLowerCase());
@@ -391,7 +479,7 @@ async function target(name) {
       format: 'plugin',
       name: file?.name || documentName,
       ...(!file && { documentName }),
-      ...(Number(selectedValue('group')) && { groupId: Number(selectedValue('group')) }),
+      ...(Number(groupId) && { groupId: Number(groupId) }),
       note: 'Photoshop 选区交付',
       ...(file && {
         doc: file.id,

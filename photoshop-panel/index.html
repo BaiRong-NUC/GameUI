@@ -81,6 +81,92 @@
         width: auto;
         margin: 0 0 0 4px;
       }
+      .folder-header,
+      .folder-entry {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+      }
+      .folder-header {
+        justify-content: space-between;
+        margin: 8px 0 4px;
+        font-size: 12px;
+      }
+      #add-group {
+        width: auto;
+        margin: 0;
+        padding: 2px 6px;
+        font-size: 11px;
+      }
+      #group-tree {
+        max-height: 150px;
+        overflow-y: auto;
+        background: var(--uxp-host-background-color);
+        border-radius: 5px;
+        margin-bottom: 6px;
+        padding: 3px;
+      }
+      .folder-entry {
+        flex-shrink: 0;
+        border-radius: 4px;
+        min-height: 24px;
+      }
+      .folder-entry.chosen {
+        background: #305746;
+        color: white;
+      }
+      .folder-entry button {
+        border: 0;
+        background: transparent;
+        color: inherit;
+        width: auto;
+        margin: 0;
+        padding: 2px;
+        min-height: 24px;
+        border-radius: 3px;
+      }
+      .folder-entry .branch {
+        width: 22px;
+        min-width: 22px;
+        flex-shrink: 0;
+      }
+      .folder-entry .folder-choice {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        text-align: left;
+      }
+      .folder-graphic {
+        color: #e5ca87;
+        flex-shrink: 0;
+        margin-right: 5px;
+        font-size: 13px;
+      }
+      .folder-name {
+        flex: 1;
+        min-width: 0;
+        font-size: 12px;
+      }
+      .folder-count {
+        flex-shrink: 0;
+        margin: 0 5px;
+        font-size: 11px;
+        opacity: 0.8;
+      }
+      #group-editor {
+        flex-direction: column;
+        padding: 7px;
+        margin-bottom: 6px;
+        border-left: 2px solid #75ac91;
+      }
+      #group-editor .form-row {
+        margin: 0;
+      }
+      #create-path {
+        margin: 0 0 5px;
+      }
     </style>
   </head>
   <body>
@@ -107,17 +193,19 @@
           ><sp-dropdown id="project"><sp-menu slot="options"></sp-menu></sp-dropdown>
           <button id="reload" aria-label="刷新项目和文件" title="刷新项目和文件">↻</button>
         </div>
-        <div class="form-row">
-          <label>我的分组</label
-          ><sp-dropdown id="group"><sp-menu slot="options"></sp-menu></sp-dropdown>
-          <button id="add-group" title="在所选位置新建分组">新建</button>
+        <div class="folder-header">
+          <span>我的分组</span><button id="add-group">新建一级文件夹</button>
         </div>
-        <div class="form-row" id="group-editor" style="display: none">
-          <label for="folder-name">分组名称</label><input id="folder-name" /><button
-            id="create-group"
-          >
-            创建
-          </button>
+        <div id="group-tree" role="group" aria-label="我的分组"></div>
+        <div id="group-editor" style="display: none">
+          <p id="create-path"></p>
+          <div class="form-row">
+            <input id="folder-name" aria-label="文件夹名称" placeholder="文件夹名称" /><button
+              id="create-group"
+            >
+              创建
+            </button>
+          </div>
         </div>
         <div class="form-row">
           <label>设计文件</label

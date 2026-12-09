@@ -35,7 +35,8 @@ export function boardView(
   picker.onchange = () => changeBoard(Number(picker.value));
   const overlay = el('div', null, 'overlay'),
     pins = el('div', null, 'pins');
-  surface.append(image(assetUrl(row.id, board.id), board.name), overlay, pins);
+  const previews = el('div', null, 'layer-previews');
+  surface.append(image(assetUrl(row.id, board.id), board.name), previews, overlay, pins);
   viewport.append(surface);
   main.append(bar, viewport);
   grid.style.setProperty('--comment-color', commentAuthorColor(currentUserId));
@@ -102,7 +103,27 @@ export function boardView(
       : slicesByKey.get(
           layer.sliceKey ?? (layer.kind === 'slice' ? layer.key : String(layer.layerId))
         );
-  const inspector = layerInspector(board, layers, inspect, openSlice);
+  const shown = new Map();
+  async function togglePreview(index) {
+    if (shown.has(index)) {
+      shown.get(index).remove();
+      shown.delete(index);
+      return false;
+    }
+    const slice = sliceFor(layers[index]);
+    const img = image(assetUrl(row.id, slice.id) + `?v=${slice.version}`, slice.name);
+    try {
+      await img.decode();
+    } catch {
+      throw Error('切图预览加载失败，请重试。');
+    }
+    position(img, slice);
+    img.style.zIndex = layers.length - index;
+    previews.append(img);
+    shown.set(index, img);
+    return true;
+  }
+  const inspector = layerInspector(board, layers, inspect, openSlice, sliceFor, togglePreview);
   const layerTab = button('图层检查', () => showPanel(false));
   const commentTab = button('评论', () => showPanel(true));
   const tabs = el('div', null, 'inspector-tabs');
@@ -303,14 +324,20 @@ export function boardView(
       .map((layer, i) => ({ layer, l: sliceFor(layer) || layer, i }))
       .filter(
         ({ layer, l }) =>
-          !layer.hidden &&
+          (!layer.hidden || shown.has(i)) &&
           !layer.helper &&
           p.x >= l.x &&
           p.y >= l.y &&
           p.x < l.x + l.width &&
           p.y < l.y + l.height
       )
-      .sort((a, b) => a.l.width * a.l.height - b.l.width * b.l.height)[0];
+      .sort((a, b) => {
+        if (shown.has(a.i) && shown.has(b.i)) return a.i - b.i;
+        return (
+          Number(shown.has(b.i)) - Number(shown.has(a.i)) ||
+          a.l.width * a.l.height - b.l.width * b.l.height
+        );
+      })[0];
     inspect(hit?.i);
   };
   const { refresh, clearSelection } = boardComments({
