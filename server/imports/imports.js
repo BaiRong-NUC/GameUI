@@ -74,10 +74,17 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical,
   )
     reject(409, '交付包与已有源稿名称不一致');
   for (const b of parsed.artboards) {
+    const oldBoard = previous.find((item) => item.kind === 'board' && item.key === b.id);
     let layers = [...b.texts, ...b.layers];
     if (parsed.documentId) {
       if (parsed.scope === 'layers') {
-        const oldBoard = previous.find((item) => item.kind === 'board' && item.key === b.id);
+        if (!b.preview && oldBoard) {
+          const order = new Map(
+            oldBoard.layers.map((layer, index) => [layer.layerId, layer.zOrder ?? index])
+          );
+          for (const layer of layers)
+            layer.zOrder = order.get(layer.layerId) ?? oldBoard.layers.length;
+        }
         const incoming = new Set(layers.map((layer) => layer.layerId));
         layers.push(...(oldBoard?.layers ?? []).filter((layer) => !incoming.has(layer.layerId)));
       }
@@ -96,15 +103,20 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical,
           groups.add(layer.layerId);
       }
     }
-    put('board', b.id, b.preview, {
-      name: b.name,
-      path: 'previews/' + b.id + '.png',
-      x: b.x,
-      y: b.y,
-      width: b.width,
-      height: b.height,
-      layers
-    });
+    if (b.preview)
+      put('board', b.id, b.preview, {
+        name: b.name,
+        path: 'previews/' + b.id + '.png',
+        x: b.x,
+        y: b.y,
+        width: b.width,
+        height: b.height,
+        layers
+      });
+    else if (oldBoard) {
+      ids.add('board:' + b.id);
+      items.push({ ...oldBoard, layers });
+    }
     for (const slice of b.slices) {
       const name = safePath(slice.path);
       if (paths.has(name.toLowerCase())) reject(400, '不同切图导出路径重复');
@@ -113,6 +125,7 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical,
         name: slice.name,
         path: name,
         board: b.id,
+        ...(!b.preview && { boardName: b.name }),
         x: slice.x,
         y: slice.y,
         width: slice.width,
@@ -289,7 +302,10 @@ export function createImporter(s, c, access) {
       if (
         base &&
         parsed.artboards.every((b) => b.id === 'image') &&
-        !JSON.parse(base.items).some((i) => i.kind === 'board' && i.key === 'image')
+        !JSON.parse(base.items).some(
+          (i) =>
+            (i.kind === 'board' && i.key === 'image') || (i.kind === 'slice' && i.board === 'image')
+        )
       )
         reject(400, '此文档含 Photoshop 画板，请上传含画板的 PSD 或交付包');
     } else {

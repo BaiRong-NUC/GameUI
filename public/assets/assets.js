@@ -1,6 +1,12 @@
 import { signature } from '../identity/signature.js';
 import { apiUrl, api, el, button, link, modal, time, image, select } from '../shared/ui.js';
-import { assetUrl, standaloneImage, archiveBoard, archivePreview } from './asset-info.js';
+import {
+  assetUrl,
+  standaloneImage,
+  archiveBoard,
+  archivePreview,
+  sliceBoards
+} from './asset-info.js';
 import { boardPacks } from '../releases/packs.js';
 
 function assetCard(row, item, permissions, change, onPick, openSlice) {
@@ -49,7 +55,7 @@ export function assetView(parent, row, permissions, versionPicker, openSlice, us
   const changes = new Map();
   for (const type of ['added', 'changed'])
     for (const item of row.summary[type]) changes.set(item.id, type);
-  const boards = row.items.filter((item) => item.kind === 'board');
+  const boards = sliceBoards(row.items);
   const slices = row.items.filter((item) => item.kind === 'slice');
   const sources = row.items.filter((item) => ['source', 'archive'].includes(item.kind));
   if (sources.length) {
@@ -125,7 +131,7 @@ export function assetView(parent, row, permissions, versionPicker, openSlice, us
       const hasPacks = canExport && board.packs?.length && filter.value === 'all';
       if (!items.length && !hasPacks) continue;
       const section = el('details', null, 'slice-board');
-      const foldKey = `assets:folded:${userId}:${row.id}:${board.id}`;
+      const foldKey = `assets:folded:${userId}:${row.id}:${board.id ?? `key-${board.key}`}`;
       section.open = !sessionStorage.getItem(foldKey);
       section.ontoggle = () => {
         if (section.open) sessionStorage.removeItem(foldKey);

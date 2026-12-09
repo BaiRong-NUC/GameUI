@@ -100,7 +100,7 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
       mode: 'frame'
     };
   }
-  async function deliver(slices, target = {}, scope = 'layers') {
+  async function deliver(slices, target = {}, scope = 'layers', withPreview = true) {
     const manifest = {
       kind: 'gameui-photoshop-delivery',
       schemaVersion: 2,
@@ -108,10 +108,10 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
       documentId: 'sample',
       document: '示例.psd',
       coordinateSpace: 'document-pixels-to-artboard',
-      artboards: [{ ...board, slices }]
+      artboards: [{ ...board, preview: withPreview ? board.preview : undefined, slices }]
     };
     const zip = zipSync({
-      'preview.png': png,
+      ...(withPreview && { 'preview.png': png }),
       ...Object.fromEntries(slices.map((s) => [s.file, png])),
       'manifest.json': strToU8(JSON.stringify(manifest))
     });
@@ -158,12 +158,21 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
   await api(`/releases/${original.id}/confirm`, {
     revision: (await api(`/releases/${original.id}`)).revision
   });
-  const update = await deliver([slice(11, '开始游戏')], {
-    doc: original.doc,
-    base: original.id,
-    revision: (await api(`/releases/${original.id}`)).revision
-  });
+  const update = await deliver(
+    [slice(11, '开始游戏')],
+    {
+      doc: original.doc,
+      base: original.id,
+      revision: (await api(`/releases/${original.id}`)).revision
+    },
+    'layers',
+    false
+  );
   const release = await api(`/releases/${update.id}`);
+  assert.deepEqual(
+    release.items.find((i) => i.kind === 'board'),
+    firstRow.items.find((i) => i.kind === 'board')
+  );
   const slices = release.items
     .filter((i) => i.kind === 'slice')
     .sort((a, b) => a.key.localeCompare(b.key));
@@ -193,7 +202,13 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
   assert.equal(ownGroups.find((g) => g.id === child.id).path, '界面 / 商城');
   assert.deepEqual(await (await pluginRequest(groups, undefined, viewer.token)).json(), []);
   const custom = { groupId: child.id, documentName: '商城首页.psd' };
-  const first = await deliver([slice(10, '主页')], custom);
+  const first = await deliver([slice(10, '主页')], custom, 'layers', false);
+  const sliceOnlyItems = (await api(`/releases/${first.id}`)).items;
+  assert.equal(
+    sliceOnlyItems.some((i) => i.kind === 'board'),
+    false
+  );
+  assert.equal(sliceOnlyItems.find((i) => i.kind === 'slice').boardName, '示例');
   const grouped = (await api(`/projects/${project.id}/documents`)).find((f) => f.id === first.doc);
   assert.equal(grouped.name, custom.documentName);
   assert.equal(grouped.groupId, child.id);
@@ -461,4 +476,50 @@ test('全稿导出的进度跨画板累计，重传可复用同一历史状态�
   doc.activeHistoryState.id++;
   await context.send('full');
   assert.equal(renders, 8);
+});
+
+test('单张图层直投仅生成所选 PNG，读取剪贴依赖并跳过其他组和画板预览', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const selection = { exports: {} };
+  runInNewContext(await fs.readFile('photoshop-panel/selection.js', 'utf8'), { module: selection });
+  const bounds = { left: 0, top: 0, right: 8, bottom: 8 };
+  const owner = { id: 40, name: 'home', visible: true };
+  const group = { id: 41, name: '工具栏', parent: owner, visible: true };
+  const target = { id: 10, name: '加号', parent: group, visible: true };
+  const overlay = { id: 11, name: '高光', parent: group, visible: true };
+  group.layers = [overlay, target, { id: 12 }];
+  owner.layers = [{ id: 111 }, group];
+  const doc = { id: 99, name: 'home.psd', artboards: [owner], layers: [owner] };
+  const modules = {
+    photoshop: {},
+    uxp: { storage: {} },
+    './selection.js': selection.exports,
+    './fflate.js': { zipSync, strToU8 }
+  };
+  const context = { require: (key) => modules[key], document: { getElementById: () => ({}) } };
+  runInNewContext(await fs.readFile('photoshop-panel/panel.js', 'utf8'), context);
+  context.descriptor = async (ref, prop) => {
+    if (prop === 'XMPMetadataAsUTF8') return { XMPMetadataAsUTF8: 'xmpMM:DocumentID="single"' };
+    if (prop === 'artboard') return { artboard: { artboardRect: bounds } };
+    assert.ok([10, 11].includes(ref._id));
+    return { bounds, group: ref._id === 11 };
+  };
+  let renders = 0;
+  context.png = async (_, area, item, layer, file, overlays) => {
+    assert.equal(layer, target);
+    assert.equal(overlays.length, 1);
+    assert.equal(overlays[0].layer, overlay);
+    renders++;
+    return Uint8Array.of(42);
+  };
+  const result = await context.renderSelection(doc, [target], 'layers', {}, {});
+  const files = unzipSync(result.bytes);
+  assert.deepEqual(Object.keys(files).sort(), ['manifest.json', 'slices/40/加号_10.png']);
+  const [board] = JSON.parse(Buffer.from(files['manifest.json']).toString()).artboards;
+  assert.deepEqual(
+    board.layers.map((l) => l.layerId),
+    [10]
+  );
+  assert.equal(board.preview, undefined);
+  assert.equal(renders, 1);
 });

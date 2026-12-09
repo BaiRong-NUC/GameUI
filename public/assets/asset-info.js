@@ -1,5 +1,13 @@
 import { apiUrl, el, image } from '../shared/ui.js';
 export const kindName = { board: '画板', slice: '切图', source: '源稿', archive: '交付包' };
+export function sliceBoards(items) {
+  const boards = new Map(items.filter((i) => i.kind === 'board').map((b) => [b.key, b]));
+  for (const item of items) {
+    if (item.kind === 'slice' && !boards.has(item.board))
+      boards.set(item.board, { key: item.board, name: item.boardName || `画板 ${item.board}` });
+  }
+  return [...boards.values()];
+}
 export function standaloneImage(row) {
   if (row.items.some((item) => item.kind === 'slice')) return;
   return row.items.find(

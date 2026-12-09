@@ -61,12 +61,15 @@ async function parse() {
     throw Error('交付清单中的 scope 无效');
   const required = new Set();
   for (const board of m.artboards) {
-    required.add(prefix + board.preview);
+    if (board.preview !== undefined) required.add(prefix + board.preview);
     for (const slice of board.slices ?? []) required.add(prefix + slice.file);
   }
   const entries = unzipSync(archive, { filter: (file) => required.has(file.name) });
   parentPort.postMessage({ progress: 15 });
-  const totalImages = m.artboards.reduce((n, b) => n + 1 + b.slices.length, 0);
+  const totalImages = m.artboards.reduce(
+    (n, b) => n + Number(b.preview !== undefined) + b.slices.length,
+    0
+  );
   let completedImages = 0,
     lastProgress = 15;
   const image = async (file) => {
@@ -104,10 +107,14 @@ async function parse() {
     )
       throw Error('画板信息无效或重复');
     boardIds.add(b.id);
-    const preview = await image(b.preview);
-    if (preview.meta.width !== b.width || preview.meta.height !== b.height)
+    const sliceOnly =
+      native && m.scope === 'layers' && b.preview === undefined && b.slices.length > 0;
+    if (![b.width, b.height].every((n) => Number.isSafeInteger(n) && n > 0))
+      throw Error('画板尺寸无效');
+    const preview = sliceOnly ? null : await image(b.preview);
+    if (preview && (preview.meta.width !== b.width || preview.meta.height !== b.height))
       throw Error('画板预览尺寸与清单不一致');
-    if (preview.meta.hasAlpha) {
+    if (preview?.meta.hasAlpha) {
       const stats = await openImage(preview.bytes).toColourspace('srgb').ensureAlpha().stats();
       if (stats.channels[3].max === 0)
         previewWarnings.push(
@@ -238,7 +245,7 @@ async function parse() {
       y: b.y ?? null,
       width: b.width,
       height: b.height,
-      preview: preview.bytes,
+      preview: preview?.bytes,
       layers: layerMetadata(b.layers ?? sourceLayers.get(b.id) ?? [], b.width, b.height, native),
       slices,
       texts: (() => {

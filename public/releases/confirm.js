@@ -1,5 +1,5 @@
 import { api, el, notice, button, modal, close, image, field } from '../shared/ui.js';
-import { assetUrl } from '../assets/asset-info.js';
+import { assetUrl, sliceBoards } from '../assets/asset-info.js';
 
 function thumbnails(before, after, id) {
   const pair = el('div', null, 'confirm-pair'),
@@ -88,7 +88,7 @@ function reviewChanges(row, before) {
       groups.get(item.board).push(item);
     }
     let first = true;
-    for (const board of release.items.filter((i) => i.kind === 'board')) {
+    for (const board of sliceBoards(release.items)) {
       const slices = groups.get(board.key) ?? [];
       const includesBoard = ids.has(board.id);
       if (!includesBoard && !slices.length) continue;

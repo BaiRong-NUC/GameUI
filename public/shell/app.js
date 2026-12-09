@@ -12,6 +12,7 @@ import {
   button,
   link,
   select,
+  modal,
   close,
   time,
   brand
@@ -595,6 +596,10 @@ function render(selectedSlice) {
     const boards = row.items.filter((i) => i.kind === 'board'),
       board = boards.find((i) => i.id === state.board) ?? boards[0];
     state.board = board?.id;
+    if (!board && row.items.some((i) => i.kind === 'slice'))
+      body.append(
+        el('p', '本次只发送了切图，可在素材库查看。发送整个画板后即可检查画板预览。', 'slice-empty')
+      );
     cleanup = boardView(
       body,
       row,
@@ -611,10 +616,25 @@ function render(selectedSlice) {
   }
   if (state.tab === 'assets') {
     const inspectSlice = (item) => {
-      state.board =
+      const board =
         item.kind === 'board'
-          ? item.id
-          : row.items.find((b) => b.kind === 'board' && b.key === item.board).id;
+          ? item
+          : row.items.find((b) => b.kind === 'board' && b.key === item.board);
+      if (!board) {
+        modal(item.name).append(
+          sliceEditor(
+            row,
+            item,
+            async (result) => {
+              close();
+              await loadDocs(result);
+            },
+            () => {}
+          )
+        );
+        return;
+      }
+      state.board = board.id;
       state.tab = 'board';
       rememberView(doc);
       render(item.id);

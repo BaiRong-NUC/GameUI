@@ -415,4 +415,45 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
   assert.equal(await label('装饰图案').textContent(), '随组显示');
   await groupEye('备用装饰').click();
   assert.equal(await label('装饰图案').textContent(), '隐藏');
+
+  const single = {
+    layerId: 21,
+    name: '加号',
+    x: 0,
+    y: 0,
+    width: 2,
+    height: 2,
+    mode: 'frame',
+    file: '21.png'
+  };
+  const oneLayer = await post(endpoint, {
+    multipart: {
+      archive: {
+        name: '单张.zip',
+        mimeType: 'application/zip',
+        buffer: Buffer.from(
+          zipSync({
+            '21.png': png,
+            'manifest.json': strToU8(
+              JSON.stringify({
+                kind: 'gameui-photoshop-delivery',
+                schemaVersion: 2,
+                documentId: 'single',
+                document: '单张.psd',
+                scope: 'layers',
+                artboards: [{ id: '11', name: '主页', width: 1600, height: 1200, slices: [single] }]
+              })
+            )
+          })
+        )
+      }
+    }
+  });
+  await page.goto(`/?project=${id}&doc=${oneLayer.doc}&tab=assets`);
+  await page.getByRole('heading', { name: '主页', exact: true }).waitFor();
+  const card = page
+    .locator('.asset-card')
+    .filter({ has: page.getByRole('heading', { name: '加号' }) });
+  await card.getByRole('button', { name: '编辑切图' }).click();
+  await page.getByRole('dialog').getByRole('heading', { name: '编辑切图 · 加号' }).waitFor();
 });

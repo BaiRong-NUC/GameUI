@@ -227,6 +227,20 @@ async function exportSelection(doc, selected, scope, file, context) {
   }
 }
 
+// A clipped layer needs its base and the visible overlays in the same clipping stack.
+async function clippingStack(layer, doc) {
+  const siblings = Array.from(layer.parent?.layers ?? doc.layers);
+  const index = siblings.findIndex((part) => part.id === layer.id);
+  if (index < 0) throw Error('找不到选中图层，请重新选择。');
+  const clipped = async (part) =>
+    (await descriptor({ _ref: 'layer', _id: part.id }, 'group')).group === true;
+  let first = index,
+    last = index;
+  while (first > 0 && (await clipped(siblings[first - 1]))) first--;
+  while (last < siblings.length - 1 && (await clipped(siblings[last]))) last++;
+  return siblings.slice(first, last + 1);
+}
+
 async function renderSelection(doc, selected, scope, file, context) {
   const boards = Array.from(doc.artboards);
   const boardIds = new Set(boards.map((b) => b.id));
@@ -247,6 +261,11 @@ async function renderSelection(doc, selected, scope, file, context) {
     }
   }
   const selectedIds = new Set(selected.map((l) => l.id));
+  const single =
+    scope === 'layers' &&
+    selected.length === 1 &&
+    !boardIds.has(selected[0].id) &&
+    !selected[0].layers;
   const manifest = {
     kind: 'gameui-photoshop-delivery',
     schemaVersion: 2,
@@ -294,7 +313,7 @@ async function renderSelection(doc, selected, scope, file, context) {
       y: area.top,
       width: area.right - area.left,
       height: area.bottom - area.top,
-      preview: `previews/${owner.id}.png`,
+      ...(single ? {} : { preview: `previews/${owner.id}.png` }),
       layers: [],
       texts: [],
       slices: []
@@ -334,9 +353,8 @@ async function renderSelection(doc, selected, scope, file, context) {
         if (d.textKey && item.width && item.height)
           board.texts.push(textInfo(d.textKey, item, doc.resolution));
         else board.layers.push(item);
-        const descendants = children
-          ? await walk(children, layer.id, depth + 1, item.hidden)
-          : null;
+        const descendants =
+          children && !single ? await walk(children, layer.id, depth + 1, item.hidden) : null;
         nodes.push({
           layer,
           item,
@@ -348,9 +366,34 @@ async function renderSelection(doc, selected, scope, file, context) {
       }
       return nodes;
     }
-    const nodes = await walk(owner.layers, null, 0, !owner.visible);
+    let nodes;
+    if (single) {
+      const layer = selected[0];
+      let hidden = !owner.visible,
+        depth = 0;
+      for (
+        let parent = layer.parent;
+        parent && parent.id !== owner.id && parent.typename !== 'Document';
+        parent = parent.parent
+      ) {
+        if (parent === doc) break;
+        hidden ||= !parent.visible;
+        depth++;
+      }
+      nodes = await walk(
+        await clippingStack(layer, doc),
+        depth ? layer.parent.id : null,
+        depth,
+        hidden
+      );
+    } else nodes = await walk(owner.layers, null, 0, !owner.visible);
     const tasks = planSlices(nodes, selectedIds, scope === 'full' || selectedIds.has(owner.id));
     if (!tasks.length && scope !== 'full') continue;
+    if (single) {
+      const exported = new Set(tasks.map((task) => task.item.layerId));
+      board.layers = board.layers.filter((item) => exported.has(item.layerId));
+      board.texts = board.texts.filter((item) => exported.has(item.layerId));
+    }
     plans.push({ owner, area, board, tasks, outsideLayers });
   }
   const count = plans.reduce((total, plan) => total + plan.tasks.length, 0);
@@ -364,8 +407,9 @@ async function renderSelection(doc, selected, scope, file, context) {
       );
     if (context.isCancelled) throw Error('导出已取消');
     if (full) update('生成预览', false);
-    else status.textContent = `正在导出画板「${owner.name}」…`;
-    files[board.preview] = await png(doc, area, board, null, file, [], null, outsideLayers);
+    else if (board.preview) status.textContent = `正在导出画板「${owner.name}」…`;
+    if (board.preview)
+      files[board.preview] = await png(doc, area, board, null, file, [], null, outsideLayers);
     for (const { layer, item, overlays, reveal } of tasks) {
       if (context.isCancelled) throw Error('导出已取消');
       if (full) update(item.name, true);
