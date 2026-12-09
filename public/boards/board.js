@@ -123,7 +123,12 @@ export function boardView(
     shown.set(index, img);
     return true;
   }
-  const inspector = layerInspector(board, layers, inspect, openSlice, sliceFor, togglePreview);
+  function locateLayer(index) {
+    inspect(index);
+    const bounds = sliceFor(layers[index]) || layers[index];
+    if (bounds.width > 0 && bounds.height > 0) view.centerOn(bounds);
+  }
+  const inspector = layerInspector(board, layers, locateLayer, openSlice, sliceFor, togglePreview);
   const layerTab = button('图层检查', () => showPanel(false));
   const commentTab = button('评论', () => showPanel(true));
   const tabs = el('div', null, 'inspector-tabs');
@@ -323,7 +328,7 @@ export function boardView(
     const hit = layers
       .map((layer, i) => ({ layer, l: sliceFor(layer) || layer, i }))
       .filter(
-        ({ layer, l }) =>
+        ({ layer, l, i }) =>
           (!layer.hidden || shown.has(i)) &&
           !layer.helper &&
           p.x >= l.x &&
@@ -335,7 +340,8 @@ export function boardView(
         if (shown.has(a.i) && shown.has(b.i)) return a.i - b.i;
         return (
           Number(shown.has(b.i)) - Number(shown.has(a.i)) ||
-          a.l.width * a.l.height - b.l.width * b.l.height
+          a.l.width * a.l.height - b.l.width * b.l.height ||
+          Number(a.layer.type === 'group') - Number(b.layer.type === 'group')
         );
       })[0];
     inspect(hit?.i);

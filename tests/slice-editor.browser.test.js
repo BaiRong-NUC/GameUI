@@ -189,7 +189,9 @@ test('图标画布透明扩边、中心点和版本导出', async (t) => {
   const slice = { ...layer, mode: 'frame', file: 'slices/icon.png' };
   const manifest = {
     kind: 'gameui-photoshop-delivery',
-    schemaVersion: 1,
+    schemaVersion: 2,
+    documentId: 'backpack',
+    scope: 'selected',
     document: '背包.psd',
     artboards: [
       {
@@ -208,7 +210,18 @@ test('图标画布透明扩边、中心点和版本导出', async (t) => {
             height: 5
           })),
           layer,
-          { layerId: 200, name: '中心标记', x: 110, y: 110, width: 30, height: 30 }
+          { layerId: 199, name: '标记组', type: 'group', x: 110, y: 110, width: 30, height: 30 },
+          {
+            layerId: 198,
+            name: '备用',
+            hidden: true,
+            parentId: 199,
+            x: 120,
+            y: 120,
+            width: 10,
+            height: 10
+          },
+          { layerId: 200, name: '中心标记', parentId: 199, x: 110, y: 110, width: 30, height: 30 }
         ],
         slices: [slice]
       }
@@ -235,7 +248,26 @@ test('图标画布透明扩边、中心点和版本导出', async (t) => {
     activeBox.y >= list.y - 1 && activeBox.y + activeBox.height <= list.y + list.height + 1
   );
   await verifyGuides('.overlay .center-guides', '.selected-layer');
-  await page.locator('.surface img').click({ position: { x: 25, y: 25 } });
+  assert.equal(
+    await page.getByRole('button', { name: '折叠 标记组' }).getAttribute('aria-expanded'),
+    'true'
+  );
+  const viewport = await page.locator('.viewport').boundingBox();
+  const cx = viewport.x + viewport.width / 2,
+    cy = viewport.y + viewport.height / 2;
+  const scale = await page.locator('.surface').getAttribute('data-scale');
+  await page.mouse.move(cx - viewport.width / 3, cy);
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.move(cx + viewport.width / 3, cy, { steps: 4 });
+  await page.mouse.up({ button: 'middle' });
+  const target = page.locator('.selected-layer');
+  assert.ok((await target.boundingBox()).x > viewport.x + viewport.width);
+  await active.click();
+  const located = await target.boundingBox();
+  assert.ok(Math.abs(located.x + located.width / 2 - cx) < 2);
+  assert.ok(Math.abs(located.y + located.height / 2 - cy) < 2);
+  assert.equal(await page.locator('.surface').getAttribute('data-scale'), scale);
+  await page.getByRole('button', { name: '图层 · 背包图标', exact: true }).click();
   await page.getByLabel('画布宽度（px）').fill('240');
   await page.getByLabel('画布高度（px）').fill('301');
   await saveSlice();

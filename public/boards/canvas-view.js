@@ -159,6 +159,12 @@ export function createCanvasView({
     },
     fit,
     zoom,
+    centerOn(rect) {
+      autoFit = false;
+      state.x = viewport.clientWidth / 2 - (rect.x + rect.width / 2) * state.scale;
+      state.y = viewport.clientHeight / 2 - (rect.y + rect.height / 2) * state.scale;
+      paint();
+    },
     suppressContextMenu: () => Date.now() < suppressClickUntil || !!pan?.moved,
     snapshot: () => ({ ...state }),
     restore(v) {
