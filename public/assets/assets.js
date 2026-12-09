@@ -90,6 +90,7 @@ export function assetView(parent, row, permissions, versionPicker, openSlice) {
   parent.append(header, groups);
 
   const picked = new Set();
+  const collapsedBoards = new Set();
   let visible;
   function updateExport() {
     const eligible = visible.filter((item) => !item.hidden);
@@ -108,6 +109,10 @@ export function assetView(parent, row, permissions, versionPicker, openSlice) {
     updateExport();
   }
   function renderGroups() {
+    for (const section of groups.querySelectorAll('details.slice-board')) {
+      if (section.open) collapsedBoards.delete(section.dataset.board);
+      else collapsedBoards.add(section.dataset.board);
+    }
     visible = filter.value === 'changes' ? slices.filter((item) => changes.has(item.id)) : slices;
     picked.clear();
     groups.replaceChildren();
@@ -124,8 +129,10 @@ export function assetView(parent, row, permissions, versionPicker, openSlice) {
       const items = visible.filter((item) => item.board === board.key);
       const hasPacks = canExport && board.packs?.length && filter.value === 'all';
       if (!items.length && !hasPacks) continue;
-      const section = el('section', null, 'slice-board');
-      const heading = el('header', null, 'slice-board-heading');
+      const section = el('details', null, 'slice-board');
+      section.dataset.board = board.key;
+      section.open = !collapsedBoards.has(String(board.key));
+      const heading = el('summary', null, 'slice-board-heading');
       heading.append(el('h3', board.name), el('small', `${items.length} 张独立切图`, 'muted'));
       section.append(heading);
       if (items.length) {

@@ -32,8 +32,27 @@
   color: var(--muted);
 }
 .slice-board-heading {
-  margin-bottom: 12px;
   overflow-wrap: anywhere;
+  list-style: none;
+  cursor: pointer;
+}
+.slice-board-heading::-webkit-details-marker {
+  display: none;
+}
+.slice-board-heading::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  margin: 0 4px 0 auto;
+  border: solid var(--forest);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.slice-board[open] > .slice-board-heading {
+  margin-bottom: 12px;
+}
+.slice-board[open] > .slice-board-heading::after {
+  transform: rotate(225deg);
 }
 .asset-grid {
   display: grid;

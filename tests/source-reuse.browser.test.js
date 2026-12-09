@@ -92,6 +92,15 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
   await hiddenCard.getByText('图层隐藏').waitFor();
   assert.equal(await hiddenCard.getByRole('checkbox').count(), 0);
   assert.equal(await hiddenCard.getByRole('link', { name: '下载' }).count(), 0);
+  const boardHeading = page.locator('.slice-board-heading').first();
+  const pick = page.locator('.asset-grid input[type=checkbox]').first();
+  await pick.check();
+  await boardHeading.click();
+  await hiddenCard.waitFor({ state: 'hidden' });
+  await page.getByRole('link', { name: '下载所选 1 张' }).waitFor();
+  await boardHeading.press('Enter');
+  await hiddenCard.waitFor();
+  assert.ok(await pick.isChecked());
   const entries = await page.locator('.asset-grid .asset-card').evaluateAll((cards) => {
     cards[0].querySelector('h3').textContent = '长标题'.repeat(12);
     return cards.map((card) =>

@@ -366,3 +366,99 @@ test('PS 多选时只复制当前切图，临时画布按实际复制的图层�
   assert.deepEqual(Array.from(result), [42]);
   assert.equal(app.activeDocument, source);
 });
+
+test('全稿导出的进度跨画板累计，重传可复用同一历史状态的交付包', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const boards = [1, 2].map((id) => ({
+    id,
+    name: `画板${id}`,
+    visible: true,
+    layers: [{ id: 10 + id, name: `切图${id}`, visible: true }]
+  }));
+  const doc = {
+    id: 5,
+    name: '稿.psd',
+    artboards: boards,
+    layers: boards,
+    activeLayers: [],
+    activeHistoryState: { id: 8, docId: 5 }
+  };
+  const values = [],
+    messages = [],
+    elements = new Map();
+  const document = {
+    getElementById(id) {
+      if (!elements.has(id))
+        elements.set(id, {
+          style: {},
+          setAttribute(_, value) {
+            values.push(+value);
+          },
+          set textContent(value) {
+            messages.push(value);
+          }
+        });
+      return elements.get(id);
+    }
+  };
+  let cached,
+    renders = 0,
+    fail = true;
+  const folder = {
+    createFile: async () => ({
+      read: async () => cached,
+      write: async (bytes) => {
+        cached = bytes;
+      },
+      delete: async () => {}
+    })
+  };
+  const modules = {
+    photoshop: { app: { activeDocument: doc }, core: { executeAsModal: (fn) => fn({}) } },
+    uxp: {
+      storage: {
+        formats: { binary: 'binary' },
+        localFileSystem: { getTemporaryFolder: async () => folder }
+      }
+    },
+    './workbench.js': {
+      target: async () => ({ body: { name: doc.name } }),
+      upload: async (_, bytes, report) => {
+        assert.ok(bytes.length);
+        report(0.5);
+        if (fail) throw Error('上传失败');
+      }
+    },
+    './selection.js': { planSlices: (nodes) => nodes },
+    './fflate.js': { strToU8, zipSync }
+  };
+  const context = { document, require: (name) => modules[name], setTimeout };
+  runInNewContext(await fs.readFile('photoshop-panel/panel.js', 'utf8'), context);
+  const bounds = { left: 0, top: 0, right: 4, bottom: 4 };
+  context.descriptor = async () => ({
+    bounds,
+    artboard: { artboardRect: bounds },
+    XMPMetadataAsUTF8: 'xmpMM:DocumentID="test"'
+  });
+  context.png = async () => {
+    renders++;
+    return new Uint8Array([1]);
+  };
+  await context.send('full');
+  assert.equal(renders, 4);
+  assert.ok(
+    messages.some((message) => message.includes('画板 2/2') && message.includes('全稿切图 1/2'))
+  );
+  assert.deepEqual(
+    values,
+    [...values].sort((a, b) => a - b)
+  );
+  assert.ok(values.at(-1) < 100);
+  fail = false;
+  await context.send('full');
+  assert.equal(renders, 4);
+  assert.equal(values.at(-1), 100);
+  doc.activeHistoryState.id++;
+  await context.send('full');
+  assert.equal(renders, 8);
+});

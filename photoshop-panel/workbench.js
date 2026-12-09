@@ -831,9 +831,33 @@ async function target(name) {
     }
   };
 }
-async function upload(destination, bytes) {
+async function upload(destination, bytes, onProgress) {
   const job = await json(`/projects/${destination.pid}/import/jobs`, destination.body);
-  const response = await fetch(`${server}/transfer/${job.id}/upload`, {
+  const url = `${server}/transfer/${job.id}/upload`;
+  const xhr = onProgress && typeof XMLHttpRequest !== 'undefined' && new XMLHttpRequest();
+  if (xhr && xhr.upload) {
+    await new Promise((resolve, reject) => {
+      xhr.open('POST', url);
+      xhr.setRequestHeader('Content-Type', 'application/zip');
+      xhr.setRequestHeader('X-Upload-Ticket', job.token);
+      xhr.upload.onprogress = (event) => onProgress(Math.min(1, event.loaded / bytes.byteLength));
+      xhr.onload = () => {
+        if (xhr.status === 202) return resolve();
+        let message;
+        try {
+          message = JSON.parse(xhr.responseText).error;
+        } catch {
+          /* Non-JSON response. */
+        }
+        reject(Error(message || `上传失败（${xhr.status}）`));
+      };
+      xhr.onerror = xhr.ontimeout = () => reject(Error('上传中断，请检查与工作台的连接。'));
+      xhr.onabort = () => reject(Error('上传已取消。'));
+      xhr.send(bytes.buffer);
+    });
+    return job.id;
+  }
+  const response = await fetch(url, {
     method: 'POST',
     redirect: 'error',
     credentials: 'omit',

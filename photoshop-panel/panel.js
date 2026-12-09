@@ -4,6 +4,28 @@ const { zipSync, strToU8 } = require('./fflate.js');
 const workbench = require('./workbench.js');
 const { planSlices, groupComposite } = require('./selection.js');
 const status = document.getElementById('status');
+let lastFullExport;
+
+function reportExport(percent, message, context) {
+  const value = Math.floor(percent);
+  const bar = document.getElementById('export-progress');
+  bar.style.display = 'block';
+  bar.setAttribute('aria-valuenow', String(value));
+  document.getElementById('export-fill').style.width = `${value}%`;
+  status.textContent = `${value}% · ${message}`;
+  context?.reportProgress?.({ value: value / 100, commandName: message });
+}
+
+function revisionKey(doc) {
+  try {
+    const state = doc.activeHistoryState;
+    if (Number.isInteger(state?.id) && state.docId === doc.id)
+      return JSON.stringify([doc.id, doc.name, state.id]);
+  } catch {
+    /* Some documents do not expose an active history state. */
+  }
+  return null;
+}
 
 async function descriptor(target, property) {
   const ref = property ? [{ _property: property }, target] : [target];
@@ -235,7 +257,17 @@ async function renderSelection(doc, selected, scope, file, context) {
     artboards: []
   };
   const files = {};
+  const plans = [];
+  const full = scope === 'full';
+  let scanned = 0;
   for (const owner of owners.values()) {
+    const scanProgress = () =>
+      reportExport(
+        2 + (13 * plans.length) / owners.size,
+        `扫描画板 ${plans.length + 1}/${owners.size}「${owner.name}」· 已识别 ${scanned} 个图层`,
+        context
+      );
+    if (full) scanProgress();
     const area =
       owner === canvas
         ? { left: 0, top: 0, right: doc.width, bottom: doc.height }
@@ -273,6 +305,7 @@ async function renderSelection(doc, selected, scope, file, context) {
       for (const layer of layers) {
         if (context.isCancelled) throw Error('导出已取消');
         const d = await descriptor({ _ref: 'layer', _id: layer.id });
+        if (full && ++scanned % 20 === 0) scanProgress();
         const children = layer.layers;
         const type = children
           ? 'group'
@@ -318,11 +351,26 @@ async function renderSelection(doc, selected, scope, file, context) {
     const nodes = await walk(owner.layers, null, 0, !owner.visible);
     const tasks = planSlices(nodes, selectedIds, scope === 'full' || selectedIds.has(owner.id));
     if (!tasks.length && scope !== 'full') continue;
-    status.textContent = `正在导出画板「${owner.name}」…`;
+    plans.push({ owner, area, board, tasks, outsideLayers });
+  }
+  const count = plans.reduce((total, plan) => total + plan.tasks.length, 0);
+  let rendered = 0;
+  for (const [index, { owner, area, board, tasks, outsideLayers }] of plans.entries()) {
+    const update = (detail, previewDone) =>
+      reportExport(
+        15 + (70 * (index + Number(previewDone) + rendered)) / (plans.length + count),
+        `画板 ${index + 1}/${plans.length}「${board.name}」· 全稿切图 ${rendered}/${count} · ${detail}`,
+        context
+      );
+    if (context.isCancelled) throw Error('导出已取消');
+    if (full) update('生成预览', false);
+    else status.textContent = `正在导出画板「${owner.name}」…`;
     files[board.preview] = await png(doc, area, board, null, file, [], null, outsideLayers);
     for (const { layer, item, overlays, reveal } of tasks) {
       if (context.isCancelled) throw Error('导出已取消');
-      status.textContent = `正在导出 ${board.slices.length + 1} / ${tasks.length} · ${item.name}`;
+      if (full) update(item.name, true);
+      else
+        status.textContent = `正在导出 ${board.slices.length + 1} / ${tasks.length} · ${item.name}`;
       const safe = item.name.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 70) || 'slice';
       const path = `slices/${owner.id}/${safe}_${item.layerId}.png`;
       try {
@@ -338,6 +386,7 @@ async function renderSelection(doc, selected, scope, file, context) {
         mode: 'frame',
         center: { x: item.width / 2, y: item.height / 2 }
       });
+      rendered++;
     }
     if (!manifest.coverBoard && (scope === 'full' || selectedIds.has(owner.id)))
       manifest.coverBoard = board.id;
@@ -346,27 +395,81 @@ async function renderSelection(doc, selected, scope, file, context) {
   if (!manifest.artboards.length)
     throw Error('选区没有可单独导出的像素素材，请选中画板、图层或包含底图的组。');
   files['manifest.json'] = strToU8(JSON.stringify(manifest));
-  const count = manifest.artboards.reduce((total, board) => total + board.slices.length, 0);
+  if (full) {
+    reportExport(85, `已导出 ${count}/${count} 张切图，正在打包`, context);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
   return { bytes: zipSync(files, { level: 0 }), count };
 }
 
 async function send(scope) {
   let temp;
+  const full = scope === 'full';
   try {
+    if (full) reportExport(0, '正在检查上传位置');
+    else document.getElementById('export-progress').style.display = 'none';
     const doc = app.activeDocument;
     if (!doc) throw Error('请先打开设计稿。');
     const selected = scope === 'full' ? [] : Array.from(doc.activeLayers);
     if (scope !== 'full' && !selected.length) throw Error('请选中画板、图层或组。');
     const destination = await workbench.target(doc.name);
     const folder = await localFileSystem.getTemporaryFolder();
-    temp = await folder.createFile(`render-${Date.now()}.png`, { overwrite: true });
     const { bytes, count } = await core.executeAsModal(
-      (ctx) => exportSelection(doc, selected, scope, temp, ctx),
+      async (ctx) => {
+        if (app.activeDocument?.id !== doc.id) throw Error('当前设计稿已切换，请重新发送。');
+        const key = full && revisionKey(doc);
+        if (key && key === lastFullExport?.key) {
+          reportExport(2, '文档未修改，正在读取上次导出包', ctx);
+          try {
+            const bytes = new Uint8Array(
+              await lastFullExport.file.read({ format: formats.binary })
+            );
+            if (bytes.length === lastFullExport.size) return { bytes, count: lastFullExport.count };
+          } catch {
+            /* A reclaimed temporary file can be rendered again. */
+          }
+          lastFullExport = null;
+        }
+        temp = await folder.createFile(`render-${Date.now()}.png`, { overwrite: true });
+        const result = await exportSelection(doc, selected, scope, temp, ctx);
+        if (ctx.isCancelled) throw Error('导出已取消');
+        if (key) {
+          // The modal owns the document until its original layer selection has been restored.
+          lastFullExport = null;
+          try {
+            reportExport(88, '保存本次导出包，供下次复用', ctx);
+            const file = await folder.createFile('last-full-export.zip', { overwrite: true });
+            await file.write(result.bytes.buffer, { format: formats.binary });
+            lastFullExport = {
+              key: revisionKey(doc),
+              file,
+              size: result.bytes.length,
+              count: result.count
+            };
+          } catch (error) {
+            console.warn('暂时无法缓存导出包', error);
+          }
+        }
+        return result;
+      },
       { commandName: scope === 'full' ? '导出全部画板和图层' : '识别选中素材' }
     );
-    status.textContent = `正在上传 ${count} 张切图…`;
-    await workbench.upload(destination, bytes);
-    status.textContent = `已向「${destination.body.name}」发送 ${count} 张切图。解析完成后可在工作台查看草稿。`;
+    if (full) reportExport(90, `正在上传交付包 · ${count} 张切图`);
+    else status.textContent = `正在上传 ${count} 张切图…`;
+    await workbench.upload(
+      destination,
+      bytes,
+      full
+        ? (fraction) =>
+            reportExport(
+              90 + 9 * fraction,
+              `正在上传交付包 · 已发送 ${Math.floor(fraction * 100)}%`
+            )
+        : undefined
+    );
+    const message = `已向「${destination.body.name}」发送 ${count} 张切图。解析完成后可在工作台查看草稿。`;
+    if (full) reportExport(100, message);
+    else status.textContent = message;
   } catch (err) {
     status.textContent = `发送未完成：${err?.message || String(err)}`;
   } finally {
