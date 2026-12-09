@@ -107,7 +107,11 @@ async function json(route, data, method = data ? 'POST' : 'GET') {
 function showAccount() {
   control('connection').style.display = user ? 'none' : 'block';
   control('delivery').style.display = user ? 'block' : 'none';
-  if (user) control('identity').textContent = `${user.name} · ${server}`;
+  if (user) {
+    control('identity').textContent = user.name;
+    control('server-address').textContent = server;
+    control('server-address').title = server;
+  }
 }
 async function clearSession() {
   token = '';
@@ -501,9 +505,7 @@ async function refreshProjects(silent = false) {
     options('file', []);
   }
   if (!silent || !project)
-    status(
-      project ? '选中画板、组或图层，点击「识别并发送选中素材」。' : '当前账号没有可上传的项目。'
-    );
+    status(project ? '在图层面板选中画板、组或图层即可发送。' : '当前账号没有可上传的项目。');
 }
 async function autoRefresh() {
   if (refreshing || loading || !user || document.hidden === true) return;
@@ -605,7 +607,21 @@ control('disconnect').onclick = () =>
     await clearSession();
     status('可修改服务器地址或使用其他账号登录。');
   });
-control('reload').onclick = () => run(refreshProjects);
+control('reload').onclick = () =>
+  run(async () => {
+    const bar = control('export-progress');
+    bar.style.display = 'none';
+    bar.setAttribute('aria-valuenow', '0');
+    control('export-fill').style.width = '0%';
+    status('正在刷新项目和文件…');
+    await refreshProjects();
+  });
+control('reload').onkeydown = (event) => {
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault();
+    control('reload').click();
+  }
+};
 function showProject(project) {
   selectedProjectId = project && String(project.id);
   control('project-label').textContent = project ? `${project.name} #${project.id}` : '选择项目';
@@ -831,10 +847,10 @@ async function target(name) {
     }
   };
 }
-async function upload(destination, bytes, onProgress) {
+async function upload(destination, bytes, onProgress, reuseImages) {
   const job = await json(`/projects/${destination.pid}/import/jobs`, {
     ...destination.body,
-    reuseImages: !!onProgress
+    reuseImages
   });
   let delta;
   if (job.reuse?.length) {
@@ -852,12 +868,31 @@ async function upload(destination, bytes, onProgress) {
   const url = `${server}/transfer/${job.id}/upload`;
   const xhr = onProgress && typeof XMLHttpRequest !== 'undefined' && new XMLHttpRequest();
   if (xhr && xhr.upload) {
+    let timer;
     await new Promise((resolve, reject) => {
       xhr.open('POST', url);
       xhr.setRequestHeader('Content-Type', contentType);
       xhr.setRequestHeader('X-Upload-Ticket', job.token);
-      xhr.upload.onprogress = (event) =>
-        onProgress(Math.min(1, event.loaded / bytes.byteLength), delta?.reused);
+      let loaded = 0;
+      const samples = [{ time: Date.now(), bytes: 0 }];
+      const tick = () => {
+        const now = Date.now();
+        while (samples.length > 1 && samples[1].time <= now - 2000) samples.shift();
+        const elapsed = now - samples[0].time;
+        const speed = elapsed >= 250 ? ((loaded - samples[0].bytes) * 1000) / elapsed : undefined;
+        if (now - samples[samples.length - 1].time >= 250)
+          samples.push({ time: now, bytes: loaded });
+        onProgress(loaded / bytes.byteLength, delta?.reused, speed);
+      };
+      timer = setInterval(tick, 500);
+      xhr.upload.onprogress = (event) => {
+        loaded = Math.min(event.loaded, bytes.byteLength);
+        tick();
+      };
+      xhr.upload.onload = () => {
+        clearInterval(timer);
+        onProgress(1, delta?.reused);
+      };
       xhr.onload = () => {
         if (xhr.status === 202) return resolve();
         let message;
@@ -871,15 +906,34 @@ async function upload(destination, bytes, onProgress) {
       xhr.onerror = xhr.ontimeout = () => reject(Error('上传中断，请检查与工作台的连接。'));
       xhr.onabort = () => reject(Error('上传已取消。'));
       xhr.send(bytes.buffer);
-    });
+    }).finally(() => clearInterval(timer));
     return job.id;
   }
+  // Some UXP hosts expose fetch without XHR upload events. Read the receiver's rate there.
+  let active = true;
+  let timer;
+  async function poll() {
+    try {
+      const jobs = await json('/import-jobs');
+      const current = jobs.find((entry) => entry.id === job.id);
+      if (active && current?.phase === 'uploading')
+        onProgress(current.progress / 100, delta?.reused, current.bytesPerSecond);
+    } catch {
+      /* Speed reporting is optional when the status endpoint is unavailable. */
+    } finally {
+      if (active) timer = setTimeout(poll, 1000);
+    }
+  }
+  if (onProgress) timer = setTimeout(poll, 750);
   const response = await fetch(url, {
     method: 'POST',
     redirect: 'error',
     credentials: 'omit',
     headers: { 'Content-Type': contentType, 'X-Upload-Ticket': job.token },
     body: bytes.buffer
+  }).finally(() => {
+    active = false;
+    clearTimeout(timer);
   });
   if (!response.ok) throw Error((await response.json()).error || `上传失败（${response.status}）`);
   return job.id;

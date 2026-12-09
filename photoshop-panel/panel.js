@@ -6,13 +6,15 @@ const { planSlices, groupComposite } = require('./selection.js');
 const status = document.getElementById('status');
 let lastFullExport;
 
-function reportExport(percent, message) {
+function reportExport(percent, message, stage = '正在导出') {
   const value = Math.floor(percent);
   const bar = document.getElementById('export-progress');
   bar.style.display = 'block';
   bar.setAttribute('aria-valuenow', String(value));
   document.getElementById('export-fill').style.width = `${value}%`;
-  status.textContent = `${value}% · ${message}`;
+  document.getElementById('progress-stage').textContent = stage;
+  document.getElementById('progress-percent').textContent = `${value}%`;
+  status.textContent = message;
 }
 
 function revisionKey(doc) {
@@ -580,23 +582,29 @@ async function send(scope) {
       },
       { commandName: scope === 'full' ? '导出全部画板和图层' : '识别选中素材', interactive: true }
     );
-    if (full) reportExport(90, `正在上传交付包 · ${count} 张切图`);
+    if (full) reportExport(90, `${count} 张切图`, '准备上传');
     else status.textContent = `正在上传 ${count} 张切图…`;
     await workbench.upload(
       destination,
       bytes,
+      (fraction, reused, rate) => {
+        const action = reused ? `增量上传 · 复用 ${reused} 张` : '正在上传';
+        const speed = Number.isFinite(rate)
+          ? ` · ${rate >= 1e6 ? (rate / 1e6).toFixed(1) + ' MB/s' : Math.round(rate / 1000) + ' KB/s'}`
+          : '';
+        const sent = Math.floor(fraction * 100);
+        reportExport(
+          full ? 90 + 9 * fraction : sent,
+          fraction === 1 ? '交付包已发送，等待服务器确认…' : `已发送 ${sent}%${speed}`,
+          action
+        );
+      },
       full
-        ? (fraction, reused) =>
-            reportExport(
-              90 + 9 * fraction,
-              `${reused ? `已复用 ${reused} 张图片 · 增量上传` : '正在上传交付包'} · 已发送 ${Math.floor(fraction * 100)}%`
-            )
-        : undefined
     );
     const message = `已向「${destination.body.name}」发送 ${count} 张切图。解析完成后可在工作台查看草稿。`;
-    if (full) reportExport(100, message);
-    else status.textContent = message;
+    reportExport(100, message, '发送完成');
   } catch (err) {
+    document.getElementById('export-progress').style.display = 'none';
     status.textContent = `发送未完成：${err?.message || String(err)}`;
   } finally {
     if (temp) await temp.delete().catch((error) => console.warn('清理临时 PNG', error));

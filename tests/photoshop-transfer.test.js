@@ -561,7 +561,12 @@ test('全稿导出的进度跨画板累计，重传可复用同一历史状态�
       target: async () => ({ body: { name: doc.name } }),
       upload: async (_, bytes, report) => {
         assert.ok(bytes.length);
-        report(0.5);
+        report(0.5, 2, 2310000);
+        assert.deepEqual(messages.slice(-3), [
+          '增量上传 · 复用 2 张',
+          '94%',
+          '已发送 50% · 2.3 MB/s'
+        ]);
         if (fail) throw Error('上传失败');
       }
     },

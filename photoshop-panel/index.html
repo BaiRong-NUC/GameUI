@@ -29,14 +29,34 @@
         flex-shrink: 0;
       }
       #export-progress {
-        height: 6px;
-        margin: 8px 2px;
+        margin: 14px 0 0;
+      }
+      .progress-heading,
+      .account-strip,
+      .export-actions {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+      }
+      .progress-heading {
+        justify-content: space-between;
+        margin-bottom: 6px;
+        color: #efefef;
+      }
+      #progress-percent {
+        flex-shrink: 0;
+        margin-left: 6px;
+        color: #a4caff;
+      }
+      .progress-track {
+        height: 4px;
         border-radius: 3px;
         background-color: #353535;
         overflow: hidden;
       }
       #export-fill {
         height: 100%;
+        width: 0%;
         background-color: #69acff;
       }
       .form-row {
@@ -63,12 +83,13 @@
         border-radius: 6px;
       }
       #reload {
-        flex: 0 0 28px;
-        width: 28px;
-        min-width: 28px;
-        height: 28px;
-        padding: 0;
-        font-size: 18px;
+        flex: 0 0 auto;
+        align-self: stretch;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin: 0 0 0 5px;
+        padding: 0 8px;
       }
       #login,
       #send {
@@ -342,6 +363,81 @@
       .project-option[aria-pressed='true'] {
         background: #595959;
       }
+      #panel-scroll {
+        padding: 12px;
+        background-color: #363636;
+        color: #ededed;
+        font-size: 12px;
+      }
+      .account-strip {
+        padding-bottom: 12px;
+        margin-bottom: 12px;
+        border-bottom: 1px solid #505050;
+      }
+      .account-details {
+        flex: 1;
+        min-width: 0;
+      }
+      #identity,
+      #server-address {
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+      #identity {
+        font-size: 14px;
+        font-weight: bold;
+      }
+      #server-address,
+      #status {
+        font-size: 11px;
+        color: #c9c9c9;
+      }
+      #server-address {
+        margin-top: 2px;
+      }
+      #disconnect {
+        flex-shrink: 0;
+        margin: 0 0 0 6px;
+      }
+      .form-row {
+        margin-bottom: 8px;
+      }
+      .form-row > label {
+        color: #d0d0d0;
+      }
+      #project,
+      #folder-toggle {
+        min-height: 28px;
+        border-color: #636363;
+        background-color: #414141;
+      }
+      .export-actions {
+        margin-top: 12px;
+        align-items: stretch;
+      }
+      .export-actions .panel-action {
+        flex: 1;
+        margin: 0;
+        padding: 7px 4px;
+      }
+      #send-all {
+        margin-left: 6px;
+      }
+      #send,
+      #login {
+        background-color: #38679e;
+        color: white;
+        border: 1px solid #5181b8;
+      }
+      #send:hover,
+      #login:hover {
+        background-color: #4379b6;
+      }
+      #status {
+        margin: 7px 0 0;
+        line-height: 1.5;
+      }
     </style>
   </head>
   <body>
@@ -361,8 +457,22 @@
         <button id="login">登录工作台</button>
       </section>
       <section id="delivery" style="display: none">
-        <p id="identity"></p>
-        <div role="button" tabindex="0" class="panel-action" id="disconnect">切换服务器或账号</div>
+        <div class="account-strip">
+          <div class="account-details">
+            <div id="identity"></div>
+            <div id="server-address"></div>
+          </div>
+          <div
+            role="button"
+            tabindex="0"
+            class="panel-action"
+            id="disconnect"
+            title="切换服务器或账号"
+            aria-label="切换服务器或账号"
+          >
+            切换
+          </div>
+        </div>
         <div class="form-row">
           <label for="project">目标项目</label>
           <div
@@ -376,7 +486,16 @@
             <div id="project-label">选择项目</div>
             <div aria-hidden="true">▾</div>
           </div>
-          <button id="reload" aria-label="刷新项目和文件" title="刷新项目和文件">↻</button>
+          <div
+            id="reload"
+            class="panel-action"
+            role="button"
+            tabindex="0"
+            aria-label="刷新项目和文件"
+            title="刷新项目和文件"
+          >
+            刷新
+          </div>
         </div>
         <div id="folder-picker">
           <div class="form-row">
@@ -401,28 +520,33 @@
           <label for="document-name">文件名称</label
           ><input id="document-name" placeholder="默认使用当前 PS 文件名" />
         </div>
-        <div role="button" tabindex="0" class="panel-action" id="send">识别并发送选中素材</div>
-        <div
-          role="button"
-          tabindex="0"
-          class="panel-action"
-          id="send-all"
-          title="将当前文档的所有画板和图层发送到所选项目"
-        >
-          全部导出
+        <div class="export-actions">
+          <div role="button" tabindex="0" class="panel-action" id="send">发送选中素材</div>
+          <div
+            role="button"
+            tabindex="0"
+            class="panel-action"
+            id="send-all"
+            title="将当前文档的所有画板和图层发送到所选项目"
+          >
+            全部导出
+          </div>
         </div>
         <div
           id="export-progress"
           role="progressbar"
-          aria-label="全部导出进度"
+          aria-label="交付进度"
           aria-valuemin="0"
           aria-valuemax="100"
           style="display: none"
         >
-          <div id="export-fill"></div>
+          <div class="progress-heading">
+            <strong id="progress-stage"></strong><span id="progress-percent"></span>
+          </div>
+          <div class="progress-track"><div id="export-fill"></div></div>
         </div>
       </section>
-      <p id="status" role="status">在 PS 图层面板选中画板、组或图层，点「识别并发送选中素材」。</p>
+      <p id="status" role="status">在图层面板选中画板、组或图层即可发送。</p>
     </div>
     <div id="project-menu" style="display: none">
       <div class="picker-heading">
