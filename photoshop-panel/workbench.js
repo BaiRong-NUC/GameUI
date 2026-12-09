@@ -198,7 +198,21 @@ function renderFolders() {
         renderFolders();
       };
     }
-    const choice = part('button', folder.name, 'folder-choice');
+    // UXP centers native button captions even when text-align is set.
+    const choice = part('div', '', 'folder-choice');
+    choice.setAttribute('role', 'button');
+    choice.setAttribute('tabindex', '0');
+    const icon = part('span', '', 'folder-icon');
+    icon.setAttribute('aria-hidden', 'true');
+    icon.appendChild(part('span', '', 'folder-tab'));
+    choice.appendChild(icon);
+    choice.appendChild(part('span', folder.name, 'folder-label'));
+    choice.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        chooseFolder(id);
+      }
+    });
     choice.title = folder.path || folder.name;
     choice.setAttribute('aria-pressed', String(current));
     choice.setAttribute('aria-label', choice.title);
@@ -213,7 +227,7 @@ function renderFolders() {
     for (const folder of children.get(null) || []) add(folder, 0);
   }
   const current = byId.get(Number(groupId));
-  control('folder-toggle').textContent = `${current?.path || '选择文件夹（可选）'} ▾`;
+  control('folder-label').textContent = current?.path || '选择文件夹（可选）';
   control('folder-toggle').title = current?.path || '不选择文件夹时，上传到未分组';
   control('clear-group').style.display = current ? 'block' : 'none';
   control('add-group').textContent = current ? '新建子文件夹' : '新建一级文件夹';
@@ -431,8 +445,23 @@ control('disconnect').onclick = () =>
   });
 control('reload').onclick = () => run(refreshProjects);
 control('project').addEventListener('change', () => run(() => loadFiles()));
+function positionFolderMenu() {
+  const menu = control('folder-menu');
+  if (menu.style.display === 'none') return;
+  const panel = document.body.getBoundingClientRect();
+  const anchor = control('folder-toggle').getBoundingClientRect();
+  const below = panel.bottom - anchor.bottom - 8;
+  const above = anchor.top - panel.top - 8;
+  const upward = below < 188 && above > below;
+  const height = Math.max(0, Math.min(208, upward ? above : below));
+  menu.style.height = height + 'px';
+  menu.style.top = (upward ? anchor.top - height - 3 : anchor.bottom + 3) - panel.top + 'px';
+}
+window.addEventListener?.('resize', positionFolderMenu);
+control('panel-scroll').addEventListener('scroll', positionFolderMenu);
 function setFolderMenu(open) {
-  control('folder-menu').style.display = open ? 'block' : 'none';
+  control('folder-menu').style.display = open ? 'flex' : 'none';
+  if (open) positionFolderMenu();
   control('folder-toggle').setAttribute('aria-expanded', String(open));
   if (!open) control('group-editor').style.display = 'none';
 }
@@ -455,14 +484,15 @@ document.addEventListener(
   (event) => {
     if (
       control('folder-menu').style.display !== 'none' &&
-      !control('folder-picker').contains(event.target)
+      !control('folder-picker').contains(event.target) &&
+      !control('folder-menu').contains(event.target)
     )
       setFolderMenu(false);
   },
   true
 );
-control('folder-picker').addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') {
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && control('folder-menu').style.display !== 'none') {
     setFolderMenu(false);
     control('folder-toggle').focus();
   }
@@ -510,7 +540,6 @@ async function target(name) {
       name: file?.name || documentName,
       ...(!file && { documentName }),
       ...(Number(groupId) && { groupId: Number(groupId) }),
-      note: 'Photoshop 选区交付',
       ...(file && {
         doc: file.id,
         base: head?.id || 0,

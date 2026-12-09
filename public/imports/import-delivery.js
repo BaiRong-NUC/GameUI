@@ -1,16 +1,4 @@
-import {
-  api,
-  appUrl,
-  el,
-  notice,
-  button,
-  input,
-  field,
-  select,
-  modal,
-  close,
-  form
-} from '../shared/ui.js';
+import { api, appUrl, el, button, input, field, select, modal, close, form } from '../shared/ui.js';
 import { filePicker } from './file-picker.js';
 import { prepareSource } from './source-reuse.js';
 import { beginUpload } from './job-status.js';
@@ -72,15 +60,12 @@ export function importDelivery(
   types.append(design, pack);
   let format;
   const archive = input('archive', 'file'),
-    source = input('source', 'file'),
-    note = input('note', 'text', editDraft ? base.note : '');
+    source = input('source', 'file');
   archive.accept = '.zip';
-  archive.required = !editDraft;
+  archive.required = true;
   source.accept = '.psd,.psb,.png,.jpg,.jpeg,.webp';
   const archiveField = filePicker(archive, 'zip'),
     sourceField = filePicker(source, 'source');
-  note.required = true;
-  note.maxLength = 1000;
   function chooseFormat(next) {
     if (format === next) return;
     format = next;
@@ -108,7 +93,7 @@ export function importDelivery(
   );
   const fields = el('section', null, 'delivery-fields');
   fields.append(context);
-  if (editDraft) fields.append(el('small', '可仅修改版本说明，或选择文件替换草稿。', 'muted'));
+  if (editDraft) fields.append(el('small', '选择文件以更新当前草稿。', 'muted'));
   else if (base)
     fields.append(
       el(
@@ -135,14 +120,8 @@ export function importDelivery(
     group.onchange();
     groupFields.push(field('所属分组', group), nameField);
   }
-  async function saved(result) {
-    close();
-    await onDone(result);
-    notice(result.duplicate ? '内容相同，已定位现有版本' : '草稿已保存');
-  }
-  function importOptions(values) {
+  function importOptions() {
     const data = new FormData();
-    data.set('note', values.get('note'));
     if (doc) {
       data.set('doc', doc.id);
       data.set('base', base?.id ?? 0);
@@ -157,12 +136,8 @@ export function importDelivery(
     return data;
   }
   const url = `/projects/${project.id}/import`;
-  form(body, latest ? '检查导入范围' : '导入为草稿', async (values) => {
-    const data = importOptions(values);
-    if (editDraft && !archive.files.length) {
-      if (format !== 'image' && source.files.length) throw Error('请同时选择对应的交付包');
-      return saved(await api(url, data));
-    }
+  form(body, latest ? '检查导入范围' : '导入为草稿', async () => {
+    const data = importOptions();
     const files = Array.from(archive.files);
     const associated = source.files[0];
     const file = files[0];
@@ -199,7 +174,6 @@ export function importDelivery(
     archiveField.label,
     sourceField.label,
     ...groupFields,
-    field('版本说明', note),
     instructions
   );
   const formNode = fields.closest('form');

@@ -1,5 +1,5 @@
 import { checkRevision, differences } from './catalog.js';
-import { reject } from '../infra/storage.js';
+import { reject, text } from '../infra/storage.js';
 import { capabilities } from '../identity/auth.js';
 import { documentStorage } from './storage-usage.js';
 
@@ -41,7 +41,8 @@ export function installReleases(app, s, c) {
       if (expected !== (previousConfirmed(row)?.id ?? null))
         reject(409, '比较底本已变化，请刷新页面并重新核对后确认交付');
       s.run(
-        'UPDATE releases SET confirmed=?,confirmer=? WHERE id=?',
+        'UPDATE releases SET note=?,confirmed=?,confirmer=? WHERE id=?',
+        text(req.body?.note ?? row.note, '版本说明', 1000),
         new Date().toISOString(),
         req.user.id,
         row.id

@@ -49,9 +49,17 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
   const tiny = writePsdBuffer({
     width: 1,
     height: 1,
-    imageData: { width: 1, height: 1, data: Uint8Array.of(0, 0, 0, 255) }
+    imageData: { width: 1, height: 1, data: Uint8Array.of(0, 0, 0, 255) },
+    children: [
+      {
+        id: 51,
+        name: '备用图标',
+        hidden: true,
+        imageData: { width: 1, height: 1, data: Uint8Array.of(200, 70, 20, 255) }
+      }
+    ]
   });
-  await post(endpoint, {
+  const hiddenDraft = await post(endpoint, {
     multipart: {
       source: { name: '商城.PSD', mimeType: 'application/octet-stream', buffer: tiny },
       note: '初版',
@@ -62,6 +70,18 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
   db.prepare('DELETE FROM standalone_parses WHERE release=?').run(first.id);
   db.close();
   const page = await ctx.newPage();
+  await page.goto(`/?project=${id}&doc=${hiddenDraft.doc}`);
+  const eye = page.getByRole('button', { name: '预览隐藏图层 备用图标' });
+  await eye.click();
+  await page.locator('.layer-previews img').waitFor();
+  assert.equal(await eye.getAttribute('aria-pressed'), 'true');
+  await eye.click();
+  assert.equal(await page.locator('.layer-previews img').count(), 0);
+  await page.getByRole('button', { name: '素材库', exact: true }).click();
+  await page.getByLabel('切图筛选').selectOption('hidden');
+  await page.getByRole('button', { name: '在素材库展示此切图' }).click();
+  await page.getByLabel('切图筛选').selectOption('shown');
+  await page.locator('.asset-card').getByRole('heading', { name: '备用图标' }).waitFor();
   const file = path.join(dir, 'HOME_1.psb');
   const unused = await post(endpoint + '/jobs', { data: { name: '上次未发送.psb', note: '测试' } });
   assert.ok(
@@ -101,7 +121,7 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
     assert.ok(link.x >= title.x + title.width && link.y < title.y + title.height);
     assert.match(await download.getAttribute('href'), /GameUI-Delivery\.zip$/);
     await page.getByLabel('独立设计文件').setInputFiles(file);
-    await page.getByLabel('版本说明').fill('复测');
+    assert.equal(await page.getByLabel('版本说明').count(), 0);
     const started = performance.now();
     const response = page.waitForResponse(
       (r) => r.url().includes('/transfer/') && r.url().endsWith('/upload'),

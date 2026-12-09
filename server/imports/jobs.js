@@ -107,7 +107,8 @@ export function installImportJobs(app, s, c, access, directory) {
     access(req, pid, 'upload');
     const format = req.body.format ?? 'image';
     if (!['image', 'package', 'plugin'].includes(format)) reject(400, '导入方式无效');
-    const options = { format, note: text(req.body.note, '版本说明', 1000) };
+    const options = { format };
+    if (req.body.note) options.note = text(req.body.note, '版本说明', 1000);
     for (const key of ['doc', 'base', 'head', 'revision', 'editDraft', 'groupId', 'groupName'])
       if (req.body[key] != null) options[key] = String(req.body[key]);
     const doc = options.doc && c.document(req, options.doc, 'upload').doc;

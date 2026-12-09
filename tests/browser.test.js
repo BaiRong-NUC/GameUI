@@ -83,7 +83,6 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
     if (!first) await picker.getByText(/\d+ 个文件 · 点击更换/).waitFor();
     if (first && files.source)
       await artist.getByLabel('关联源稿（可选）').setInputFiles(files.source);
-    await artist.getByLabel('版本说明').fill(note);
     await click(artist, first ? '导入为草稿' : '检查导入范围');
     if (!first) {
       const dialog = artist.getByRole('dialog');
@@ -105,6 +104,7 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
       await artist.getByText('交付 V2 · 素材 V2', { exact: true }).waitFor();
       await artist.screenshot({ path: path.join(dir, 'publish.png') });
     } else await artist.getByText('首次交付').waitFor();
+    await artist.getByLabel('版本说明').fill(note);
     await click(artist, '确认并发布');
     await artist.getByText('● 已确认交付').waitFor();
   }

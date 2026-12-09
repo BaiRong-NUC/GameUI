@@ -1,6 +1,6 @@
 // Bump when standalone rendering or layer extraction changes. Cached blob hashes are
 // kept alive by the release whose items were built from this exact parse.
-const renderer = 1;
+const renderer = 2;
 
 export function deliveryDigest(parsed, sourceHash, digest) {
   const boards = parsed.artboards.map(({ preview, slices, ...fields }) => ({
@@ -12,7 +12,8 @@ export function deliveryDigest(parsed, sourceHash, digest) {
 }
 
 // Before the cache existed, initial_imports already recorded a fingerprint of the
-// standalone parse. Only restore a snapshot when its complete fingerprint matches.
+// standalone parse. A legacy snapshot with hidden layers predates hidden slice rendering.
+// For other documents the complete fingerprint must still match.
 function legacyParse(s, pid, hash, name, digest) {
   const rows = s.all(
     `SELECT r.id,r.items,i.digest FROM initial_imports i JOIN releases r ON r.id=i.release
@@ -35,7 +36,7 @@ function legacyParse(s, pid, hash, name, digest) {
     if (
       versions.get(source?.version) !== hash ||
       source.name !== name ||
-      items.some((i) => i.kind === 'archive')
+      items.some((i) => i.kind === 'archive' || i.layers?.some((layer) => layer.hidden))
     )
       continue;
     const preview = s.one('SELECT hash FROM source_previews WHERE version=?', source.version);
@@ -126,7 +127,7 @@ export function standaloneCache(s, digest) {
         renderer
       );
       if (row) return JSON.parse(row.parsed);
-      if (renderer === 1) {
+      if (renderer === 2) {
         const legacy = legacyParse(s, pid, hash, name, digest);
         if (legacy) {
           const saved = s.run(

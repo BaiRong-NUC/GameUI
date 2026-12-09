@@ -293,13 +293,14 @@ export async function psdSlices(nodes, board, warnings, profile, isolatedPreview
       }
       if (!layer.clipping) base = layer;
       const bases = layer.clipping ? [...inheritedBases, base] : inheritedBases;
-      if (bases.some((b) => !b || !visible(b))) continue;
+      if (bases.some((b) => !b)) continue;
       await scan(layer, siblings, i, bases, parents, key);
       onLayer?.();
     }
   }
   async function scan(layer, siblings, index, bases, parents, sliceKey) {
-    if (!visible(layer)) return;
+    const hidden =
+      board.hidden || layer.hidden || parents.some((p) => p.hidden) || bases.some((b) => b.hidden);
     if (layer.children) {
       await scanSiblings(layer.children, bases, [...parents, layer], sliceKey);
       return;
@@ -375,7 +376,7 @@ export async function psdSlices(nodes, board, warnings, profile, isolatedPreview
         const content = styles.length
           ? { ...layer, effects: undefined, opacity: 1, fillOpacity: 1 }
           : layer;
-        await paint(content, area, data);
+        await paint(layer.hidden ? { ...content, hidden: false } : content, area, data);
         if (!layer.clipping) {
           for (let j = index + 1; j < siblings.length && siblings[j].clipping; j++)
             await paint(siblings[j], area, data, true);
@@ -383,7 +384,7 @@ export async function psdSlices(nodes, board, warnings, profile, isolatedPreview
         if (styles.length) await renderStyles(data, area, layer, styles, light);
         for (const base of bases) {
           const silhouette = Buffer.alloc(area.width * area.height * 4);
-          await paint({ ...base, effects: undefined }, area, silhouette);
+          await paint({ ...base, effects: undefined, hidden: false }, area, silhouette);
           for (let p = 3; p < data.length; p += 4)
             data[p] = Math.round((data[p] * silhouette[p]) / 255);
         }
@@ -442,6 +443,7 @@ export async function psdSlices(nodes, board, warnings, profile, isolatedPreview
         siblings[j].coveredBySlice = true;
     }
     slices.push({
+      ...(hidden && { hidden: true }),
       layerId: sliceKey,
       name,
       path: `${board.id}/${name}_${sliceKey}.png`,

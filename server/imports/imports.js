@@ -43,18 +43,15 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical,
           ? bytes
           : s.save(bytes, writes);
     const old = baseItems?.get(identity);
-    const priorSlice =
-      parsed.documentId &&
-      kind === 'slice' &&
-      previous.find((i) => i.kind === kind && i.key === key);
+    const priorSlice = kind === 'slice' && previous.find((i) => i.kind === kind && i.key === key);
     const metadataChanged =
       priorSlice &&
       (['name', 'path', 'board', 'x', 'y', 'width', 'height'].some(
         (field) => priorSlice[field] !== fields[field]
       ) ||
         !!priorSlice.hidden !== !!fields.hidden ||
-        priorSlice.center?.x !== fields.center.x ||
-        priorSlice.center?.y !== fields.center.y);
+        priorSlice.center?.x !== fields.center?.x ||
+        priorSlice.center?.y !== fields.center?.y);
     const version =
       old &&
       !metadataChanged &&
@@ -120,9 +117,9 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical,
         y: slice.y,
         width: slice.width,
         height: slice.height,
+        ...(slice.hidden === true && { hidden: true }),
         ...(parsed.documentId
           ? {
-              ...(slice.hidden === true && { hidden: true }),
               center: slice.center ?? { x: slice.width / 2, y: slice.height / 2 },
               sourceBounds: slice.sourceBounds ?? {
                 x: slice.x,
@@ -215,7 +212,7 @@ export function createImporter(s, c, access) {
     const { pid } = req.params,
       archive = req.files.archive?.[0],
       source = req.files.source?.[0],
-      note = text(req.body.note, '版本说明', 1000);
+      draftNote = req.body.note ? text(req.body.note, '版本说明', 1000) : undefined;
     const raster = req.body.format === 'image';
     const editing = req.body.editDraft === '1';
     const plugin = req.body.format === 'plugin';
@@ -241,8 +238,8 @@ export function createImporter(s, c, access) {
     if (editing && !archive && !source) {
       const result = s.transaction(() => {
         const prior = currentBase();
-        if (prior.note !== note)
-          s.run('UPDATE releases SET note=?,revision=revision+1 WHERE id=?', note, prior.id);
+        if (draftNote !== undefined && prior.note !== draftNote)
+          s.run('UPDATE releases SET note=?,revision=revision+1 WHERE id=?', draftNote, prior.id);
         return { id: prior.id, doc: prior.doc, number: prior.number };
       });
       return result;
@@ -406,6 +403,7 @@ export function createImporter(s, c, access) {
       if (editing) checkDraftAnnotations(s, prior.id, parsed);
       const historical = prior && req.body.head !== undefined && Number(req.body.head) !== prior.id;
       const writes = new Map();
+      const note = draftNote ?? (editing ? prior.note : '');
       const items = importedItems(
         s,
         c,

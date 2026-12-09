@@ -334,7 +334,16 @@ test('直传 PSD：识别矢量蒙版、隐藏和空图层，复杂调整保留�
         { id: 13, name: '自然饱和度', adjustment: { type: 'vibrance', vibrance: 15 } }
       ]
     },
-    { id: 14, name: '隐藏组', hidden: true, children: [{ id: 15, name: '空层' }] }
+    {
+      id: 14,
+      name: '隐藏组',
+      hidden: true,
+      children: [
+        { id: 15, name: '空层' },
+        { id: 16, name: '组内像素', imageData: row([91]) }
+      ]
+    },
+    { id: 17, name: '隐藏像素', hidden: true, imageData: row([82]) }
   ]);
   assert.deepEqual(
     (await pixels(board, 10)).map((p) => p[1]),
@@ -342,7 +351,7 @@ test('直传 PSD：识别矢量蒙版、隐藏和空图层，复杂调整保留�
   );
   assert.deepEqual(
     board.layers.map((l) => l.layerId),
-    [10, 11, 12, 13, 14, 15]
+    [10, 11, 12, 13, 14, 15, 16, 17]
   );
   assert.equal(board.layers[1].type, 'group');
   assert.equal(board.layers[5].hidden, true);
@@ -350,8 +359,19 @@ test('直传 PSD：识别矢量蒙版、隐藏和空图层，复杂调整保留�
   assert.match(board.layers[3].sliceWarning, /依赖下方图层/);
   assert.deepEqual(
     board.slices.map((s) => s.layerId),
-    [10, 12]
+    [10, 12, 16, 17]
   );
+  for (const [id, value] of [
+    [16, 91],
+    [17, 82]
+  ]) {
+    assert.equal(board.slices.find((s) => s.layerId === id).hidden, true);
+    const slice = board.slices.find((s) => s.layerId === id);
+    assert.deepEqual(
+      [...(await sharp(Buffer.from(slice.bytes)).raw().toBuffer())],
+      [value, value, value, 255]
+    );
+  }
   assert.equal(warnings.length, 1);
   assert.deepEqual(
     [...(await sharp(Buffer.from(board.preview)).removeAlpha().raw().toBuffer())].filter(

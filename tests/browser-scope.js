@@ -37,12 +37,12 @@ export async function checkScopeDialog({ page, click, dir, files }) {
             buffer: Buffer.from(archive)
           }
     );
-    await page.getByLabel('版本说明').fill(first ? '首版双画板' : '核对旧单板包');
     await click(page, first ? '导入为草稿' : '检查导入范围');
     if (!first && feedback) await dialog.getByText(feedback, { exact: true }).waitFor();
   }
   async function publish() {
     await page.getByRole('button', { name: /^确认交付 V\d+$/ }).click();
+    await page.getByLabel('版本说明').fill('画板更新');
     await click(page, '确认并发布');
     await page.getByText('● 已确认交付').waitFor();
   }

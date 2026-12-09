@@ -43,7 +43,8 @@ function boardLayers(nodes, board) {
       if (parent) Object.assign(item, { parentId: parent.layerId, depth });
       if (l.sliceKey) item.sliceKey = l.sliceKey;
       if (l.coveredBySlice || parent?.coveredBySlice) item.coveredBySlice = true;
-      if (l.hidden || parent?.hidden || board.hidden) item.hidden = true;
+      if (l.hidden || parent?.hidden || board.hidden || (l.clipping && base?.hidden))
+        item.hidden = true;
       if (l.blendMode && !['normal', 'pass through'].includes(l.blendMode))
         item.blendMode = l.blendMode;
       if (l.clipping) {
@@ -163,7 +164,7 @@ async function photoshop(bytes, name) {
   function layerCount(nodes) {
     return nodes.reduce((n, layer) => n + 1 + (layer.children ? layerCount(layer.children) : 0), 0);
   }
-  const work = boards.map((b) => 1 + (b.hidden ? 0 : layerCount(b.nodes)));
+  const work = boards.map((b) => 1 + layerCount(b.nodes));
   const total = work.reduce((a, b) => a + b, 0);
   let completed = 0,
     lastProgress = 20;
@@ -188,20 +189,18 @@ async function photoshop(bytes, name) {
     // A document with no artboards has no implicit artboard background and no
     // neighbouring artboard can contribute pixels to its saved composition.
     const isolatedPreview = boards.length === 1 && board.id === 'image' ? preview : undefined;
-    const slices = board.hidden
-      ? []
-      : await psdSlices(
-          nodes,
-          board,
-          warnings,
-          profile,
-          isolatedPreview,
-          {
-            angle: psd.imageResources?.globalAngle ?? 120,
-            altitude: psd.imageResources?.globalAltitude ?? 30
-          },
-          () => advance(1)
-        );
+    const slices = await psdSlices(
+      nodes,
+      board,
+      warnings,
+      profile,
+      isolatedPreview,
+      {
+        angle: psd.imageResources?.globalAngle ?? 120,
+        altitude: psd.imageResources?.globalAltitude ?? 30
+      },
+      () => advance(1)
+    );
     artboards.push({
       ...board,
       preview,

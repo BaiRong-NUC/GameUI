@@ -6,14 +6,20 @@
       html,
       body {
         height: 100%;
+        width: 100%;
+        min-width: 0;
+        overflow: hidden;
         margin: 0;
       }
       body {
+        position: relative;
         display: flex;
         flex-direction: column;
         color: var(--uxp-host-text-color);
       }
       #panel-scroll {
+        min-width: 0;
+        overflow-x: hidden;
         flex: 1 1 0;
         min-height: 0;
         overflow-y: auto;
@@ -89,13 +95,36 @@
       #folder-toggle {
         flex: 1;
         min-width: 0;
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
         text-align: left;
+        overflow: hidden;
         margin: 0;
         background: var(--uxp-host-background-color);
       }
+      .folder-label,
+      #folder-label,
+      #create-path {
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+      #folder-label {
+        flex: 1;
+      }
       #folder-menu {
-        padding: 5px;
-        margin-bottom: 6px;
+        position: absolute;
+        left: 10px;
+        right: 10px;
+        flex-direction: column;
+        box-sizing: border-box;
+        overflow-y: auto;
+        padding: 6px;
+        background-color: #263d33;
+        color: #edf5ef;
         border: 1px solid #737773;
         border-radius: 6px;
       }
@@ -111,9 +140,10 @@
         font-size: 11px;
       }
       #group-tree {
-        max-height: 150px;
+        flex: 1;
+        min-height: 28px;
         overflow-y: auto;
-        background: var(--uxp-host-background-color);
+        background: transparent;
         border-radius: 5px;
         margin-bottom: 6px;
         padding: 3px;
@@ -150,9 +180,43 @@
         align-items: center;
         text-align: left;
       }
+      .folder-entry .folder-choice {
+        justify-content: flex-start;
+        height: 28px;
+        cursor: pointer;
+        overflow: hidden;
+      }
+      .folder-choice:focus,
+      .folder-choice:hover {
+        background: #395749;
+      }
+      .folder-label {
+        font-size: 13px;
+        font-weight: bold;
+      }
+      .folder-icon {
+        flex-shrink: 0;
+        position: relative;
+        width: 14px;
+        height: 9px;
+        margin: 2px 6px 0 0;
+        background-color: #e3c380;
+        border-radius: 1px;
+      }
+      .folder-tab {
+        position: absolute;
+        top: -2px;
+        left: 0;
+        width: 6px;
+        height: 3px;
+        background-color: #e3c380;
+      }
       .folder-count {
         flex-shrink: 0;
-        margin: 0 5px;
+        margin: 0 4px;
+        padding: 1px 5px;
+        background-color: #385046;
+        border-radius: 4px;
         font-size: 11px;
         opacity: 0.8;
       }
@@ -198,25 +262,8 @@
           <div class="form-row">
             <label for="folder-toggle">上传位置</label
             ><button id="folder-toggle" aria-expanded="false" aria-controls="folder-menu">
-              选择文件夹（可选） ▾
+              <span id="folder-label">选择文件夹（可选）</span><span aria-hidden="true">▾</span>
             </button>
-          </div>
-          <div id="folder-menu" style="display: none">
-            <div id="group-tree" role="group" aria-label="我的分组"></div>
-            <div class="folder-actions">
-              <button id="add-group">新建一级文件夹</button
-              ><button id="clear-group" style="display: none">清除选择</button>
-            </div>
-            <div id="group-editor" style="display: none">
-              <p id="create-path"></p>
-              <div class="form-row">
-                <input id="folder-name" aria-label="文件夹名称" placeholder="文件夹名称" /><button
-                  id="create-group"
-                >
-                  创建
-                </button>
-              </div>
-            </div>
           </div>
         </div>
         <div class="form-row">
@@ -236,6 +283,23 @@
         <div class="export-actions">
           <button id="layers" title="将选中的图层或组合导出为切图">选中图层 / 组</button>
           <button id="boards" title="导出所选画板的预览、图层信息和切图">所选画板</button>
+        </div>
+      </div>
+    </div>
+    <div id="folder-menu" style="display: none">
+      <div id="group-tree" role="group" aria-label="我的分组"></div>
+      <div class="folder-actions">
+        <button id="add-group">新建一级文件夹</button
+        ><button id="clear-group" style="display: none">清除选择</button>
+      </div>
+      <div id="group-editor" style="display: none">
+        <p id="create-path"></p>
+        <div class="form-row">
+          <input id="folder-name" aria-label="文件夹名称" placeholder="文件夹名称" /><button
+            id="create-group"
+          >
+            创建
+          </button>
         </div>
       </div>
     </div>

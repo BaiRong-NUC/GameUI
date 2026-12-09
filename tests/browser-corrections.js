@@ -54,7 +54,6 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
       .getByText(/目标项目/)
       .waitFor();
     await artist.getByLabel('独立设计文件').setInputFiles(files.source);
-    await artist.getByLabel('版本说明').fill('独立 PSD 入库');
     await click(artist, '导入为草稿');
     await artist.getByText('● 草稿待确认').waitFor();
     await artist.getByRole('heading', { name: path.basename(files.source), exact: true }).waitFor();
@@ -62,6 +61,7 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
     await click(artist, '素材库');
     assert.equal(await artist.getByRole('button', { name: '编辑源稿附件' }).count(), 0);
     await click(artist, '确认交付 V1');
+    await artist.getByLabel('版本说明').fill('独立 PSD 入库');
     await click(artist, '确认并发布');
     await artist.getByRole('button', { name: '为此文件导入新版' }).waitFor();
     assert.equal(await artist.getByRole('button', { name: '编辑源稿附件' }).count(), 0);

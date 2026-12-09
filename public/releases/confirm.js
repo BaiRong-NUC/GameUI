@@ -1,4 +1,4 @@
-import { api, el, notice, button, modal, close, image } from '../shared/ui.js';
+import { api, el, notice, button, modal, close, image, field } from '../shared/ui.js';
 import { assetUrl } from '../assets/asset-info.js';
 
 function thumbnails(before, after, id) {
@@ -138,7 +138,13 @@ export async function confirmDelivery(row, documentName, reload) {
     el('small', before ? `对照最近确认的交付 V${before.number}` : '首次交付', 'muted')
   );
   const review = reviewChanges(row, before);
-  review.prepend(header);
+  const note = el('textarea');
+  note.value = row.note || '';
+  note.required = true;
+  note.maxLength = 1000;
+  note.rows = 2;
+  note.placeholder = '简要说明本次交付的变化';
+  review.prepend(header, field('版本说明', note));
   const footer = el('footer', null, 'delivery-footer');
   body.append(review, footer);
   footer.append(
@@ -146,8 +152,15 @@ export async function confirmDelivery(row, documentName, reload) {
     button(
       '确认并发布',
       async () => {
+        if (!note.value.trim()) {
+          note.value = '';
+          note.reportValidity();
+          note.focus();
+          return;
+        }
         try {
           await api(`/releases/${row.id}/confirm`, {
+            note: note.value.trim(),
             revision: row.revision,
             comparisonBase: row.comparisonBase?.id ?? null
           });

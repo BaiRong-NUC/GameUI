@@ -82,7 +82,6 @@ async function publishFourVersions({ admin, dir, click }) {
     await click(admin, first ? '新增设计文件' : '为此文件导入新版');
     await click(admin, 'Photoshop 交付包');
     await admin.getByLabel('PS 交付包', { exact: true }).setInputFiles(zip);
-    await admin.getByLabel('版本说明').fill(`联合验收 V${index + 1}`);
     await click(admin, first ? '导入为草稿' : '检查导入范围');
     if (!first) {
       const dialog = admin.getByRole('dialog');
@@ -92,6 +91,7 @@ async function publishFourVersions({ admin, dir, click }) {
       await click(admin, '确认保存草稿');
     }
     await click(admin, `确认交付 V${index + 1}`);
+    await admin.getByLabel('版本说明').fill(`联合验收 V${index + 1}`);
     await click(admin, '确认并发布');
     await admin.getByText('● 已确认交付').waitFor();
   }

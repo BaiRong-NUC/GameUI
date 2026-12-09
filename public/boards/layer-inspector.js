@@ -144,11 +144,7 @@ export function layerInspector(board, layers, selectLayer, openSlice, sliceFor, 
     details.append(el('h4', '所选图层属性'), props);
     if (layer.hidden && !slice)
       details.append(
-        el(
-          'p',
-          '此版本缺少该隐藏图层的独立切图。在 PS 中选中该图层，用 GameUI 交付插件重新发送即可预览。',
-          'muted'
-        )
+        el('p', '此版本缺少该图层的独立切图。旧版直传稿可重新导入 PSD 或 PSB。', 'muted')
       );
     const extra = el('dl', null, 'layer-extra');
     const base =
