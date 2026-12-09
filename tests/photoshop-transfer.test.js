@@ -273,3 +273,40 @@ test('插件自动识别画板和多选组，合成依赖并跳过隐藏和空�
   assert.equal(groupComposite({ name: '-s-icon' }, {}, []), true);
   assert.equal(groupComposite({ name: '调色' }, {}, [adj]), true);
 });
+
+test('PS 多选时只复制当前切图，临时画布按实际复制的图层定位', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const bounds = { left: 0, top: 0, right: 16, bottom: 16 };
+  const target = { id: 7, bounds };
+  const source = { activeLayers: [target, { id: 8 }] };
+  const temp = {
+    layers: [{ id: 1 }],
+    saveAs: { png: async () => {} },
+    closeWithoutSaving: async () => {}
+  };
+  const app = { activeDocument: source, createDocument: async () => temp };
+  const action = {
+    batchPlay: async (commands) => {
+      assert.equal(commands.length, 1);
+      assert.equal(commands[0]._obj, 'select');
+      assert.equal(commands[0]._target[0]._id, target.id);
+      source.activeLayers = [target];
+      return [{}];
+    }
+  };
+  source.duplicateLayers = async () => {
+    assert.deepEqual(source.activeLayers, [target]);
+    temp.layers.unshift({ id: 2, bounds });
+    return []; // Selection returned by the host need not describe the new document.
+  };
+  const context = {
+    require: (name) =>
+      ({ photoshop: { app, action }, uxp: { storage: { formats: {} } } })[name] || {},
+    document: { getElementById: () => ({}) }
+  };
+  runInNewContext(await fs.readFile('photoshop-panel/panel.js', 'utf8'), context);
+  const entry = { x: 0, y: 0, width: 16, height: 16 };
+  const result = await context.png(source, bounds, entry, target, { read: async () => [42] });
+  assert.deepEqual(Array.from(result), [42]);
+  assert.equal(app.activeDocument, source);
+});

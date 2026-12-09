@@ -82,6 +82,20 @@ async function documentIdentity(doc) {
   return id;
 }
 
+async function selectLayers(layers) {
+  const commands = layers.map((part, index) => ({
+    _obj: 'select',
+    _target: [{ _ref: 'layer', _id: part.id }],
+    ...(index && {
+      selectionModifier: { _enum: 'selectionModifierType', _value: 'addToSelection' }
+    }),
+    makeVisible: false
+  }));
+  const result = await action.batchPlay(commands, {});
+  const failure = result.find((entry) => entry._obj === 'error');
+  if (failure) throw Error(failure.message);
+}
+
 async function png(doc, board, entry, layer, file, overlays = []) {
   const width = entry.width,
     height = entry.height;
@@ -101,8 +115,13 @@ async function png(doc, board, entry, layer, file, overlays = []) {
       app.activeDocument = doc;
       const original = rect(layer.bounds);
       const stack = [...overlays.map((node) => node.layer), layer];
-      const copies = await doc.duplicateLayers(stack, temp);
+      // Photoshop may duplicate the entire active selection when it includes the requested layer.
+      await selectLayers(stack);
+      const previousIds = new Set(Array.from(temp.layers, (part) => part.id));
+      await doc.duplicateLayers(stack, temp);
       app.activeDocument = temp;
+      const copies = Array.from(temp.layers).filter((part) => !previousIds.has(part.id));
+      if (copies.length !== stack.length) throw Error(`复制「${entry.name}」时图层数量不一致。`);
       const copy = copies[copies.length - 1];
       copy.visible = true;
       const placed = rect(copy.bounds);
@@ -112,17 +131,9 @@ async function png(doc, board, entry, layer, file, overlays = []) {
         if (copies.length === 1) await copy.translate(dx, dy);
         else {
           // Move the clipping stack together, before Photoshop rasterizes the cropped canvas.
-          const select = copies.map((part, index) => ({
-            _obj: 'select',
-            _target: [{ _ref: 'layer', _id: part.id }],
-            ...(index && {
-              selectionModifier: { _enum: 'selectionModifierType', _value: 'addToSelection' }
-            }),
-            makeVisible: false
-          }));
+          await selectLayers(copies);
           const results = await action.batchPlay(
             [
-              ...select,
               {
                 _obj: 'move',
                 _target: [{ _ref: 'layer', _enum: 'ordinal', _value: 'targetEnum' }],
@@ -171,6 +182,16 @@ async function png(doc, board, entry, layer, file, overlays = []) {
 }
 
 async function exportSelection(doc, selected, scope, file, context) {
+  const originalSelection = Array.from(doc.activeLayers);
+  try {
+    return await renderSelection(doc, selected, scope, file, context);
+  } finally {
+    app.activeDocument = doc;
+    if (originalSelection.length && !context.isCancelled) await selectLayers(originalSelection);
+  }
+}
+
+async function renderSelection(doc, selected, scope, file, context) {
   const boardIds = new Set(Array.from(doc.artboards, (b) => b.id));
   const canvas = { id: 'image', name: doc.name, layers: doc.layers, visible: true };
   const owners = new Map();
@@ -291,7 +312,13 @@ async function exportSelection(doc, selected, scope, file, context) {
       status.textContent = `正在导出 ${board.slices.length + 1} / ${tasks.length} · ${item.name}`;
       const safe = item.name.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 70) || 'slice';
       const path = `slices/${owner.id}/${safe}_${layer.id}.png`;
-      files[path] = await png(doc, area, item, layer, file, overlays);
+      try {
+        files[path] = await png(doc, area, item, layer, file, overlays);
+      } catch (error) {
+        throw Error(
+          `画板「${board.name}」的「${item.name}」渲染失败：${error?.message || String(error)}`
+        );
+      }
       board.slices.push({
         ...item,
         file: path,
@@ -339,9 +366,10 @@ async function save(scope, direct = false) {
       status.textContent = `已导出 ${target.name}，可在工作台导入。`;
     }
   } catch (err) {
-    status.textContent = `${direct ? '发送' : '导出'}未完成：${err.message}`;
+    status.textContent = `${direct ? '发送' : '导出'}未完成：${err?.message || String(err)}`;
   } finally {
-    if (temp) await temp.delete();
+    // A failed first render may never have written the temporary PNG.
+    if (temp) await temp.delete().catch((error) => console.warn('清理临时 PNG', error));
   }
 }
 document.getElementById('offline-toggle').onclick = (event) => {
