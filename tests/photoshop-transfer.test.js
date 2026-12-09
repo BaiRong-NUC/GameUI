@@ -26,6 +26,55 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
   }
   await api('/setup', { name: 'artist', password: '123' });
   const project = await api('/projects', { name: 'Photoshop' });
+  async function pluginRequest(route, data, bearer) {
+    return fetch(server.url + '/api' + route, {
+      method: data ? 'POST' : 'GET',
+      headers: {
+        Origin: 'null',
+        'Content-Type': 'application/json',
+        ...(bearer && { Authorization: 'Bearer ' + bearer })
+      },
+      body: JSON.stringify(data)
+    });
+  }
+  assert.equal(
+    (await pluginRequest('/photoshop/login', { name: 'artist', password: 'wrong' })).status,
+    401
+  );
+  const login = await pluginRequest('/photoshop/login', { name: 'artist', password: '123' });
+  assert.equal(login.headers.get('set-cookie'), null);
+  const { token } = await login.json();
+  const available = await (await pluginRequest('/projects', undefined, token)).json();
+  assert.ok(available.some((p) => p.id === project.id && p.permissions.includes('upload')));
+  const invitation = await api(`/projects/${project.id}/invites`, { role: 'viewer' });
+  const join = await pluginRequest(`/invites/${invitation.token}/accept`, {
+    name: 'reader',
+    password: '123'
+  });
+  // Registration is a website action and uses the website's origin check.
+  assert.equal(join.status, 403);
+  const accepted = await fetch(server.url + `/api/invites/${invitation.token}/accept`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'reader', password: '123' })
+  });
+  assert.equal(accepted.status, 200);
+  const viewer = await (
+    await pluginRequest('/photoshop/login', { name: 'reader', password: '123' })
+  ).json();
+  const viewerProjects = await (await pluginRequest('/projects', undefined, viewer.token)).json();
+  assert.equal(viewerProjects.filter((p) => p.permissions.includes('upload')).length, 0);
+  assert.equal(
+    (
+      await pluginRequest(
+        `/projects/${project.id}/import/jobs`,
+        { format: 'plugin', note: 'read only' },
+        viewer.token
+      )
+    ).status,
+    403
+  );
+  assert.equal((await pluginRequest('/projects', { name: 'unauthorized' }, token)).status, 403);
   const png = await sharp({ create: { width: 8, height: 8, channels: 4, background: '#abcdef80' } })
     .png()
     .toBuffer();
@@ -66,11 +115,17 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
       ...Object.fromEntries(slices.map((s) => [s.file, png])),
       'manifest.json': strToU8(JSON.stringify(manifest))
     });
-    const ticket = await api(`/projects/${project.id}/import/jobs`, {
-      format: 'plugin',
-      note: '美术选区',
-      ...target
-    });
+    const ticketResponse = await pluginRequest(
+      `/projects/${project.id}/import/jobs`,
+      {
+        format: 'plugin',
+        note: '美术选区',
+        ...target
+      },
+      token
+    );
+    assert.equal(ticketResponse.status, 200);
+    const ticket = await ticketResponse.json();
     const send = () =>
       fetch(`${server.url}/transfer/${ticket.id}/upload`, {
         method: 'POST',
@@ -104,4 +159,7 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
   );
   assert.equal(slices[1].board, 'image');
   assert.deepEqual(slices[1].center, { x: 2, y: 3 });
+  assert.equal((await pluginRequest('/logout', {}, token)).status, 200);
+  assert.equal((await pluginRequest('/projects', undefined, token)).status, 401);
+  assert.equal((await api('/session')).user.name, 'artist');
 });

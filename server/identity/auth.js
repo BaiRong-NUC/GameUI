@@ -8,6 +8,17 @@ import { installNameRequests } from './name-requests.js';
 import { installMembers } from './members.js';
 
 const roles = ['designer', 'developer', 'viewer'];
+function pluginRoute(req) {
+  if (req.method === 'GET')
+    return (
+      ['/projects', '/session'].includes(req.path) || /^\/projects\/\d+\/documents$/.test(req.path)
+    );
+  return (
+    req.method === 'POST' &&
+    (req.path === '/logout' ||
+      (req.body?.format === 'plugin' && /^\/projects\/\d+\/import\/jobs$/.test(req.path)))
+  );
+}
 export const capabilities = {
   owner: ['preview', 'slice', 'source', 'upload', 'confirm', 'invite', 'comment', 'rename'],
   designer: ['preview', 'slice', 'source', 'upload', 'confirm', 'comment'],
@@ -32,29 +43,42 @@ export function installAuth(app, s) {
     path: '/'
   };
   const week = 7 * 86400000;
-  const session = (res, uid) => {
+  function issueSession(uid, namespace = '') {
     const token = randomBytes(32).toString('hex');
     s.run('DELETE FROM sessions WHERE expires<?', Date.now());
-    s.run('INSERT INTO sessions VALUES(?,?,?)', digest(token), uid, Date.now() + week);
+    s.run('INSERT INTO sessions VALUES(?,?,?)', digest(namespace + token), uid, Date.now() + week);
+    return token;
+  }
+  const session = (res, uid) => {
+    const token = issueSession(uid);
     res.cookie('gameui_session', token, { ...cookie, maxAge: week });
   };
   app.use('/api', (req, res, next) => {
     res.set('Cache-Control', 'no-store');
+    const bearer = req.get('Authorization');
+    const nativeLogin =
+      req.method === 'POST' && req.path === '/photoshop/login' && req.is('application/json');
+    if (bearer && !pluginRoute(req)) reject(403, '插件会话仅可用于素材投递');
     if (
       !['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
+      !bearer &&
+      !nativeLogin &&
       req.headers.origin &&
-      new URL(req.headers.origin).host !== req.get('host')
+      ![`http://${req.get('host')}`, `https://${req.get('host')}`].includes(req.headers.origin)
     )
       reject(403, '请求来源无效');
-    const value = /\bgameui_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
+    const value = bearer
+      ? /^Bearer ([a-f0-9]{64})$/.exec(bearer)?.[1]
+      : /\bgameui_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
     if (value) {
-      req.token = digest(value);
+      req.token = digest((bearer ? 'photoshop:' : '') + value);
       req.user = s.one(
         'SELECT u.id,u.name,u.admin FROM sessions t JOIN users u ON t.uid=u.id WHERE t.token=? AND t.expires>? AND u.removed=0',
         req.token,
         Date.now()
       );
     }
+    if (bearer && !req.user) reject(401, '插件登录已过期，请重新登录');
     next();
   });
   app.get('/api/session', (req, res) =>
@@ -90,6 +114,10 @@ export function installAuth(app, s) {
   app.post('/api/login', (req, res) => {
     session(res, authenticate(req));
     res.json({ ok: true });
+  });
+  app.post('/api/photoshop/login', (req, res) => {
+    if (!req.is('application/json')) reject(400, '登录格式无效');
+    res.json({ token: issueSession(authenticate(req), 'photoshop:') });
   });
   function registerAccount(data, existingMessage) {
     const name = text(data?.name, '账号');

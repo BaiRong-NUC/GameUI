@@ -59,7 +59,7 @@ export function importDelivery(
   pluginDownload.append(
     el(
       'small',
-      'Photoshop 24.4 或更高版本。双击安装。在 PS 中选中图层或组，可直接发送到当前项目。',
+      `Photoshop 24.4 或更高版本。双击安装，在「插件 → GameUI 交付」登录，选择项目即可发送。工作台地址：${location.origin}${appUrl('/')}`,
       'muted'
     )
   );
@@ -161,36 +161,6 @@ export function importDelivery(
     rememberJob(ticket.id);
     return ticket;
   }
-  const destination = input('destination');
-  destination.readOnly = true;
-  const destinationField = field('投递地址（粘贴到 PS 插件）', destination);
-  destinationField.hidden = true;
-  const connect = button('从 Photoshop 直接投递', async () => {
-    if (!doc && group.value === 'new' && !name.reportValidity()) return;
-    if (!note.value.trim()) note.value = 'Photoshop 选区交付';
-    if (!note.reportValidity()) return;
-    connect.disabled = true;
-    try {
-      const options = importOptions(new FormData(formNode));
-      options.set('format', 'plugin');
-      const ticket = await createJob(options, doc?.name || project.name);
-      const endpoint = new URL(appUrl(`/transfer/${ticket.id}/upload`), location.origin);
-      destination.value = endpoint.href + '#' + ticket.token;
-      destinationField.hidden = false;
-      destination.focus();
-      destination.select();
-      let copied = false;
-      try {
-        copied = document.execCommand('copy');
-      } catch {}
-      if (copied) close();
-      refreshJobs();
-      notice(copied ? '投递地址已复制，粘贴到 PS 插件即可发送' : '请复制已选中的投递地址');
-    } finally {
-      connect.disabled = false;
-    }
-  });
-  pluginDownload.append(connect, destinationField);
   form(body, latest ? '检查导入范围' : '导入为草稿', async (values) => {
     const data = importOptions(values);
     if (editDraft && !archive.files.length) {

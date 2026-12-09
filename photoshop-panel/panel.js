@@ -1,6 +1,7 @@
 const { app, core, action, imaging } = require('photoshop');
 const { localFileSystem, formats } = require('uxp').storage;
 const { zipSync, strToU8 } = require('./fflate.js');
+const workbench = require('./workbench.js');
 const status = document.getElementById('status');
 
 async function descriptor(target, property) {
@@ -253,8 +254,6 @@ async function exportSelection(doc, selected, scope, file, context) {
 }
 
 async function save(scope, direct = false) {
-  const buttons = Array.from(document.querySelectorAll('button'));
-  buttons.forEach((b) => (b.disabled = true));
   let temp;
   try {
     const doc = app.activeDocument,
@@ -264,19 +263,9 @@ async function save(scope, direct = false) {
       /[\\/:*?"<>|]/g,
       '_'
     );
-    const destination = document.getElementById('destination');
-    let target, endpoint, token;
-    if (direct) {
-      const match =
-        /^(http:\/\/192\.168\.1\.128:3211\/(?:[\w-]+\/)?transfer\/[\da-f-]{36}\/upload)#([\da-f]{64})$/.exec(
-          destination.value.trim()
-        );
-      if (!match)
-        throw Error(
-          '请在内网工作台的「Photoshop 交付包」中点击「从 Photoshop 直接投递」，然后粘贴投递地址。'
-        );
-      [, endpoint, token] = match;
-    } else {
+    const destination = direct ? await workbench.target(doc.name) : null;
+    let target;
+    if (!direct) {
       target = await localFileSystem.getFileForSaving(`${name}.zip`, { types: ['zip'] });
       if (!target) return;
     }
@@ -288,14 +277,7 @@ async function save(scope, direct = false) {
     );
     if (direct) {
       status.textContent = '正在上传选中素材…';
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/zip', 'X-Upload-Ticket': token },
-        body: bytes.buffer
-      });
-      if (!response.ok)
-        throw Error((await response.json()).error || `上传失败（${response.status}）`);
-      destination.value = '';
+      await workbench.upload(destination, bytes);
       status.textContent = '上传完成，可继续在 PS 中工作。解析进度和草稿可在工作台查看。';
     } else {
       await target.write(bytes.buffer, { format: formats.binary });
@@ -304,10 +286,9 @@ async function save(scope, direct = false) {
   } catch (err) {
     status.textContent = `导出未完成：${err.message}`;
   } finally {
-    buttons.forEach((b) => (b.disabled = false));
     if (temp) await temp.delete();
   }
 }
-document.getElementById('layers').onclick = () => save('layers');
-document.getElementById('send').onclick = () => save('layers', true);
-document.getElementById('boards').onclick = () => save('selected');
+document.getElementById('layers').onclick = () => workbench.run(() => save('layers'));
+document.getElementById('send').onclick = () => workbench.run(() => save('layers', true));
+document.getElementById('boards').onclick = () => workbench.run(() => save('selected'));

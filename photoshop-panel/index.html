@@ -6,6 +6,7 @@
       body {
         padding: 14px;
         color: var(--uxp-host-text-color);
+        overflow-y: auto;
       }
       button {
         display: block;
@@ -21,16 +22,34 @@
       p {
         font-size: 12px;
       }
-      input {
+      input,
+      sp-dropdown {
         width: 100%;
         margin-bottom: 8px;
       }
     </style>
   </head>
   <body>
-    <label for="destination">工作台投递地址</label>
-    <input id="destination" type="text" placeholder="粘贴工作台复制的投递地址" />
-    <button id="send">发送选中素材到工作台</button>
+    <section id="connection">
+      <div id="history" style="display: none">
+        <label>最近使用的服务器</label
+        ><sp-dropdown id="recent"><sp-menu slot="options"></sp-menu></sp-dropdown>
+      </div>
+      <label for="server">工作台服务器</label>
+      <input id="server" placeholder="局域网 IP 或工作台网址" />
+      <label for="account">工作台账号</label><input id="account" />
+      <label for="password">密码</label><input id="password" type="password" />
+      <button id="login">登录工作台</button>
+    </section>
+    <section id="delivery" style="display: none">
+      <p id="identity"></p>
+      <button id="disconnect">切换服务器或账号</button>
+      <label>目标项目</label
+      ><sp-dropdown id="project"><sp-menu slot="options"></sp-menu></sp-dropdown>
+      <label>设计文件</label><sp-dropdown id="file"><sp-menu slot="options"></sp-menu></sp-dropdown>
+      <button id="reload">刷新项目和文件</button>
+      <button id="send">发送选中素材到工作台</button>
+    </section>
     <button id="layers">导出选中图层 / 组为 ZIP</button
     ><button id="boards">导出所选画板为 ZIP</button>
     <p id="status" role="status">在图层面板多选图片或组。选中整个组时，会导出一张合成切图。</p>
