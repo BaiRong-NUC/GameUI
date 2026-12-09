@@ -68,6 +68,9 @@ async function clearSession() {
   token = '';
   user = null;
   projects = [];
+  files = [];
+  clearFolders();
+  options('file', []);
   showAccount();
   await secureStorage.removeItem(sessionKey);
 }
@@ -195,32 +198,24 @@ function renderFolders() {
         renderFolders();
       };
     }
-    const choice = part('button', '', 'folder-choice');
+    const choice = part('button', folder.name, 'folder-choice');
     choice.title = folder.path || folder.name;
     choice.setAttribute('aria-pressed', String(current));
     choice.setAttribute('aria-label', choice.title);
-    choice.appendChild(part('span', folder.id ? '📁' : '⌂', 'folder-graphic'));
-    choice.appendChild(part('span', folder.name, 'folder-name'));
-    choice.appendChild(part('span', String(counts.get(folder.id) || 0), 'folder-count'));
-    choice.onclick = () => {
-      if (loading || current) return;
-      groupId = id;
-      rememberGroup();
-      control('group-editor').style.display = 'none';
-      control('folder-name').value = '';
-      listFiles('auto');
-      renderFolders();
-    };
+    choice.onclick = () => chooseFolder(id);
     row.appendChild(arrow);
     row.appendChild(choice);
+    row.appendChild(part('span', String(counts.get(folder.id) || 0), 'folder-count'));
     tree.appendChild(row);
     if (nested && !folded.has(id)) nested.forEach((child) => add(child, depth + 1));
   }
   if (groupId !== undefined) {
-    add({ id: 0, name: '未分组' }, 0);
     for (const folder of children.get(null) || []) add(folder, 0);
   }
   const current = byId.get(Number(groupId));
+  control('folder-toggle').textContent = `${current?.path || '选择文件夹（可选）'} ▾`;
+  control('folder-toggle').title = current?.path || '不选择文件夹时，上传到未分组';
+  control('clear-group').style.display = current ? 'block' : 'none';
   control('add-group').textContent = current ? '新建子文件夹' : '新建一级文件夹';
   control('add-group').disabled = loading || !groupId || current?.canCreateChild === false;
   control('create-path').textContent = `创建位置：${current?.path || '项目根目录'}`;
@@ -229,7 +224,7 @@ function renderFolders() {
 function clearFolders() {
   folders = [];
   groupId = treeSignature = undefined;
-  control('group-editor').style.display = 'none';
+  setFolderMenu(false);
   renderFolders();
 }
 function showNameField() {
@@ -276,9 +271,8 @@ async function loadFiles(preferredGroup, preferredFile) {
 function showFiles(project, groups, documents, preferredGroup, preferredFile) {
   files = documents;
   const context = `${projectPreference()}:${project.id}`;
-  const wanted = preferredGroup ?? localStorage.getItem(`${context}:group`);
   folders = groups.filter((g) => g.creatorId === user.id);
-  const selected = folders.find((g) => String(g.id) === wanted);
+  const selected = folders.find((g) => String(g.id) === preferredGroup);
   const nextId = String(selected?.id ?? 0);
   if (treeProject !== context) folded.clear();
   if (treeProject !== context || groupId !== nextId) {
@@ -357,6 +351,8 @@ function busy(value) {
     'reload',
     'project',
     'file',
+    'folder-toggle',
+    'clear-group',
     'add-group',
     'create-group',
     'document-name',
@@ -366,6 +362,7 @@ function busy(value) {
   ])
     control(id).disabled = value;
   if (!value) {
+    control('folder-toggle').disabled = !groupId;
     control('project').disabled = !projects.length;
     control('add-group').disabled =
       !groupId || folders.find((g) => String(g.id) === groupId)?.canCreateChild === false;
@@ -434,9 +431,42 @@ control('disconnect').onclick = () =>
   });
 control('reload').onclick = () => run(refreshProjects);
 control('project').addEventListener('change', () => run(() => loadFiles()));
-function rememberGroup() {
-  localStorage.setItem(`${projectPreference()}:${selectedValue('project')}:group`, groupId);
+function setFolderMenu(open) {
+  control('folder-menu').style.display = open ? 'block' : 'none';
+  control('folder-toggle').setAttribute('aria-expanded', String(open));
+  if (!open) control('group-editor').style.display = 'none';
 }
+function chooseFolder(id) {
+  if (loading) return;
+  if (id !== groupId) {
+    groupId = id;
+    control('folder-name').value = '';
+    listFiles('auto');
+    renderFolders();
+  }
+  setFolderMenu(false);
+  control('folder-toggle').focus();
+}
+control('folder-toggle').onclick = () =>
+  setFolderMenu(control('folder-menu').style.display === 'none');
+control('clear-group').onclick = () => chooseFolder('0');
+document.addEventListener(
+  'click',
+  (event) => {
+    if (
+      control('folder-menu').style.display !== 'none' &&
+      !control('folder-picker').contains(event.target)
+    )
+      setFolderMenu(false);
+  },
+  true
+);
+control('folder-picker').addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') {
+    setFolderMenu(false);
+    control('folder-toggle').focus();
+  }
+});
 control('file').addEventListener('change', showNameField);
 control('add-group').onclick = () => {
   const editor = control('group-editor');
@@ -455,7 +485,7 @@ control('create-group').onclick = () =>
     const draftName = control('document-name').value;
     await loadFiles(String(group.id));
     control('document-name').value = draftName;
-    rememberGroup();
+    setFolderMenu(false);
     status(`已选中新分组「${group.name}」。`);
   });
 

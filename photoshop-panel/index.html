@@ -81,18 +81,30 @@
         width: auto;
         margin: 0 0 0 4px;
       }
-      .folder-header,
       .folder-entry {
         display: flex;
         flex-direction: row;
         align-items: center;
       }
-      .folder-header {
-        justify-content: space-between;
-        margin: 8px 0 4px;
-        font-size: 12px;
+      #folder-toggle {
+        flex: 1;
+        min-width: 0;
+        text-align: left;
+        margin: 0;
+        background: var(--uxp-host-background-color);
       }
-      #add-group {
+      #folder-menu {
+        padding: 5px;
+        margin-bottom: 6px;
+        border: 1px solid #737773;
+        border-radius: 6px;
+      }
+      .folder-actions {
+        display: flex;
+        flex-direction: row;
+        justify-content: space-between;
+      }
+      .folder-actions button {
         width: auto;
         margin: 0;
         padding: 2px 6px;
@@ -138,17 +150,6 @@
         align-items: center;
         text-align: left;
       }
-      .folder-graphic {
-        color: #e5ca87;
-        flex-shrink: 0;
-        margin-right: 5px;
-        font-size: 13px;
-      }
-      .folder-name {
-        flex: 1;
-        min-width: 0;
-        font-size: 12px;
-      }
       .folder-count {
         flex-shrink: 0;
         margin: 0 5px;
@@ -193,18 +194,29 @@
           ><sp-dropdown id="project"><sp-menu slot="options"></sp-menu></sp-dropdown>
           <button id="reload" aria-label="刷新项目和文件" title="刷新项目和文件">↻</button>
         </div>
-        <div class="folder-header">
-          <span>我的分组</span><button id="add-group">新建一级文件夹</button>
-        </div>
-        <div id="group-tree" role="group" aria-label="我的分组"></div>
-        <div id="group-editor" style="display: none">
-          <p id="create-path"></p>
+        <div id="folder-picker">
           <div class="form-row">
-            <input id="folder-name" aria-label="文件夹名称" placeholder="文件夹名称" /><button
-              id="create-group"
-            >
-              创建
+            <label for="folder-toggle">上传位置</label
+            ><button id="folder-toggle" aria-expanded="false" aria-controls="folder-menu">
+              选择文件夹（可选） ▾
             </button>
+          </div>
+          <div id="folder-menu" style="display: none">
+            <div id="group-tree" role="group" aria-label="我的分组"></div>
+            <div class="folder-actions">
+              <button id="add-group">新建一级文件夹</button
+              ><button id="clear-group" style="display: none">清除选择</button>
+            </div>
+            <div id="group-editor" style="display: none">
+              <p id="create-path"></p>
+              <div class="form-row">
+                <input id="folder-name" aria-label="文件夹名称" placeholder="文件夹名称" /><button
+                  id="create-group"
+                >
+                  创建
+                </button>
+              </div>
+            </div>
           </div>
         </div>
         <div class="form-row">
