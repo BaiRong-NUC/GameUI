@@ -430,7 +430,15 @@ test('全稿导出的进度跨画板累计，重传可复用同一历史状态�
     })
   };
   const modules = {
-    photoshop: { app: { activeDocument: doc }, core: { executeAsModal: (fn) => fn({}) } },
+    photoshop: {
+      app: { activeDocument: doc },
+      core: {
+        executeAsModal(fn, options) {
+          assert.equal(options.interactive, true);
+          return fn({ reportProgress: () => assert.fail('导出进度应只显示在插件面板') });
+        }
+      }
+    },
     uxp: {
       storage: {
         formats: { binary: 'binary' },

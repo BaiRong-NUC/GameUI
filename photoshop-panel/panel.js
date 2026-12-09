@@ -6,14 +6,13 @@ const { planSlices, groupComposite } = require('./selection.js');
 const status = document.getElementById('status');
 let lastFullExport;
 
-function reportExport(percent, message, context) {
+function reportExport(percent, message) {
   const value = Math.floor(percent);
   const bar = document.getElementById('export-progress');
   bar.style.display = 'block';
   bar.setAttribute('aria-valuenow', String(value));
   document.getElementById('export-fill').style.width = `${value}%`;
   status.textContent = `${value}% · ${message}`;
-  context?.reportProgress?.({ value: value / 100, commandName: message });
 }
 
 function revisionKey(doc) {
@@ -322,8 +321,7 @@ async function renderSelection(doc, selected, scope, file, context) {
     const scanProgress = () =>
       reportExport(
         2 + (13 * plans.length) / owners.size,
-        `扫描画板 ${plans.length + 1}/${owners.size}「${owner.name}」· 已识别 ${scanned} 个图层`,
-        context
+        `扫描画板 ${plans.length + 1}/${owners.size}「${owner.name}」· 已识别 ${scanned} 个图层`
       );
     if (full) scanProgress();
     const area =
@@ -435,8 +433,7 @@ async function renderSelection(doc, selected, scope, file, context) {
     const update = (detail, previewDone) =>
       reportExport(
         15 + (70 * (index + Number(previewDone) + rendered)) / (plans.length + count),
-        `画板 ${index + 1}/${plans.length}「${board.name}」· 全稿切图 ${rendered}/${count} · ${detail}`,
-        context
+        `画板 ${index + 1}/${plans.length}「${board.name}」· 全稿切图 ${rendered}/${count} · ${detail}`
       );
     if (context.isCancelled) throw Error('导出已取消');
     if (full) update('生成预览', false);
@@ -473,7 +470,7 @@ async function renderSelection(doc, selected, scope, file, context) {
     throw Error('选区没有可单独导出的像素素材，请选中画板、图层或包含底图的组。');
   files['manifest.json'] = strToU8(JSON.stringify(manifest));
   if (full) {
-    reportExport(85, `已导出 ${count}/${count} 张切图，正在打包`, context);
+    reportExport(85, `已导出 ${count}/${count} 张切图，正在打包`);
     await new Promise((resolve) => setTimeout(resolve, 0));
   }
   return { bytes: zipSync(files, { level: 0 }), count };
@@ -496,15 +493,17 @@ async function send(scope) {
         if (app.activeDocument?.id !== doc.id) throw Error('当前设计稿已切换，请重新发送。');
         const key = full && revisionKey(doc);
         if (key && key === lastFullExport?.key) {
-          reportExport(2, '文档未修改，正在读取上次导出包', ctx);
+          reportExport(2, '文档未修改，正在读取上次导出包');
           try {
             const bytes = new Uint8Array(
               await lastFullExport.file.read({ format: formats.binary })
             );
-            if (bytes.length === lastFullExport.size) return { bytes, count: lastFullExport.count };
+            if (!ctx.isCancelled && bytes.length === lastFullExport.size)
+              return { bytes, count: lastFullExport.count };
           } catch {
             /* A reclaimed temporary file can be rendered again. */
           }
+          if (ctx.isCancelled) throw Error('导出已取消');
           lastFullExport = null;
         }
         temp = await folder.createFile(`render-${Date.now()}.png`, { overwrite: true });
@@ -514,7 +513,7 @@ async function send(scope) {
           // The modal owns the document until its original layer selection has been restored.
           lastFullExport = null;
           try {
-            reportExport(88, '保存本次导出包，供下次复用', ctx);
+            reportExport(88, '保存本次导出包，供下次复用');
             const file = await folder.createFile('last-full-export.zip', { overwrite: true });
             await file.write(result.bytes.buffer, { format: formats.binary });
             lastFullExport = {
@@ -527,9 +526,10 @@ async function send(scope) {
             console.warn('暂时无法缓存导出包', error);
           }
         }
+        if (ctx.isCancelled) throw Error('导出已取消');
         return result;
       },
-      { commandName: scope === 'full' ? '导出全部画板和图层' : '识别选中素材' }
+      { commandName: scope === 'full' ? '导出全部画板和图层' : '识别选中素材', interactive: true }
     );
     if (full) reportExport(90, `正在上传交付包 · ${count} 张切图`);
     else status.textContent = `正在上传 ${count} 张切图…`;
