@@ -5,6 +5,19 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { zipSync, strToU8, unzipSync } from 'fflate';
 import { service } from './service.js';
+import { runInNewContext } from 'node:vm';
+
+async function pluginModule(file, modules = {}) {
+  const module = { exports: {} };
+  runInNewContext(await fs.readFile(file, 'utf8'), {
+    module,
+    Uint8Array,
+    ArrayBuffer,
+    DataView,
+    require: (name) => modules[name]
+  });
+  return module.exports;
+}
 
 test('Photoshop 选区直接投递支持无画板文档，追加时保留未选切图', async (t) => {
   const root = path.resolve('.test-runs');
@@ -110,15 +123,20 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
       coordinateSpace: 'document-pixels-to-artboard',
       artboards: [{ ...board, preview: withPreview ? board.preview : undefined, slices }]
     };
-    const zip = zipSync({
-      ...(withPreview && { 'preview.png': png }),
-      ...Object.fromEntries(slices.map((s) => [s.file, png])),
-      'manifest.json': strToU8(JSON.stringify(manifest))
-    });
+    const zip = zipSync(
+      {
+        ...(withPreview && { 'preview.png': png }),
+        ...Object.fromEntries(slices.map((s) => [s.file, png])),
+        'manifest.json': strToU8(JSON.stringify(manifest))
+      },
+      { level: 0 }
+    );
+    const incremental = scope === 'full' && !!target.base;
     const ticketResponse = await pluginRequest(
       `/projects/${project.id}/import/jobs`,
       {
         format: 'plugin',
+        reuseImages: incremental,
         note: '美术选区',
         ...target
       },
@@ -126,11 +144,25 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
     );
     assert.equal(ticketResponse.status, 200);
     const ticket = await ticketResponse.json();
+    let wire = zip;
+    if (incremental) {
+      const sha256 = await pluginModule('public/vendor/sha256.js');
+      const { deltaUpload } = await pluginModule('photoshop-panel/delta.js', {
+        './sha256.js': sha256,
+        './fflate.js': { strToU8 }
+      });
+      const delta = deltaUpload(zip, ticket.reuse);
+      assert.ok(delta?.reused && delta.body.length < zip.length);
+      wire = delta.body;
+    }
     const send = () =>
       fetch(`${server.url}/transfer/${ticket.id}/upload`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/zip', 'X-Upload-Ticket': ticket.token },
-        body: zip
+        headers: {
+          'Content-Type': incremental ? 'application/vnd.gameui.zip-delta' : 'application/zip',
+          'X-Upload-Ticket': ticket.token
+        },
+        body: wire
       });
     const response = await send();
     assert.equal(response.status, 202, await response.text());
@@ -140,6 +172,15 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
       assert.notEqual(job.phase, 'error', job.error);
       if (job.phase === 'done') {
         assert.equal(job.progress, 100);
+        if (incremental) {
+          const { items } = await api(`/releases/${job.result.id}`);
+          const archive = items.find((item) => item.kind === 'archive');
+          const response = await fetch(
+            `${server.url}/api/releases/${job.result.id}/assets/${archive.id}/file`,
+            { headers: { cookie } }
+          );
+          assert.deepEqual(new Uint8Array(await response.arrayBuffer()), zip);
+        }
         return job.result;
       }
       await new Promise((resolve) => setTimeout(resolve, 100));
@@ -295,6 +336,77 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
   assert.equal((await pluginRequest('/logout', {}, token)).status, 200);
   assert.equal((await pluginRequest('/projects', undefined, token)).status, 401);
   assert.equal((await api('/session')).user.name, 'artist');
+});
+
+test('重开插件后仍按全尺寸像素复用，单像素变化或缓存损坏触发重绘', async () => {
+  const sha256 = await pluginModule('public/vendor/sha256.js');
+  const disk = new Map();
+  const folder = {
+    getEntries: () => [...disk.values()],
+    createFile(name) {
+      const file = {
+        name,
+        read: () => file.bytes,
+        write: (data) => {
+          file.bytes = data;
+        },
+        delete: () => disk.delete(name)
+      };
+      disk.set(name, file);
+      return file;
+    }
+  };
+  let sample = 2,
+    renders = 0;
+  const modules = {
+    './sha256.js': sha256,
+    uxp: {
+      storage: {
+        localFileSystem: { getDataFolder: () => ({ getEntry: () => folder }) },
+        formats: { binary: 'binary' }
+      }
+    },
+    photoshop: {
+      app: { version: '26' },
+      imaging: {
+        getPixels: ({ sourceBounds }) => ({
+          sourceBounds,
+          imageData: {
+            width: 1,
+            height: 1,
+            components: 4,
+            getData: () => Uint8Array.of(0, 0, sample, 255),
+            dispose() {}
+          }
+        })
+      }
+    }
+  };
+  async function exportAgain() {
+    const { renderCache } = await pluginModule('photoshop-panel/render-cache.js', modules);
+    const cache = await renderCache('psd');
+    const image = await cache.render(
+      { id: 3, resolution: 72 },
+      { left: 0, top: 0 },
+      { width: 1, height: 1, x: 0, y: 0 },
+      { id: 9 },
+      [],
+      () => {
+        renders++;
+        return Uint8Array.of(sample);
+      }
+    );
+    assert.deepEqual([...image], [sample]);
+  }
+  await exportAgain();
+  await exportAgain();
+  assert.equal(renders, 1);
+  sample++;
+  await exportAgain();
+  assert.equal(renders, 2);
+  new Uint8Array(disk.values().next().value.bytes)[128]++;
+  await exportAgain();
+  assert.equal(renders, 3);
 });
 
 test('插件自动识别画板和多选组，合成依赖、保留隐藏素材并跳过空图层', async () => {

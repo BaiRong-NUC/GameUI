@@ -2,6 +2,7 @@ import { checkRevision, differences } from './catalog.js';
 import { reject, text } from '../infra/storage.js';
 import { capabilities } from '../identity/auth.js';
 import { documentStorage } from './storage-usage.js';
+import { fillLegacyBoardFrames } from './partial-boards.js';
 
 export function installReleases(app, s, c) {
   s.run(`CREATE TABLE IF NOT EXISTS release_storage(release INTEGER PRIMARY KEY REFERENCES releases ON DELETE CASCADE,
@@ -19,13 +20,15 @@ export function installReleases(app, s, c) {
       row.doc,
       row.number
     );
-  app.get('/api/releases/:id', (req, res) => {
+  app.get('/api/releases/:id', async (req, res) => {
     const row = c.release(req, req.params.id);
     const prior = previousConfirmed(row);
+    const summary = differences(prior ? JSON.parse(prior.items) : [], row.items);
+    await fillLegacyBoardFrames(s, row.items);
     res.json({
       ...row,
       comparisonBase: prior ? { id: prior.id, number: prior.number } : null,
-      summary: differences(prior ? JSON.parse(prior.items) : [], row.items)
+      summary
     });
   });
   app.post('/api/releases/:id/confirm', (req, res) => {

@@ -5,6 +5,7 @@ import { digest, reject, text } from '../infra/storage.js';
 import { runWorker } from '../infra/run-worker.js';
 import { pipeline } from 'node:stream/promises';
 import { stageDelivery } from './upload.js';
+import { pluginImageHashes } from './plugin-delta.js';
 import { checkPluginDestination } from '../documents/groups.js';
 import { uploadRate } from '../../public/shared/upload-rate.js';
 
@@ -120,6 +121,10 @@ export function installImportJobs(app, s, c, access, directory) {
         options.documentName = text(req.body.documentName, '设计文件名称');
       checkPluginDestination(s, pid, options, req.user.id, doc);
     }
+    const reuse =
+      format === 'plugin' && req.body.reuseImages && doc
+        ? pluginImageHashes(c, req, options)
+        : undefined;
     const id = randomUUID(),
       token = randomBytes(32).toString('hex');
     s.run(
@@ -136,7 +141,7 @@ export function installImportJobs(app, s, c, access, directory) {
       String(req.body.name || ''),
       Date.now()
     );
-    res.json({ id, token });
+    res.json({ id, token, reuse });
   });
   app.get('/api/import-jobs', (req, res) => {
     const rows = s.all(
@@ -215,7 +220,8 @@ export function installImportJobs(app, s, c, access, directory) {
       reject(409, '投递已失效，请从工作台重新发起');
     const options = JSON.parse(job.options);
     const plugin = options.format === 'plugin';
-    if (plugin && !req.is('application/zip')) reject(400, '请选择插件交付包');
+    const delta = plugin && req.is('application/vnd.gameui.zip-delta');
+    if (plugin && !delta && !req.is('application/zip')) reject(400, '请选择插件交付包');
     req.user = s.one('SELECT id,admin FROM users WHERE id=? AND removed=0', job.uid);
     if (!req.user) reject(403, '账号已移除');
     access(req, job.pid, 'upload');
@@ -240,6 +246,7 @@ export function installImportJobs(app, s, c, access, directory) {
       let file, source;
       const body = { ...options };
       if (plugin) {
+        if (delta) body.pluginDelta = true;
         stage = await fs.promises.mkdtemp(path.join(spool, 'gameui-upload-'));
         const target = path.join(stage, 'delivery.zip');
         await pipeline(req, fs.createWriteStream(target, { flags: 'wx' }));

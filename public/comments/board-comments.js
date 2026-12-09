@@ -176,7 +176,9 @@ export function boardComments({
     const current = ++generation;
     const all = await api(endpoint);
     if (!list.isConnected || current !== generation) return;
-    comments = all.filter((c) => c.board === board.id && !deleted.has(c.id));
+    comments = all.filter(
+      (c) => (board.partial ? c.boardKey === board.key : c.board === board.id) && !deleted.has(c.id)
+    );
     render();
   }
   return { refresh, clearSelection };

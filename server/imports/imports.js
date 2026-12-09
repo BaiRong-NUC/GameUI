@@ -7,6 +7,7 @@ import { runWorker } from '../infra/run-worker.js';
 import { sourceName } from './source-name.js';
 import { standaloneCache, deliveryDigest } from './parse-cache.js';
 import { installSourceReuse, restoreUpload } from './source-reuse.js';
+import { pluginImageHashes, restorePluginZip } from './plugin-delta.js';
 import { collect } from '../releases/release-removal.js';
 import { recordStorageWrites } from '../releases/storage-usage.js';
 import { reject, text, digest } from '../infra/storage.js';
@@ -125,7 +126,12 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical,
         name: slice.name,
         path: name,
         board: b.id,
-        ...(!b.preview && { boardName: b.name }),
+        ...(!b.preview && {
+          boardName: b.name,
+          boardWidth: b.width,
+          boardHeight: b.height,
+          stackOrder: Number.isSafeInteger(slice.stackIndex) ? -slice.stackIndex : slice.zOrder
+        }),
         x: slice.x,
         y: slice.y,
         width: slice.width,
@@ -272,6 +278,14 @@ export function createImporter(s, c, access) {
     if (raster && !source) reject(400, '请选择独立设计稿或图片');
     if (!raster && !archive) reject(400, '请选择 PS 导出 ZIP 或文件夹');
     const base = currentBase();
+    if (plugin && req.body.pluginDelta === true) {
+      archive.buffer = await restorePluginZip(
+        s,
+        archive.buffer,
+        pluginImageHashes(c, req, req.body)
+      );
+      archive.size = archive.buffer.length;
+    }
     if (req.body.reuseRelease) {
       if (!raster || !source) reject(400, '请选择独立源稿');
       restoreUpload(s, c, req, source);

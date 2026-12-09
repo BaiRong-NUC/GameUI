@@ -1,4 +1,4 @@
-const { app, core, action, imaging } = require('photoshop');
+const { app, core, action, imaging, constants } = require('photoshop');
 const { localFileSystem, formats } = require('uxp').storage;
 const { zipSync, strToU8 } = require('./fflate.js');
 const workbench = require('./workbench.js');
@@ -315,6 +315,25 @@ async function renderSelection(doc, selected, scope, file, context) {
   const files = {};
   const plans = [];
   const full = scope === 'full';
+  let cache;
+  if (full && localFileSystem?.getDataFolder) {
+    try {
+      cache = await require('./render-cache.js').renderCache(manifest.documentId);
+    } catch {
+      /* A missing or unavailable plugin data folder does not block export. */
+    }
+  }
+  let cacheLeaves = false;
+  if (cache) {
+    try {
+      cacheLeaves =
+        doc.bitsPerChannel === constants.BitsPerChannelType.EIGHT &&
+        doc.mode === constants.DocumentMode.RGB &&
+        doc.colorProfileName === 'sRGB IEC61966-2.1';
+    } catch {
+      /* Some Photoshop documents have no assigned color profile. */
+    }
+  }
   let scanned = 0;
   for (const owner of owners.values()) {
     const wholeBoard = full || selectedIds.has(owner.id);
@@ -385,6 +404,7 @@ async function renderSelection(doc, selected, scope, file, context) {
           parentId,
           depth,
           zOrder: order++,
+          ...(Number.isSafeInteger(d.itemIndex) && { stackIndex: d.itemIndex }),
           hidden: hidden || !layer.visible,
           ...geometry(rect(d.bounds), area)
         };
@@ -402,6 +422,25 @@ async function renderSelection(doc, selected, scope, file, context) {
           item,
           ownHidden: !layer.visible,
           clipped: d.group === true,
+          // getPixels can fingerprint a plain visible leaf. Masks, effects, clipping stacks
+          // and high bit depths must use the original Photoshop renderer on every export.
+          cacheDescription:
+            cacheLeaves &&
+            !children &&
+            !item.hidden &&
+            !d.layerEffects &&
+            !d.hasUserMask &&
+            !d.hasVectorMask &&
+            !d.hasFilterMask &&
+            !d.adjustment &&
+            !d.group &&
+            d.mode?._value === 'normal' &&
+            d.opacity === 255 &&
+            (d.fillOpacity ?? 255) === 255 &&
+            !d.smartObjectMore?.filterFX &&
+            !d.filterFX
+              ? d
+              : null,
           children: descendants,
           composite: descendants && groupComposite(layer, d, descendants)
         });
@@ -438,9 +477,14 @@ async function renderSelection(doc, selected, scope, file, context) {
     if (context.isCancelled) throw Error('导出已取消');
     if (full) update('生成预览', false);
     else if (board.preview) status.textContent = `正在导出画板「${owner.name}」…`;
-    if (board.preview)
-      files[board.preview] = await png(doc, area, board, null, file, [], null, outsideLayers);
-    for (const { layer, item, overlays, reveal } of tasks) {
+    if (board.preview) {
+      const render = () => png(doc, area, board, null, file, [], null, outsideLayers);
+      files[board.preview] =
+        cache && !outsideLayers
+          ? await cache.render(doc, area, board, null, null, render)
+          : await render();
+    }
+    for (const { layer, item, overlays, reveal, cacheDescription } of tasks) {
       if (context.isCancelled) throw Error('导出已取消');
       if (full) update(item.name, true);
       else
@@ -448,7 +492,11 @@ async function renderSelection(doc, selected, scope, file, context) {
       const safe = item.name.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 70) || 'slice';
       const path = `slices/${owner.id}/${safe}_${item.layerId}.png`;
       try {
-        files[path] = await png(doc, area, item, layer, file, overlays, reveal);
+        const render = () => png(doc, area, item, layer, file, overlays, reveal);
+        files[path] =
+          cacheDescription && !overlays?.length && !reveal
+            ? await cache.render(doc, area, item, layer, cacheDescription, render)
+            : await render();
       } catch (error) {
         throw Error(
           `画板「${board.name}」的「${item.name}」渲染失败：${error?.message || String(error)}`
@@ -469,6 +517,7 @@ async function renderSelection(doc, selected, scope, file, context) {
   if (!manifest.artboards.length)
     throw Error('选区没有可单独导出的像素素材，请选中画板、图层或包含底图的组。');
   files['manifest.json'] = strToU8(JSON.stringify(manifest));
+  if (cache) await cache.finish();
   if (full) {
     reportExport(85, `已导出 ${count}/${count} 张切图，正在打包`);
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -537,10 +586,10 @@ async function send(scope) {
       destination,
       bytes,
       full
-        ? (fraction) =>
+        ? (fraction, reused) =>
             reportExport(
               90 + 9 * fraction,
-              `正在上传交付包 · 已发送 ${Math.floor(fraction * 100)}%`
+              `${reused ? `已复用 ${reused} 张图片 · 增量上传` : '正在上传交付包'} · 已发送 ${Math.floor(fraction * 100)}%`
             )
         : undefined
     );

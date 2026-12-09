@@ -126,6 +126,15 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
   await page.getByRole('button', { name: '素材库', exact: true }).click();
   await boardHeading.waitFor();
   assert.equal(await boardHeading.evaluate((heading) => heading.parentElement.open), false);
+  const search = page.getByRole('searchbox', { name: '搜索切图、画板或图层编号' });
+  await search.fill('备用');
+  assert.equal(await page.locator('.asset-grid .asset-card').count(), 1);
+  await hiddenCard.waitFor();
+  assert.equal(await page.locator('.asset-controls a.primary:visible').count(), 0);
+  await search.fill('不存在的图标');
+  await page.getByText('未找到匹配的切图，请更换关键词。').waitFor();
+  await search.fill('');
+  assert.equal(await boardHeading.evaluate((heading) => heading.parentElement.open), false);
   await boardHeading.click();
   const entries = await page.locator('.asset-grid .asset-card').evaluateAll((cards) => {
     cards[0].querySelector('h3').textContent = '长标题'.repeat(12);
@@ -304,6 +313,85 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
   const png = await sharp({ create: { width: 2, height: 2, channels: 4, background: '#478564' } })
     .png()
     .toBuffer();
+  const partialZip = zipSync({
+    'icon-0.png': png,
+    'icon-1.png': png,
+    'manifest.json': strToU8(
+      JSON.stringify({
+        kind: 'gameui-photoshop-delivery',
+        schemaVersion: 2,
+        scope: 'layers',
+        document: '局部预览.psd',
+        documentId: 'partial',
+        artboards: ['首页', '商城'].map((name, index) => ({
+          id: String(index + 1),
+          name,
+          width: 100,
+          height: 200,
+          slices: [
+            {
+              layerId: index + 30,
+              name: name + '图标',
+              mode: 'frame',
+              file: `icon-${index}.png`,
+              x: 11,
+              y: 50,
+              width: 2,
+              height: 2
+            }
+          ]
+        }))
+      })
+    )
+  });
+  const partial = await post(endpoint, {
+    multipart: {
+      archive: { name: 'partial.zip', mimeType: 'application/zip', buffer: Buffer.from(partialZip) }
+    }
+  });
+  // Exercise a release created before board dimensions were copied into slice records.
+  const legacyDb = new DatabaseSync(path.join(dir, 'studio.sqlite'));
+  const savedItems = JSON.parse(
+    legacyDb.prepare('SELECT items FROM releases WHERE id=?').get(partial.id).items
+  );
+  for (const item of savedItems) {
+    delete item.boardWidth;
+    delete item.boardHeight;
+  }
+  legacyDb
+    .prepare('UPDATE releases SET items=? WHERE id=?')
+    .run(JSON.stringify(savedItems), partial.id);
+  legacyDb.close();
+  await page.goto(`/?project=${id}&doc=${partial.doc}&tab=board`);
+  for (const name of ['首页', '商城']) {
+    await page.locator('select[aria-label="画板"]').selectOption({ label: name }, { force: true });
+    const img = page.locator('.partial-board .layer-previews').getByAltText(name + '图标');
+    const position = await img.evaluate(async (node) => {
+      await node.decode();
+      return [node.style.left, node.style.top, node.style.width, node.style.height];
+    });
+    assert.deepEqual(position, ['11%', '25%', '2%', '1%']);
+    await page.getByRole('tab', { name: '评论 0' }).waitFor();
+    if (name === '首页') {
+      await page.getByRole('button', { name: '标注', exact: true }).click();
+      await page.locator('.surface').click({ position: { x: 20, y: 20 } });
+      await page.getByRole('textbox', { name: '标注说明' }).fill('首页图标稍微上移');
+      await page.getByRole('button', { name: '保存标注' }).click();
+      await page.getByRole('tab', { name: '评论 1' }).waitFor();
+    } else {
+      await page.getByRole('button', { name: '切图 · 商城图标' }).click();
+      await page.locator('.slice-editor input[name="width"]').fill('4');
+      await page.locator('.slice-editor input[name="x"]').fill('1');
+      await page.getByRole('button', { name: '保存切图' }).click();
+      await page.waitForFunction(
+        () => document.querySelector('.layer-previews img')?.style.width === '4%'
+      );
+    }
+  }
+  await page.reload();
+  await page.locator('select[aria-label="画板"]').selectOption({ label: '首页' }, { force: true });
+  await page.getByRole('tab', { name: '评论 1' }).click();
+  await page.getByText('首页图标稍微上移', { exact: true }).waitFor();
   for (const scope of ['layers', 'full']) {
     const name = `预览-${scope}.psd`;
     const body = zipSync({

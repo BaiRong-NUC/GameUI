@@ -19,6 +19,7 @@ import {
 } from '../shared/ui.js';
 import { roleName } from '../identity/roles.js';
 import { boardView } from '../boards/board.js';
+import { sliceBoards } from '../assets/asset-info.js';
 import { assetView } from '../assets/assets.js';
 import { sliceEditor } from '../assets/slice-editor.js';
 import { loadStorage } from '../releases/storage-usage.js';
@@ -593,17 +594,14 @@ function render(selectedSlice) {
         )
     : null;
   if (state.tab === 'board') {
-    const boards = row.items.filter((i) => i.kind === 'board'),
+    const boards = sliceBoards(row.items),
       board = boards.find((i) => i.id === state.board) ?? boards[0];
     state.board = board?.id;
-    if (!board && row.items.some((i) => i.kind === 'slice'))
-      body.append(
-        el('p', '本次只发送了切图，可在素材库查看。发送整个画板后即可检查画板预览。', 'slice-empty')
-      );
     cleanup = boardView(
       body,
       row,
       perms,
+      boards,
       board,
       user.id,
       (id) => {

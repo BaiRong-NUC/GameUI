@@ -2,7 +2,7 @@ import { retireResources } from '../releases/release-removal.js';
 import { reject } from '../infra/storage.js';
 
 export function checkDraftAnnotations(s, release, parsed) {
-  const boards = new Map(parsed.artboards.filter((b) => b.preview).map((b) => [b.id, b]));
+  const boards = new Map(parsed.artboards.map((b) => [b.id, b]));
   const comments = s.all(
     'SELECT a.key,c.x,c.y,c.w,c.h FROM comments c JOIN assets a ON a.id=c.board WHERE c.release=?',
     release

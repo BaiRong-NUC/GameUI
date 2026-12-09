@@ -12,13 +12,13 @@ export function boardView(
   parent,
   row,
   permissions,
+  boards,
   board,
   currentUserId,
   changeBoard,
   openSlice,
   selectedSlice
 ) {
-  const boards = row.items.filter((i) => i.kind === 'board');
   if (!board) return () => {};
   const grid = el('div', null, 'board-grid'),
     main = el('section', null, 'canvas-card'),
@@ -32,15 +32,18 @@ export function boardView(
       board.id
     );
   picker.setAttribute('aria-label', '画板');
-  picker.onchange = () => changeBoard(Number(picker.value));
+  picker.onchange = () => changeBoard(boards[picker.selectedIndex].id);
   const overlay = el('div', null, 'overlay'),
     pins = el('div', null, 'pins');
   const previews = el('div', null, 'layer-previews');
-  surface.append(image(assetUrl(row.id, board.id), board.name), previews, overlay, pins);
+  if (!board.partial) surface.append(image(assetUrl(row.id, board.id), board.name));
+  surface.append(previews, overlay, pins);
   viewport.append(surface);
   main.append(bar, viewport);
   grid.style.setProperty('--comment-color', commentAuthorColor(currentUserId));
-  grid.append(main, paneDivider(grid, 'width'), side);
+  grid.append(main);
+  if (board.partial) grid.classList.add('partial-board');
+  grid.append(paneDivider(grid, 'width'), side);
   parent.append(grid);
   let mode = 'inspect',
     start = null,
@@ -89,12 +92,25 @@ export function boardView(
   );
   bar.append(boardChoice, controls);
   const slices = row.items.filter((i) => i.kind === 'slice' && i.board === board.key);
-  const matched = new Set(board.layers.map((layer) => layer.sliceKey ?? String(layer.layerId)));
+  if (board.partial) {
+    slices.sort((a, b) => (a.stackOrder ?? a.id) - (b.stackOrder ?? b.id));
+    for (const slice of slices) {
+      if (slice.hidden) continue;
+      const img = image(assetUrl(row.id, slice.id) + `?v=${slice.version}`, slice.name);
+      position(img, slice);
+      previews.prepend(img);
+    }
+    boardChoice.after(
+      el('small', `${slices.length} 张切图 · ${board.width} × ${board.height} px`, 'muted')
+    );
+  }
+  const boardLayers = board.layers ?? [];
+  const matched = new Set(boardLayers.map((layer) => layer.sliceKey ?? String(layer.layerId)));
   const raster = standaloneImage(row);
   const layers = [
     ...(raster?.id === board.id ? [{ ...board, type: 'slice' }] : []),
     ...slices.filter((i) => !matched.has(i.key)).map((i) => ({ ...i, type: 'slice' })),
-    ...board.layers
+    ...boardLayers
   ];
   const slicesByKey = new Map(slices.map((slice) => [slice.key, slice]));
   const sliceFor = (layer) =>
@@ -137,7 +153,7 @@ export function boardView(
     if (bounds.width > 0 && bounds.height > 0) view.centerOn(bounds);
   }
   const inspector = layerInspector(board, layers, locateLayer, openSlice, sliceFor, togglePreview);
-  const layerTab = button('图层检查', () => showPanel(false));
+  const layerTab = button(board.partial ? '切图检查' : '图层检查', () => showPanel(false));
   const commentTab = button('评论', () => showPanel(true));
   const tabs = el('div', null, 'inspector-tabs');
   tabs.setAttribute('role', 'tablist');
@@ -168,7 +184,7 @@ export function boardView(
     (comments ? commentTab : layerTab).focus();
   };
   side.append(tabs, scroll);
-  if (permissions.includes('slice')) {
+  if (!board.partial && permissions.includes('slice')) {
     const footer = el('div', null, 'inspector-footer');
     boardPacks(footer, row, board, permissions);
     footer.append(unityExport);
@@ -305,7 +321,7 @@ export function boardView(
       save.disabled = true;
       try {
         await api(`/releases/${row.id}/comments`, {
-          board: board.id,
+          ...(board.partial ? { boardKey: board.key } : { board: board.id }),
           x: r.x,
           y: r.y,
           w: r.width,
@@ -340,6 +356,7 @@ export function boardView(
       )
       .sort((a, b) => {
         if (shown.has(a.i) && shown.has(b.i)) return a.i - b.i;
+        if (board.partial && !shown.has(a.i) && !shown.has(b.i)) return a.i - b.i;
         return (
           Number(shown.has(b.i)) - Number(shown.has(a.i)) ||
           a.l.width * a.l.height - b.l.width * b.l.height ||

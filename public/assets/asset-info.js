@@ -3,8 +3,21 @@ export const kindName = { board: '画板', slice: '切图', source: '源稿', ar
 export function sliceBoards(items) {
   const boards = new Map(items.filter((i) => i.kind === 'board').map((b) => [b.key, b]));
   for (const item of items) {
-    if (item.kind === 'slice' && !boards.has(item.board))
-      boards.set(item.board, { key: item.board, name: item.boardName || `画板 ${item.board}` });
+    if (item.kind !== 'slice') continue;
+    if (!boards.has(item.board))
+      boards.set(item.board, {
+        id: `slices:${item.board}`,
+        key: item.board,
+        name: item.boardName || `画板 ${item.board}`,
+        partial: true,
+        width: 1,
+        height: 1
+      });
+    const board = boards.get(item.board);
+    if (board.partial) {
+      board.width = Math.max(board.width, item.boardWidth || item.x + item.width);
+      board.height = Math.max(board.height, item.boardHeight || item.y + item.height);
+    }
   }
   return [...boards.values()];
 }

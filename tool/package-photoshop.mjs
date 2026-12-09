@@ -3,9 +3,19 @@ import { zipSync } from 'fflate';
 
 const root = new URL('../', import.meta.url);
 const entries = {};
-for (const file of ['manifest.json', 'index.html', 'panel.js', 'workbench.js', 'selection.js']) {
+for (const file of [
+  'manifest.json',
+  'index.html',
+  'panel.js',
+  'workbench.js',
+  'selection.js',
+  'render-cache.js',
+  'delta.js'
+]) {
   entries[file] = await fs.readFile(new URL(`photoshop-panel/${file}`, root));
 }
+entries['sha256.js'] = await fs.readFile(new URL('public/vendor/sha256.js', root));
+entries['sha256-LICENSE.txt'] = await fs.readFile(new URL('public/vendor/sha256-LICENSE', root));
 entries['fflate.js'] = await fs.readFile(new URL('node_modules/fflate/umd/index.js', root));
 entries['fflate-LICENSE.txt'] = await fs.readFile(new URL('node_modules/fflate/LICENSE', root));
 const options = { level: 6, mtime: new Date(2025, 0, 1) };

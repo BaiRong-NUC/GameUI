@@ -11,6 +11,48 @@
   justify-content: space-between;
   padding-bottom: 16px;
 }
+.slice-search {
+  position: relative;
+  flex: 1 1 210px;
+  max-width: 100%;
+}
+.slice-search input {
+  width: 100%;
+  min-width: 0;
+  padding-left: 34px;
+  transition:
+    border-color 150ms,
+    box-shadow 150ms;
+}
+.slice-search::before,
+.slice-search::after {
+  content: '';
+  position: absolute;
+  left: 12px;
+  top: calc(50% - 7px);
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--muted);
+  border-radius: 50%;
+  pointer-events: none;
+}
+.slice-search::after {
+  top: calc(50% + 5px);
+  left: 22px;
+  width: 5px;
+  height: 0;
+  border-width: 1.5px 0 0;
+  transform: rotate(45deg);
+}
+.slice-search input:focus {
+  border-color: var(--forest);
+  box-shadow: 0 0 0 3px #23725220;
+}
+@media (prefers-reduced-motion: reduce) {
+  .slice-search input {
+    transition: none;
+  }
+}
 .slice-groups {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));

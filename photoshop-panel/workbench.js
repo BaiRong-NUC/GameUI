@@ -832,15 +832,32 @@ async function target(name) {
   };
 }
 async function upload(destination, bytes, onProgress) {
-  const job = await json(`/projects/${destination.pid}/import/jobs`, destination.body);
+  const job = await json(`/projects/${destination.pid}/import/jobs`, {
+    ...destination.body,
+    reuseImages: !!onProgress
+  });
+  let delta;
+  if (job.reuse?.length) {
+    try {
+      delta = require('./delta.js').deltaUpload(bytes, job.reuse);
+    } catch (error) {
+      console.warn('改为上传完整交付包', error);
+    }
+  }
+  const contentType = delta ? 'application/vnd.gameui.zip-delta' : 'application/zip';
+  if (delta) {
+    bytes = delta.body;
+    onProgress?.(0, delta.reused);
+  }
   const url = `${server}/transfer/${job.id}/upload`;
   const xhr = onProgress && typeof XMLHttpRequest !== 'undefined' && new XMLHttpRequest();
   if (xhr && xhr.upload) {
     await new Promise((resolve, reject) => {
       xhr.open('POST', url);
-      xhr.setRequestHeader('Content-Type', 'application/zip');
+      xhr.setRequestHeader('Content-Type', contentType);
       xhr.setRequestHeader('X-Upload-Ticket', job.token);
-      xhr.upload.onprogress = (event) => onProgress(Math.min(1, event.loaded / bytes.byteLength));
+      xhr.upload.onprogress = (event) =>
+        onProgress(Math.min(1, event.loaded / bytes.byteLength), delta?.reused);
       xhr.onload = () => {
         if (xhr.status === 202) return resolve();
         let message;
@@ -861,7 +878,7 @@ async function upload(destination, bytes, onProgress) {
     method: 'POST',
     redirect: 'error',
     credentials: 'omit',
-    headers: { 'Content-Type': 'application/zip', 'X-Upload-Ticket': job.token },
+    headers: { 'Content-Type': contentType, 'X-Upload-Ticket': job.token },
     body: bytes.buffer
   });
   if (!response.ok) throw Error((await response.json()).error || `上传失败（${response.status}）`);

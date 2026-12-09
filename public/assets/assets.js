@@ -9,7 +9,7 @@ import {
 } from './asset-info.js';
 import { boardPacks } from '../releases/packs.js';
 
-function assetCard(row, item, permissions, change, onPick, openSlice) {
+function assetCard(row, item, permissions, change, onPick, openSlice, picked = false) {
   const slice = item.kind === 'slice';
   const card = el('article', null, slice ? 'asset-card' : 'asset-card asset-source');
   const preview = el('div', null, 'asset-preview');
@@ -42,6 +42,7 @@ function assetCard(row, item, permissions, change, onPick, openSlice) {
     if (slice) {
       const checkbox = el('input');
       checkbox.type = 'checkbox';
+      checkbox.checked = picked;
       checkbox.setAttribute('aria-label', '选取 ' + item.name);
       checkbox.onchange = () => onPick(item.id, checkbox.checked);
       preview.append(checkbox);
@@ -77,6 +78,13 @@ export function assetView(parent, row, permissions, versionPicker, openSlice, us
     )
   );
   const controls = el('div', null, 'asset-controls');
+  const search = el('input');
+  search.type = 'search';
+  search.placeholder = '搜索切图、画板或图层编号';
+  search.setAttribute('aria-label', search.placeholder);
+  const searchBox = el('label', null, 'slice-search');
+  searchBox.append(search);
+  if (slices.length) controls.append(searchBox);
   controls.append(versionPicker);
   const filter = select(
     [
@@ -96,17 +104,28 @@ export function assetView(parent, row, permissions, versionPicker, openSlice, us
   parent.append(header, groups);
 
   const picked = new Set();
+  const boardNames = new Map(boards.map((board) => [board.key, board.name]));
+  const searchable = new Map(
+    slices.map((item) => [
+      item.id,
+      `${item.name} ${item.path} #${item.key} ${boardNames.get(item.board)}`.toLowerCase()
+    ])
+  );
+  let query = '';
   let visible;
   function updateExport() {
     const eligible = visible.filter((item) => !item.hidden);
     const ids = picked.size ? [...picked] : eligible.map((item) => item.id);
     batch.hidden = !ids.length;
-    batch.href = archive + (filter.value === 'all' && !picked.size ? '' : '?ids=' + ids.join(','));
+    batch.href =
+      archive + (filter.value === 'all' && !picked.size && !query ? '' : '?ids=' + ids.join(','));
     batch.textContent = picked.size
       ? `下载所选 ${picked.size} 张`
-      : filter.value === 'changes'
-        ? `导出变更切图（${ids.length}）`
-        : `下载交付 V${row.number} 切图包`;
+      : query
+        ? `下载匹配切图（${ids.length}）`
+        : filter.value === 'changes'
+          ? `导出变更切图（${ids.length}）`
+          : `下载交付 V${row.number} 切图包`;
   }
   function onPick(id, checked) {
     if (checked) picked.add(id);
@@ -114,29 +133,36 @@ export function assetView(parent, row, permissions, versionPicker, openSlice, us
     updateExport();
   }
   function renderGroups() {
+    query = search.value.trim().toLowerCase();
     visible = filter.value === 'changes' ? slices.filter((item) => changes.has(item.id)) : slices;
-    picked.clear();
+    if (query) visible = visible.filter((item) => searchable.get(item.id).includes(query));
     groups.replaceChildren();
     updateExport();
     if (!visible.length)
       groups.append(
         el(
           'p',
-          slices.length ? '当前筛选下没有切图。' : '此交付未包含独立图层切图。',
+          query
+            ? '未找到匹配的切图，请更换关键词。'
+            : slices.length
+              ? '当前筛选下没有切图。'
+              : '此交付未包含独立图层切图。',
           'slice-empty'
         )
       );
     for (const board of boards) {
       const items = visible.filter((item) => item.board === board.key);
-      const hasPacks = canExport && board.packs?.length && filter.value === 'all';
+      const hasPacks = !query && canExport && board.packs?.length && filter.value === 'all';
       if (!items.length && !hasPacks) continue;
       const section = el('details', null, 'slice-board');
-      const foldKey = `assets:folded:${userId}:${row.id}:${board.id ?? `key-${board.key}`}`;
-      section.open = !sessionStorage.getItem(foldKey);
-      section.ontoggle = () => {
-        if (section.open) sessionStorage.removeItem(foldKey);
-        else sessionStorage.setItem(foldKey, '1');
-      };
+      const foldKey = `assets:folded:${userId}:${row.id}:${board.partial ? `key-${board.key}` : board.id}`;
+      section.open = !!query || !sessionStorage.getItem(foldKey);
+      if (!query)
+        section.ontoggle = () => {
+          if (!section.isConnected) return;
+          if (section.open) sessionStorage.removeItem(foldKey);
+          else sessionStorage.setItem(foldKey, '1');
+        };
       const heading = el('summary', null, 'slice-board-heading');
       heading.append(el('h3', board.name), el('small', `${items.length} 张独立切图`, 'muted'));
       section.append(heading);
@@ -144,7 +170,15 @@ export function assetView(parent, row, permissions, versionPicker, openSlice, us
         const grid = el('div', null, 'asset-grid');
         for (const item of items)
           grid.append(
-            assetCard(row, item, permissions, changes.get(item.id) ?? 'retained', onPick, openSlice)
+            assetCard(
+              row,
+              item,
+              permissions,
+              changes.get(item.id) ?? 'retained',
+              onPick,
+              openSlice,
+              picked.has(item.id)
+            )
           );
         section.append(grid);
       }
@@ -157,7 +191,9 @@ export function assetView(parent, row, permissions, versionPicker, openSlice, us
       groups.append(section);
     }
   }
+  search.oninput = renderGroups;
   filter.onchange = () => {
+    picked.clear();
     renderGroups();
   };
   renderGroups();

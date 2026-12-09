@@ -21,7 +21,10 @@ export function sliceEditor(row, item, saved, onPreview) {
   body.append(el('h4', `编辑切图 · ${item.name}`));
   const stage = el('div', null, 'slice-stage');
   const canvas = el('div', null, 'slice-canvas');
-  const img = image(assetUrl(row.id, item.id, 'file') + `?v=${item.version}`, item.name);
+  const img = image(
+    assetUrl(row.id, item.id, item.hidden ? 'preview' : 'file') + `?v=${item.version}`,
+    item.name
+  );
   const pixels = el('div', null, 'slice-pixels');
   pixels.append(img);
   const crosshair = el('div', null, 'slice-crosshair');
