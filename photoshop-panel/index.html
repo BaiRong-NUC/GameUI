@@ -57,6 +57,17 @@
       #exports {
         margin-top: 8px;
       }
+      .export-actions {
+        display: flex;
+        flex-direction: row;
+      }
+      .export-actions button {
+        flex: 1;
+        width: auto;
+      }
+      #layers {
+        margin-right: 4px;
+      }
     </style>
   </head>
   <body>
@@ -90,8 +101,11 @@
         <button id="reload">刷新项目和文件</button>
       </section>
       <div id="exports">
-        <button id="layers">导出选中图层 / 组为 ZIP</button
-        ><button id="boards">导出所选画板为 ZIP</button>
+        <p>导出到本地（ZIP）</p>
+        <div class="export-actions">
+          <button id="layers" title="将选中的图层或组合导出为切图">选中图层 / 组</button>
+          <button id="boards" title="导出所选画板的预览、图层信息和切图">所选画板</button>
+        </div>
       </div>
       <p id="status" role="status">在图层面板多选图片或组。选中整个组时，会导出一张合成切图。</p>
     </div>

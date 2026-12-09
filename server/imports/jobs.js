@@ -11,6 +11,8 @@ export function installImportJobs(app, s, c, access, directory) {
   fs.mkdirSync(spool, { recursive: true });
   s.run(`CREATE TABLE IF NOT EXISTS import_jobs(id TEXT PRIMARY KEY,uid INTEGER,pid INTEGER,secret TEXT,
     options TEXT,phase TEXT,name TEXT,updated INTEGER,stage TEXT,result TEXT,error TEXT)`);
+  if (!s.all('PRAGMA table_info(import_jobs)').some((column) => column.name === 'error_dismissed'))
+    s.run('ALTER TABLE import_jobs ADD COLUMN error_dismissed INTEGER NOT NULL DEFAULT 0');
   s.run("UPDATE import_jobs SET phase='queued' WHERE phase='parsing'");
   s.run(
     "UPDATE import_jobs SET phase='error',error='传输中断，请重新选择文件',updated=? WHERE phase='uploading'",
@@ -130,7 +132,7 @@ export function installImportJobs(app, s, c, access, directory) {
   app.get('/api/import-jobs', (req, res) => {
     const rows = s.all(
       `SELECT id,pid,phase,name,updated,result,error FROM import_jobs WHERE uid=? AND
-      ((phase='error' AND updated>?) OR phase IN ('uploading','queued','parsing','review') OR (phase='done' AND updated>?)) ORDER BY updated`,
+      ((phase='error' AND error_dismissed=0 AND updated>?) OR phase IN ('uploading','queued','parsing','review') OR (phase='done' AND updated>?)) ORDER BY updated`,
       req.user.id,
       Date.now() - 3600000,
       Date.now() - 15000
@@ -151,6 +153,16 @@ export function installImportJobs(app, s, c, access, directory) {
           progress: r.phase === 'done' ? 100 : (progress.get(r.id) ?? 0)
         }))
     );
+  });
+
+  app.post('/api/import-jobs/:id/dismiss-error', (req, res) => {
+    // A client can observe a disconnected upload before the server records its failure.
+    s.run(
+      'UPDATE import_jobs SET error_dismissed=1 WHERE id=? AND uid=?',
+      req.params.id,
+      req.user.id
+    );
+    res.json({});
   });
 
   app.post('/api/import-jobs/:id/review', (req, res) => {

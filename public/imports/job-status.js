@@ -1,4 +1,4 @@
-﻿import { api, appUrl, el, button, modal, close } from '../shared/ui.js';
+﻿import { api, appUrl, el, button, close } from '../shared/ui.js';
 import { reviewImportScope } from './import-scope.js';
 
 const labels = {
@@ -33,7 +33,8 @@ function jobCard(job, review, dismiss) {
   const card = el('section', null, 'import-job');
   const head = el('div');
   head.append(el('strong', job.name || '后台导入'));
-  const detail = el('small', job.error || job.message || labels[job.phase]);
+  const error = /^request aborted$/i.test(job.error) ? '上传中断，请重新选择文件' : job.error;
+  const detail = el('small', error || job.message || labels[job.phase]);
   if (job.phase === 'error') {
     const hide = button('×', dismiss);
     hide.setAttribute('aria-label', '收起任务');
@@ -97,7 +98,7 @@ export function watchImportJobs(onComplete) {
     }
     const visible = new Set();
     for (const [id, job] of jobs) {
-      if (dismissed.has(id)) continue;
+      if (job.phase === 'error' && dismissed.has(id)) continue;
       if (job.phase === 'done' && Date.now() - seen.get(id) > 2500) continue;
       visible.add(id);
       const signature = JSON.stringify(job);
@@ -106,9 +107,10 @@ export function watchImportJobs(onComplete) {
       const card = jobCard(
         job,
         () => review(job),
-        () => {
+        async () => {
+          if (typeof id === 'string') await api(`/import-jobs/${id}/dismiss-error`, {});
           dismissed.add(id);
-          local.delete(id);
+          if (local.get(id)?.phase === 'error') local.delete(id);
           render();
         }
       );
@@ -163,18 +165,16 @@ export function watchImportJobs(onComplete) {
       remote = await api('/import-jobs');
       if (!active) return;
       for (const job of remote) {
-        if (dismissed.has(job.id)) continue;
         if (!['preparing', 'uploading'].includes(local.get(job.id)?.phase)) local.delete(job.id);
         const samePage = origins.get(job.id) === location.href;
         if (
-          ['review', 'error'].includes(job.phase) &&
+          job.phase === 'review' &&
           samePage &&
           !prompted.has(job.id + job.phase) &&
           !document.getElementById('dialog').open
         ) {
           prompted.add(job.id + job.phase);
-          if (job.phase === 'review') review(job);
-          else modal('导入失败').append(el('p', job.error, 'error'));
+          review(job);
         }
         if (job.phase === 'done' && !seen.has(job.id)) {
           seen.set(job.id, Date.now());

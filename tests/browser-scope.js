@@ -39,7 +39,7 @@ export async function checkScopeDialog({ page, click, dir, files }) {
     );
     await page.getByLabel('版本说明').fill(first ? '首版双画板' : '核对旧单板包');
     await click(page, first ? '导入为草稿' : '检查导入范围');
-    if (!first) await dialog.getByText(feedback, { exact: true }).waitFor();
+    if (!first && feedback) await dialog.getByText(feedback, { exact: true }).waitFor();
   }
   async function publish() {
     await page.getByRole('button', { name: /^确认交付 V\d+$/ }).click();
@@ -102,8 +102,10 @@ export async function checkScopeDialog({ page, click, dir, files }) {
   await click(page, '创建项目');
   await openImport(true, 'zip', pack(['A', 'B'], 'B', original));
   await publish();
-  await openImport(false, 'zip', pack(['A'], 'A', moved, 'selected'), /#110.*B.*A.*一起导出/);
-  await click(page, '关闭');
+  await openImport(false, 'zip', pack(['A'], 'A', moved, 'selected'), null);
+  const failure = page.locator('.import-job').filter({ hasText: /#110.*B.*A.*一起导出/ });
+  await failure.getByRole('button', { name: '收起任务' }).click();
+  await failure.waitFor({ state: 'detached' });
   await openImport(false, 'zip', pack(['A'], 'A', moved));
   await dialog.getByRole('radio', { name: '仅更新包中画板' }).check();
   await dialog.getByText(/#110.*B.*A.*一起导出/).waitFor();

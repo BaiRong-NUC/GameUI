@@ -67,6 +67,27 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
   assert.ok(
     !(await (await ctx.request.get('/api/import-jobs')).json()).some((job) => job.id === unused.id)
   );
+  async function failedTransfer() {
+    const ticket = await post(endpoint + '/jobs', { data: { name: '商城.psd', note: '中断测试' } });
+    const response = await ctx.request.post(`/transfer/${ticket.id}/upload`, {
+      headers: { 'X-Upload-Ticket': ticket.token },
+      multipart: { note: '缺少设计稿' }
+    });
+    assert.equal(response.status(), 400);
+    return ticket.id;
+  }
+  const failedId = await failedTransfer();
+  await page.goto('/');
+  const failedCard = page.locator('.import-job').filter({ hasText: '商城.psd' });
+  await failedCard.getByRole('button', { name: '收起任务' }).click();
+  await failedCard.waitFor({ state: 'detached' });
+  const nextFailedId = await failedTransfer();
+  const jobsResponse = page.waitForResponse((r) => r.url().endsWith('/api/import-jobs'));
+  await page.reload();
+  const ids = (await (await jobsResponse).json()).map((job) => job.id);
+  assert.ok(!ids.includes(failedId) && ids.includes(nextFailedId));
+  await failedCard.getByRole('button', { name: '收起任务' }).click();
+  await failedCard.waitFor({ state: 'detached' });
   async function submit(bytes) {
     await fs.writeFile(file, bytes);
     await page.goto(`/?project=${id}&doc=${first.doc}`);

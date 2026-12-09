@@ -2,7 +2,7 @@
   "manifestVersion": 5,
   "id": "com.gameui.studio.delivery",
   "name": "GameUI 交付",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "main": "index.html",
   "host": { "app": "PS", "minVersion": "24.4.0", "data": { "apiVersion": 2 } },
   "requiredPermissions": {
@@ -14,9 +14,9 @@
       "type": "panel",
       "id": "delivery",
       "label": { "default": "GameUI 交付" },
-      "minimumSize": { "width": 240, "height": 200 },
-      "preferredDockedSize": { "width": 300, "height": 380 },
-      "preferredFloatingSize": { "width": 320, "height": 400 }
+      "minimumSize": { "width": 240, "height": 460 },
+      "preferredDockedSize": { "width": 300, "height": 560 },
+      "preferredFloatingSize": { "width": 320, "height": 560 }
     }
   ]
 }
