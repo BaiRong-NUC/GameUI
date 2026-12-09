@@ -228,17 +228,28 @@ async function exportSelection(doc, selected, scope, file, context) {
 }
 
 // A clipped layer needs its base and the visible overlays in the same clipping stack.
-async function clippingStack(layer, doc) {
-  const siblings = Array.from(layer.parent?.layers ?? doc.layers);
-  const index = siblings.findIndex((part) => part.id === layer.id);
-  if (index < 0) throw Error('找不到选中图层，请重新选择。');
-  const clipped = async (part) =>
-    (await descriptor({ _ref: 'layer', _id: part.id }, 'group')).group === true;
-  let first = index,
-    last = index;
-  while (first > 0 && (await clipped(siblings[first - 1]))) first--;
-  while (last < siblings.length - 1 && (await clipped(siblings[last]))) last++;
-  return siblings.slice(first, last + 1);
+async function selectedStacks(layers, siblings) {
+  const positions = new Map(siblings.map((part, index) => [part.id, index]));
+  const included = new Set();
+  const flags = new Map();
+  async function clipped(index) {
+    if (!flags.has(index)) {
+      const d = await descriptor({ _ref: 'layer', _id: siblings[index].id }, 'group');
+      flags.set(index, d.group === true);
+    }
+    return flags.get(index);
+  }
+  for (const layer of layers) {
+    const index = positions.get(layer.id);
+    if (index === undefined) throw Error('找不到选中图层，请重新选择。');
+    if (included.has(index)) continue;
+    let first = index,
+      last = index;
+    while (first > 0 && (await clipped(first - 1))) first--;
+    while (last + 1 < siblings.length && (await clipped(last))) last++;
+    for (let i = first; i <= last; i++) included.add(i);
+  }
+  return siblings.filter((_, index) => included.has(index));
 }
 
 async function renderSelection(doc, selected, scope, file, context) {
@@ -246,6 +257,8 @@ async function renderSelection(doc, selected, scope, file, context) {
   const boardIds = new Set(boards.map((b) => b.id));
   const canvas = { id: 'image', name: doc.name, layers: doc.layers, visible: true };
   const owners = new Map();
+  const selectedIds = new Set(selected.map((l) => l.id));
+  const selections = new Map();
   if (scope === 'full') {
     for (const board of boards) owners.set(board.id, board);
     canvas.layers = Array.from(doc.layers).filter((layer) => !boardIds.has(layer.id));
@@ -253,19 +266,44 @@ async function renderSelection(doc, selected, scope, file, context) {
     if (canvas.layers.length) owners.set(canvas.id, canvas);
   } else {
     for (const layer of selected) {
-      let owner = layer;
-      while (owner && !boardIds.has(owner.id)) owner = owner.parent;
-      if (!owner && !boardIds.size) owner = canvas;
+      const ancestors = [];
+      let ancestor = layer;
+      while (
+        ancestor &&
+        ancestor !== doc &&
+        ancestor.typename !== 'Document' &&
+        !boardIds.has(ancestor.id)
+      ) {
+        if (ancestor !== layer) ancestors.push(ancestor);
+        ancestor = ancestor.parent;
+      }
+      const owner =
+        ancestor &&
+        ancestor !== doc &&
+        ancestor.typename !== 'Document' &&
+        boardIds.has(ancestor.id)
+          ? ancestor
+          : boards.length
+            ? null
+            : canvas;
       if (!owner) throw Error(`「${layer.name}」位于画板外，请选择画板内的素材。`);
       owners.set(owner.id, owner);
+      if (selectedIds.has(owner.id) || ancestors.some((parent) => selectedIds.has(parent.id)))
+        continue;
+      if (!selections.has(owner.id)) selections.set(owner.id, new Map());
+      const groups = selections.get(owner.id);
+      const parent = ancestors[0] ?? owner;
+      const parentId = ancestors.length ? parent.id : null;
+      if (!groups.has(parentId))
+        groups.set(parentId, {
+          parent,
+          depth: ancestors.length,
+          hidden: !owner.visible || ancestors.some((part) => !part.visible),
+          layers: []
+        });
+      groups.get(parentId).layers.push(layer);
     }
   }
-  const selectedIds = new Set(selected.map((l) => l.id));
-  const single =
-    scope === 'layers' &&
-    selected.length === 1 &&
-    !boardIds.has(selected[0].id) &&
-    !selected[0].layers;
   const manifest = {
     kind: 'gameui-photoshop-delivery',
     schemaVersion: 2,
@@ -280,6 +318,7 @@ async function renderSelection(doc, selected, scope, file, context) {
   const full = scope === 'full';
   let scanned = 0;
   for (const owner of owners.values()) {
+    const wholeBoard = full || selectedIds.has(owner.id);
     const scanProgress = () =>
       reportExport(
         2 + (13 * plans.length) / owners.size,
@@ -313,19 +352,22 @@ async function renderSelection(doc, selected, scope, file, context) {
       y: area.top,
       width: area.right - area.left,
       height: area.bottom - area.top,
-      ...(single ? {} : { preview: `previews/${owner.id}.png` }),
+      ...(wholeBoard ? { preview: `previews/${owner.id}.png` } : {}),
       layers: [],
       texts: [],
       slices: []
     };
     let order = 0;
-    async function walk(layers, parentId, depth, hidden) {
+    const dependencies = new Set();
+    async function walk(layers, parentId, depth, hidden, insideSelection) {
       const nodes = [];
       for (const layer of layers) {
         if (context.isCancelled) throw Error('导出已取消');
         const d = await descriptor({ _ref: 'layer', _id: layer.id });
         if (full && ++scanned % 20 === 0) scanProgress();
         const children = layer.layers;
+        const selectedBranch = insideSelection || selectedIds.has(layer.id);
+        if (!selectedBranch) dependencies.add(layer.id);
         const type = children
           ? 'group'
           : d.textKey
@@ -354,7 +396,9 @@ async function renderSelection(doc, selected, scope, file, context) {
           board.texts.push(textInfo(d.textKey, item, doc.resolution));
         else board.layers.push(item);
         const descendants =
-          children && !single ? await walk(children, layer.id, depth + 1, item.hidden) : null;
+          children && selectedBranch
+            ? await walk(children, layer.id, depth + 1, item.hidden, true)
+            : null;
         nodes.push({
           layer,
           item,
@@ -366,33 +410,22 @@ async function renderSelection(doc, selected, scope, file, context) {
       }
       return nodes;
     }
-    let nodes;
-    if (single) {
-      const layer = selected[0];
-      let hidden = !owner.visible,
-        depth = 0;
-      for (
-        let parent = layer.parent;
-        parent && parent.id !== owner.id && parent.typename !== 'Document';
-        parent = parent.parent
-      ) {
-        if (parent === doc) break;
-        hidden ||= !parent.visible;
-        depth++;
+    const tasks = [];
+    if (wholeBoard) {
+      const nodes = await walk(owner.layers, null, 0, !owner.visible, true);
+      tasks.push(...planSlices(nodes, selectedIds, true));
+    } else {
+      for (const [parentId, group] of selections.get(owner.id)) {
+        const stack = await selectedStacks(group.layers, Array.from(group.parent.layers));
+        const nodes = await walk(stack, parentId, group.depth, group.hidden, false);
+        tasks.push(...planSlices(nodes, selectedIds, false));
       }
-      nodes = await walk(
-        await clippingStack(layer, doc),
-        depth ? layer.parent.id : null,
-        depth,
-        hidden
-      );
-    } else nodes = await walk(owner.layers, null, 0, !owner.visible);
-    const tasks = planSlices(nodes, selectedIds, scope === 'full' || selectedIds.has(owner.id));
+    }
     if (!tasks.length && scope !== 'full') continue;
-    if (single) {
-      const exported = new Set(tasks.map((task) => task.item.layerId));
-      board.layers = board.layers.filter((item) => exported.has(item.layerId));
-      board.texts = board.texts.filter((item) => exported.has(item.layerId));
+    if (dependencies.size) {
+      for (const task of tasks) dependencies.delete(task.item.layerId);
+      board.layers = board.layers.filter((item) => !dependencies.has(item.layerId));
+      board.texts = board.texts.filter((item) => !dependencies.has(item.layerId));
     }
     plans.push({ owner, area, board, tasks, outsideLayers });
   }

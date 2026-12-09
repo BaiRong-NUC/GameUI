@@ -159,7 +159,7 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
     revision: (await api(`/releases/${original.id}`)).revision
   });
   const update = await deliver(
-    [slice(11, '开始游戏')],
+    [slice(11, '开始游戏'), slice(12, '设置')],
     {
       doc: original.doc,
       base: original.id,
@@ -178,7 +178,7 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
     .sort((a, b) => a.key.localeCompare(b.key));
   assert.deepEqual(
     slices.map((s) => s.name),
-    ['主页', '开始游戏']
+    ['主页', '开始游戏', '设置']
   );
   assert.equal(slices[0].libraryHidden, false);
   assert.equal(slices[0].hidden, true);
@@ -188,9 +188,10 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
   for (const query of ['', `?ids=${slices.map((s) => s.id).join(',')}`]) {
     const result = await fetch(zipUrl + query, { headers: { cookie } });
     assert.equal(result.status, 200);
-    assert.deepEqual(Object.keys(unzipSync(new Uint8Array(await result.arrayBuffer()))), [
-      slices[1].path
-    ]);
+    assert.deepEqual(
+      Object.keys(unzipSync(new Uint8Array(await result.arrayBuffer()))).sort(),
+      [slices[1].path, slices[2].path].sort()
+    );
   }
   assert.equal((await fetch(zipUrl + '?ids=' + slices[0].id, { headers: { cookie } })).status, 404);
   const groups = `/projects/${project.id}/groups`;
@@ -522,4 +523,72 @@ test('单张图层直投仅生成所选 PNG，读取剪贴依赖并跳过其他�
   );
   assert.equal(board.preview, undefined);
   assert.equal(renders, 1);
+});
+
+test('多选按画板导出切图，同一剪贴栈只渲染一次，明确选中的整板单独生成预览', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const selection = { exports: {} };
+  runInNewContext(await fs.readFile('photoshop-panel/selection.js', 'utf8'), { module: selection });
+  const bounds = { left: 0, top: 0, right: 8, bottom: 8 };
+  function layer(id, parent, visible = true) {
+    const part = { id, name: `L${id}`, parent, visible };
+    if (parent) (parent.layers ??= []).push(part);
+    return part;
+  }
+  const home = layer(100),
+    popup = layer(200);
+  const group = layer(101, home, false);
+  const clip = layer(10, group),
+    base = layer(11, group);
+  const other = layer(13, home);
+  layer(999, layer(998, home));
+  const icon = layer(21, popup);
+  layer(22, popup);
+  const doc = { id: 77, name: 'test.psd', artboards: [home, popup], layers: [home, popup] };
+  const modules = {
+    photoshop: {},
+    uxp: { storage: {} },
+    './selection.js': selection.exports,
+    './fflate.js': { zipSync, strToU8 }
+  };
+  const context = { require: (key) => modules[key], document: { getElementById: () => ({}) } };
+  runInNewContext(await fs.readFile('photoshop-panel/panel.js', 'utf8'), context);
+  context.descriptor = async (ref, prop) => {
+    if (prop === 'XMPMetadataAsUTF8') return { XMPMetadataAsUTF8: 'xmpMM:DocumentID="multi"' };
+    if (prop === 'artboard') return { artboard: { artboardRect: bounds } };
+    assert.ok(![998, 999].includes(ref._id));
+    return { bounds, group: ref._id === clip.id };
+  };
+  const rendered = [];
+  context.png = async (_, area, item, part, file, overlays) => {
+    rendered.push(part?.id ?? `preview-${item.id}`);
+    if (part === base)
+      assert.deepEqual(
+        Array.from(overlays, (o) => o.layer.id),
+        [clip.id]
+      );
+    return Uint8Array.of(42);
+  };
+  async function sendSelected(parts) {
+    rendered.length = 0;
+    const { bytes } = await context.renderSelection(doc, parts, 'layers', {}, {});
+    const files = unzipSync(bytes);
+    const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString());
+    return { files, boards: manifest.artboards };
+  }
+  const { files, boards } = await sendSelected([base, clip, other, icon]);
+  assert.deepEqual(Object.keys(files).sort(), [
+    'manifest.json',
+    'slices/100/L11_11.png',
+    'slices/100/L13_13.png',
+    'slices/200/L21_21.png'
+  ]);
+  assert.deepEqual(rendered, [11, 13, 21]);
+  assert.ok(boards.every((b) => b.preview === undefined));
+  assert.equal(boards[0].slices[0].hidden, true);
+  assert.equal(boards[0].slices[0].parentId, group.id);
+  const mixed = await sendSelected([group, base, popup, icon]);
+  assert.deepEqual(rendered, [11, 'preview-200', 21, 22]);
+  assert.equal(mixed.boards[0].preview, undefined);
+  assert.ok(mixed.files[mixed.boards[1].preview]);
 });
