@@ -15,6 +15,7 @@ let loading = false,
   generation = 0;
 let folders = [],
   groupId,
+  highlightedGroup,
   treeProject,
   treeSignature,
   folderAction;
@@ -197,6 +198,20 @@ function groupFiles(rows) {
   const id = Number(groupId) || null;
   return rows.filter((f) => f.groupId === id && (id !== null || f.creatorId === user.id));
 }
+function highlightFolder(id) {
+  highlightedGroup = id;
+  for (const choice of control('group-tree').querySelectorAll('.folder-choice')) {
+    const selected = choice.getAttribute('data-group') === id;
+    choice.parentNode.classList.toggle('chosen', selected);
+    choice.setAttribute('aria-pressed', String(selected));
+  }
+  const folder = folders.find((g) => String(g.id) === id);
+  const add = control('add-group');
+  add.title = `在${folder?.path || '项目根目录'}下新增文件夹`;
+  add.disabled = loading || !groupId || folder?.canCreateChild === false;
+  add.setAttribute('aria-disabled', String(add.disabled));
+  control('clear-group').style.display = folder ? 'block' : 'none';
+}
 function renderFolders() {
   const tree = control('group-tree');
   while (tree.firstChild) tree.removeChild(tree.firstChild);
@@ -261,7 +276,7 @@ function renderFolders() {
     if (query && !matches.has(folder.id)) return;
     const id = String(folder.id),
       open = !!query || !folded.has(id);
-    const row = part('div', '', id === groupId ? 'folder-entry chosen' : 'folder-entry');
+    const row = part('div', '', 'folder-entry');
     const arrow = actionRow(
       open ? '▾' : '▸',
       'branch',
@@ -274,10 +289,25 @@ function renderFolders() {
     );
     arrow.setAttribute('aria-expanded', String(open));
     row.appendChild(arrow);
-    const choice = actionRow('', 'folder-choice', folder.path || folder.name, () =>
-      chooseFolder(id)
-    );
-    choice.setAttribute('aria-pressed', String(id === groupId));
+    let lastClick = 0;
+    const choice = actionRow('', 'folder-choice', folder.path || folder.name, () => {
+      const now = Date.now();
+      // Some Photoshop hosts only deliver individual click events.
+      if (highlightedGroup === id && now - lastClick < 450) chooseFolder(id);
+      else highlightFolder(id);
+      lastClick = now;
+    });
+    choice.setAttribute('data-group', id);
+    choice.addEventListener('dblclick', () => {
+      if (control('folder-menu').style.display !== 'none') chooseFolder(id);
+    });
+    choice.onkeydown = (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      if (loading) return;
+      if (event.key === 'Enter') chooseFolder(id);
+      else highlightFolder(id);
+    };
     const icon = part('div', '', 'folder-icon');
     icon.appendChild(part('div', '', 'folder-tab'));
     choice.appendChild(icon);
@@ -323,7 +353,7 @@ function renderFolders() {
   const current = byId.get(Number(groupId));
   control('folder-label').textContent = current?.path || '选择文件夹（可选）';
   control('folder-toggle').title = current?.path || '不选择文件夹时，上传到未分组';
-  control('clear-group').style.display = current ? 'block' : 'none';
+  highlightFolder(byId.has(Number(highlightedGroup)) ? highlightedGroup : '0');
 }
 function clearFolders() {
   folders = [];
@@ -494,7 +524,8 @@ function busy(value) {
   if (!value) {
     control('folder-toggle').disabled = !groupId;
     control('project').disabled = !projects.length;
-    control('add-group').disabled = !groupId;
+    control('add-group').disabled =
+      !groupId || folders.find((g) => String(g.id) === highlightedGroup)?.canCreateChild === false;
     control('file').disabled = control('send').disabled =
       !selectedValue('file') || !projects.length;
   }
@@ -569,6 +600,7 @@ control('project').addEventListener('change', () =>
 );
 control('folder-search').addEventListener('input', renderFolders);
 control('close-folders').onclick = () => {
+  if (!folderAction) return chooseFolder(highlightedGroup);
   setFolderMenu(false);
   control('folder-toggle').focus();
 };
@@ -577,6 +609,7 @@ function setFolderMenu(open) {
   control('folder-menu').style.display = open ? 'flex' : 'none';
   control('folder-toggle').setAttribute('aria-expanded', String(open));
   if (open) {
+    highlightedGroup = groupId;
     control('folder-search').value = '';
     renderFolders();
   } else editFolder(null);
@@ -602,7 +635,10 @@ control('folder-toggle').onkeydown = (event) => {
     control('folder-toggle').onclick();
   }
 };
-control('clear-group').onclick = () => chooseFolder('0');
+control('clear-group').onclick = () => highlightFolder('0');
+control('group-tree').onclick = (event) => {
+  if (event.target === control('group-tree')) highlightFolder('0');
+};
 document.addEventListener(
   'click',
   (event) => {
@@ -654,7 +690,11 @@ control('sibling-group').onclick = () =>
     'create',
     folders.find((g) => g.id === folderAction.folder.parentId)
   );
-control('add-group').onclick = () => editFolder('create');
+control('add-group').onclick = () =>
+  editFolder(
+    'create',
+    folders.find((g) => String(g.id) === highlightedGroup)
+  );
 for (const [id, mode] of [
   ['child-group', 'create'],
   ['rename-group', 'rename'],
@@ -670,26 +710,27 @@ control('create-group').onclick = () =>
     const route = `/projects/${project}/groups`,
       name = control('folder-name').value.trim();
     if (mode !== 'delete' && !name) throw Error('请输入文件夹名称。');
-    let selected = groupId,
-      file = selectedValue('file');
+    const file = selectedValue('file');
     if (mode === 'create') {
       const group = await json(route, { name, parentId: folder?.id ?? null });
-      selected = String(group.id);
-      file = 'auto';
+      const groups = await json(route);
+      const current = projects.find((p) => String(p.id) === project);
+      for (let parent = folder; parent; parent = folders.find((g) => g.id === parent.parentId))
+        folded.delete(String(parent.id));
+      control('folder-search').value = '';
+      highlightedGroup = String(group.id);
+      editFolder(null);
+      showFiles(current, groups, files, groupId, file);
+      control('group-tree').querySelector('.chosen .folder-choice')?.focus();
+      return;
     } else if (mode === 'rename') await json(`${route}/${folder.id}`, { name }, 'PATCH');
     else if (mode === 'delete') await json(`${route}/${folder.id}`, undefined, 'DELETE');
     else return;
     const draftName = control('document-name').value;
-    await loadFiles(selected, file);
+    await loadFiles(groupId, file);
     rememberLocation();
     control('document-name').value = draftName;
-    status(
-      mode === 'create'
-        ? `已选中新文件夹「${name}」。`
-        : mode === 'rename'
-          ? `已重命名为「${name}」。`
-          : `已删除文件夹「${folder.name}」。`
-    );
+    status(mode === 'rename' ? `已重命名为「${name}」。` : `已删除文件夹「${folder.name}」。`);
   });
 
 async function target(name) {
