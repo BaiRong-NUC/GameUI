@@ -52,7 +52,7 @@ async function parse() {
     (typeof m.documentId !== 'string' ||
       !m.documentId.trim() ||
       m.documentId.length > 256 ||
-      !['selected', 'layers'].includes(m.scope))
+      !['selected', 'layers', 'full'].includes(m.scope))
   )
     throw Error('插件包缺少文档标识或选区范围');
   if (!native && workerData.deferSource) return { needsSource: true };
@@ -94,7 +94,8 @@ async function parse() {
   for (const b of m.artboards) {
     if (
       typeof b.id !== 'string' ||
-      (!/^\d+$/.test(b.id) && !(native && b.id === 'image' && m.artboards.length === 1)) ||
+      (!/^\d+$/.test(b.id) &&
+        !(native && b.id === 'image' && (m.artboards.length === 1 || m.scope === 'full'))) ||
       boardIds.has(b.id) ||
       typeof b.name !== 'string' ||
       !b.name.trim() ||
@@ -305,6 +306,11 @@ async function parse() {
     documentId: native ? m.documentId : null,
     document: m.document,
     sourcePreview,
+    coverBoard: boardIds.has(m.coverBoard)
+      ? m.coverBoard
+      : m.scope === 'layers'
+        ? null
+        : artboards[0]?.id,
     scope: m.scope ?? null,
     artboards,
     warnings

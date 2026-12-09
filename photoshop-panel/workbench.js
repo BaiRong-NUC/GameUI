@@ -530,8 +530,7 @@ function busy(value) {
     'create-group',
     'document-name',
     'send',
-    'layers',
-    'boards'
+    'send-all'
   ])
     control(id).disabled = value;
   if (!value) {
@@ -539,8 +538,10 @@ function busy(value) {
     control('project').disabled = !projects.length;
     control('add-group').disabled =
       !groupId || folders.find((g) => String(g.id) === highlightedGroup)?.canCreateChild === false;
-    control('file').disabled = control('send').disabled =
-      !selectedValue('file') || !projects.length;
+    control('file').disabled =
+      control('send').disabled =
+      control('send-all').disabled =
+        !selectedValue('file') || !projects.length;
   }
   for (const node of document.querySelectorAll('.panel-action'))
     node.setAttribute('aria-disabled', String(!!node.disabled));

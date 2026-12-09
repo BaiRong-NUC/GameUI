@@ -68,21 +68,6 @@
         margin: 4px 0 8px;
         font-size: 12px;
       }
-      #offline-toggle {
-        width: auto;
-        margin-top: 8px;
-      }
-      .export-actions {
-        display: flex;
-        flex-direction: row;
-      }
-      .export-actions button {
-        flex: 1;
-        width: auto;
-      }
-      #layers {
-        margin-right: 4px;
-      }
       .form-row button {
         width: auto;
         margin: 0 0 0 4px;
@@ -406,25 +391,17 @@
           ><input id="document-name" placeholder="默认使用当前 PS 文件名" />
         </div>
         <div role="button" tabindex="0" class="panel-action" id="send">识别并发送选中素材</div>
+        <div
+          role="button"
+          tabindex="0"
+          class="panel-action"
+          id="send-all"
+          title="将当前文档的所有画板和图层发送到所选项目"
+        >
+          全部导出
+        </div>
       </section>
       <p id="status" role="status">在 PS 图层面板选中画板、组或图层，点「识别并发送选中素材」。</p>
-      <div
-        role="button"
-        tabindex="0"
-        class="panel-action"
-        id="offline-toggle"
-        aria-expanded="false"
-        aria-controls="exports"
-      >
-        离线导出…
-      </div>
-      <div id="exports" style="display: none">
-        <p>保存到本机（ZIP）</p>
-        <div class="export-actions">
-          <button id="layers" title="将选中的图层或组合导出为切图">选中图层 / 组</button>
-          <button id="boards" title="导出所选画板的预览、图层信息和切图">所选画板</button>
-        </div>
-      </div>
     </div>
     <div id="project-menu" style="display: none">
       <div class="picker-heading">

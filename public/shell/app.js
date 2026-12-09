@@ -527,7 +527,7 @@ function render(selectedSlice) {
       state.tab !== 'assets' &&
       row.confirmed &&
       perms.includes('slice') &&
-      row.items.some((item) => item.kind === 'slice')
+      row.items.some((item) => item.kind === 'slice' && !item.hidden)
     )
       actions.append(
         link(
@@ -619,14 +619,7 @@ function render(selectedSlice) {
       rememberView(doc);
       render(item.id);
     };
-    assetView(
-      body,
-      row,
-      perms,
-      version,
-      canEditSlice ? inspectSlice : null,
-      canEditSlice ? loadDocs : null
-    );
+    assetView(body, row, perms, version, canEditSlice ? inspectSlice : null);
   }
   if (state.tab === 'release') {
     prepareSelection = timeline(body, doc, row, user, project, pickRelease, loadDocs);

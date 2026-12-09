@@ -3,7 +3,6 @@ import { filePicker } from './file-picker.js';
 import { prepareSource } from './source-reuse.js';
 import { beginUpload } from './job-status.js';
 import { uploadRate } from '../shared/upload-rate.js';
-import { zipSync } from '../vendor/fflate.js';
 
 function uploadDesign(ticket, data, report, reuse) {
   return new Promise((resolve, reject) => {
@@ -54,58 +53,25 @@ export function importDelivery(
     editDraft ? `编辑 V${base.number} 草稿` : doc ? '为此文件导入新版' : '新增设计文件'
   );
   const latest = doc?.releases[0];
-  const packageFormat = select([
-    ['zip', 'ZIP 压缩包'],
-    ['folder', '导出文件夹']
-  ]);
-  const packageField = field('交付格式', packageFormat);
   const instructions = el('small', '上传完成后可以关闭浏览器，工作台会继续解析。', 'muted');
-  const pluginDownload = el('div', null, 'photoshop-downloads');
-  pluginDownload.append(
-    el(
-      'small',
-      `Windows：解压下载的 ZIP，将 GameUI-Delivery 文件夹放入 Photoshop 安装目录的 Plug-ins。重启后从「增效工具 → GameUI 交付」登录。工作台地址：${location.origin}${appUrl('/')}`,
-      'muted'
-    )
-  );
   const types = el('div', null, 'delivery-types');
   types.setAttribute('role', 'group');
   types.setAttribute('aria-label', '导入方式');
-  const design = button('设计稿或图片', () => chooseFormat('image'));
-  const pack = button('Photoshop 交付包', () => chooseFormat(packageFormat.value));
+  const design = el('button', '设计稿或图片');
+  design.type = 'button';
+  design.setAttribute('aria-pressed', 'true');
+  const pack = el('button', 'Photoshop 交付包');
+  pack.type = 'button';
+  pack.disabled = true;
+  pack.title = '请从 Photoshop 插件直接发送到工作台';
   types.append(design, pack);
-  let format;
-  const archive = input('archive', 'file'),
-    source = input('source', 'file');
-  archive.accept = '.zip';
-  archive.required = true;
+  const source = input('source', 'file');
+  source.required = true;
   source.accept = '.psd,.psb,.png,.jpg,.jpeg,.webp';
-  const archiveField = filePicker(archive, 'zip'),
-    sourceField = filePicker(source, 'source');
-  function chooseFormat(next) {
-    if (format === next) return;
-    format = next;
-    const standalone = format === 'image';
-    archive.value = '';
-    archive.toggleAttribute('webkitdirectory', format === 'folder');
-    archive.multiple = format === 'folder';
-    archive.accept = standalone ? source.accept : format === 'zip' ? '.zip' : '';
-    packageField.hidden = sourceField.label.hidden = pluginDownload.hidden = standalone;
-
-    design.setAttribute('aria-pressed', String(standalone));
-    pack.setAttribute('aria-pressed', String(!standalone));
-    archiveField.setKind(format);
-    submit.textContent = editDraft
-      ? `保存 V${base.number} 草稿`
-      : latest && !standalone
-        ? '检查导入范围'
-        : '导入为草稿';
-  }
-  packageFormat.onchange = () => chooseFormat(packageFormat.value);
+  const sourceField = filePicker(source, 'image');
   const context = el('div', null, 'import-context');
   context.append(
-    el('strong', doc ? `${project.name} / ${doc.name}` : `目标项目 · ${project.name}`),
-    pluginDownload
+    el('strong', doc ? `${project.name} / ${doc.name}` : `目标项目 · ${project.name}`)
   );
   const fields = el('section', null, 'delivery-fields');
   fields.append(context);
@@ -152,30 +118,16 @@ export function importDelivery(
     return data;
   }
   const url = `/projects/${project.id}/import`;
-  form(body, latest ? '检查导入范围' : '导入为草稿', async () => {
+  form(body, editDraft ? `保存 V${base.number} 草稿` : '导入为草稿', async () => {
     const data = importOptions();
-    const files = Array.from(archive.files);
-    const associated = source.files[0];
-    const file = files[0];
-    const options = Object.fromEntries(data);
-    options.name = format === 'folder' ? file.webkitRelativePath.split('/')[0] : file.name;
-    options.format = format === 'image' ? 'image' : 'package';
-    const task = beginUpload(options.name);
+    const file = source.files[0];
+    data.set('format', 'image');
+    const options = { ...Object.fromEntries(data), name: file.name };
+    const task = beginUpload(file.name);
     close();
     try {
-      let reuse;
-      if (format === 'folder') {
-        task.report('正在整理交付文件…');
-        const entries = Object.create(null);
-        for (const entry of files)
-          entries[entry.webkitRelativePath] = new Uint8Array(await entry.arrayBuffer());
-        data.append('archive', new Blob([zipSync(entries, { level: 0 })]), 'delivery.zip');
-      } else if (format === 'image') {
-        data.set('format', 'image');
-        data.append('source', file);
-        reuse = await prepareSource(url, data, file, task.report);
-      } else data.append('archive', file);
-      if (format !== 'image' && associated) data.append('source', associated);
+      data.append('source', file);
+      const reuse = await prepareSource(url, data, file, task.report);
       const ticket = await api(url + '/jobs', options);
       task.bind(ticket.id);
       await uploadDesign(ticket, data, task.report, reuse);
@@ -184,14 +136,7 @@ export function importDelivery(
       task.finish(err.message || '上传失败，请重新选择文件');
     }
   })(fields);
-  fields.append(
-    types,
-    packageField,
-    archiveField.label,
-    sourceField.label,
-    ...groupFields,
-    instructions
-  );
+  fields.append(types, sourceField.label, ...groupFields, instructions);
   const formNode = fields.closest('form');
   formNode.className = 'delivery-import';
   const submit = formNode.querySelector('button[type=submit]');
@@ -199,12 +144,4 @@ export function importDelivery(
   const footer = el('footer', null, 'delivery-footer');
   footer.append(button('取消', close), submit);
   formNode.append(footer);
-  const packageDraft =
-    editDraft &&
-    !base.items.some(
-      (i) =>
-        (i.kind === 'board' && i.key === 'image') ||
-        (i.kind === 'source' && i.hasPreview && /\.ps[db]$/i.test(i.name))
-    );
-  chooseFormat(packageDraft ? 'zip' : 'image');
 }

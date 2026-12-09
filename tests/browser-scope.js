@@ -1,3 +1,4 @@
+import { uploadLegacy } from './legacy-upload.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,37 +8,14 @@ import { boardMoveFixture, scopePackage } from './scope-fixture.js';
 export async function checkScopeDialog({ page, click, dir, files }) {
   const dual = scopePackage(files.v1),
     single = scopePackage(files.v2, { single: true });
-  const folder = path.join(dir, '旧脚本单板目录');
-  for (const [name, bytes] of Object.entries(unzipSync(single))) {
-    const target = path.resolve(folder, name);
-    assert.ok(target.startsWith(folder + path.sep));
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, bytes);
-  }
   const screenshot = (name) => page.screenshot({ path: path.join(dir, name + '.png') });
   const dialog = page.getByRole('dialog'),
     confirm = dialog.getByRole('button', { name: '确认保存草稿' });
   const versions = page.getByLabel('交付版本'),
     boards = page.getByLabel('画板', { exact: true });
-  async function openImport(
-    first,
-    mode,
-    archive = first ? dual : single,
-    feedback = '核对画板更新范围'
-  ) {
+  async function openImport(first, archive = first ? dual : single, feedback = '核对画板更新范围') {
     await click(page, first ? '新增设计文件' : '为此文件导入新版');
-    await click(page, 'Photoshop 交付包');
-    await page.getByLabel('交付格式').selectOption(mode);
-    await page.getByLabel('PS 交付包', { exact: true }).setInputFiles(
-      mode === 'folder'
-        ? folder
-        : {
-            name: '旧脚本交付.zip',
-            mimeType: 'application/zip',
-            buffer: Buffer.from(archive)
-          }
-    );
-    await click(page, first ? '导入为草稿' : '检查导入范围');
+    await uploadLegacy(page, first, archive);
     if (!first && feedback) await dialog.getByText(feedback, { exact: true }).waitFor();
   }
   async function publish() {
@@ -49,10 +27,10 @@ export async function checkScopeDialog({ page, click, dir, files }) {
   await click(page, '新建项目');
   await page.getByLabel('项目名称', { exact: true }).fill('旧交付范围回归');
   await click(page, '创建项目');
-  await openImport(true, 'zip');
+  await openImport(true);
   await publish();
   assert.equal(await boards.locator('option').count(), 2);
-  await openImport(false, 'zip');
+  await openImport(false);
   assert.equal(await dialog.locator('input:checked').count(), 0);
   assert.equal(await confirm.isDisabled(), true);
   await screenshot('scope-choice');
@@ -64,7 +42,7 @@ export async function checkScopeDialog({ page, click, dir, files }) {
   await page.reload();
   await page.getByText('● 已确认交付').waitFor();
   assert.equal(await versions.locator('option').count(), 1);
-  await openImport(false, 'folder');
+  await openImport(false);
   await dialog.getByRole('radio', { name: '仅更新包中画板' }).check();
   await dialog.getByText('预计移除 0 个画板、0 张切图').waitFor();
   await screenshot('scope-selected');
@@ -72,7 +50,7 @@ export async function checkScopeDialog({ page, click, dir, files }) {
   await page.getByText('● 草稿待确认').waitFor();
   assert.equal(await boards.locator('option').count(), 2);
   await publish();
-  await openImport(false, 'zip');
+  await openImport(false);
   await dialog.getByRole('radio', { name: '完整替换' }).check();
   await dialog.getByText(/当前底本为交付 V2/).waitFor();
   await confirm.click();
@@ -100,13 +78,13 @@ export async function checkScopeDialog({ page, click, dir, files }) {
   await click(page, '新建项目');
   await page.getByLabel('项目名称', { exact: true }).fill('跨画板局部更新');
   await click(page, '创建项目');
-  await openImport(true, 'zip', pack(['A', 'B'], 'B', original));
+  await openImport(true, pack(['A', 'B'], 'B', original));
   await publish();
-  await openImport(false, 'zip', pack(['A'], 'A', moved, 'selected'), null);
+  await openImport(false, pack(['A'], 'A', moved, 'selected'), null);
   const failure = page.locator('.import-job').filter({ hasText: /#110.*B.*A.*一起导出/ });
   await failure.getByRole('button', { name: '收起任务' }).click();
   await failure.waitFor({ state: 'detached' });
-  await openImport(false, 'zip', pack(['A'], 'A', moved));
+  await openImport(false, pack(['A'], 'A', moved));
   await dialog.getByRole('radio', { name: '仅更新包中画板' }).check();
   await dialog.getByText(/#110.*B.*A.*一起导出/).waitFor();
   assert.equal(await confirm.isDisabled(), true);

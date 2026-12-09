@@ -1,5 +1,5 @@
 ﻿import { api, el, button, select, image, notice } from '../shared/ui.js';
-import { assetUrl, kindName } from '../assets/asset-info.js';
+import { assetUrl, kindName, archiveBoard, archivePreview } from '../assets/asset-info.js';
 
 const labels = { all: '全部变化', added: '新增', changed: '修改', removed: '删除' };
 function badge(status) {
@@ -78,7 +78,8 @@ function previews(oldRelease, release, pair, markers = []) {
       ),
       frame
     );
-    if (item && (item.kind !== 'source' || item.hasPreview)) {
+    if (item?.kind === 'archive') archivePreview(frame, version.id, archiveBoard(version, item));
+    else if (item && (item.kind !== 'source' || item.hasPreview)) {
       const wrap = el('div', null, 'diff-picture');
       const img = image(assetUrl(version.id, item.id), item.name);
       img.loading = 'lazy';
@@ -145,7 +146,8 @@ function drawChanges(list, oldRelease, release, changes, filter) {
   );
   for (const entry of changes.filter((c) => filter === 'all' || c.status === filter)) {
     const item = entry.after ?? entry.before;
-    const key = item.kind === 'source' ? null : item.kind === 'board' ? item.key : item.board;
+    const key =
+      item.kind === 'source' ? null : item.kind === 'board' ? item.key : (item.board ?? null);
     if (!groups.has(key)) groups.set(key, { entries: [] });
     groups.get(key).entries.push(entry);
   }

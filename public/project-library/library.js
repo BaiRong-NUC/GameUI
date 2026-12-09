@@ -183,7 +183,15 @@ export function projectLibrary(user, refresh, choose, create) {
       more.setAttribute('popovertarget', menu.id);
       more.title = `项目操作 ${name}`;
       more.setAttribute('aria-label', more.title);
-      menu.addEventListener('toggle', positionOpenMenu);
+      menu.addEventListener('beforetoggle', ({ newState }) => {
+        if (newState !== 'open') return;
+        menu.style.visibility = 'hidden';
+        requestAnimationFrame(() => {
+          if (!menu.matches(':popover-open')) return;
+          positionOpenMenu();
+          menu.style.removeProperty('visibility');
+        });
+      });
       function preferenceAction(key, label, active) {
         const action = active ? `取消${label}` : label;
         const toggle = button(action, async () => {

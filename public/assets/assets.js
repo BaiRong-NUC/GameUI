@@ -1,19 +1,18 @@
 import { signature } from '../identity/signature.js';
 import { apiUrl, api, el, button, link, modal, time, image, select } from '../shared/ui.js';
-import { assetUrl, standaloneImage } from './asset-info.js';
+import { assetUrl, standaloneImage, archiveBoard, archivePreview } from './asset-info.js';
 import { boardPacks } from '../releases/packs.js';
 
-const libraryHidden = (item) => item.libraryHidden ?? !!item.hidden;
-
-function assetCard(row, item, permissions, change, onPick, openSlice, setVisibility) {
+function assetCard(row, item, permissions, change, onPick, openSlice) {
   const slice = item.kind === 'slice';
   const card = el('article', null, slice ? 'asset-card' : 'asset-card asset-source');
   const preview = el('div', null, 'asset-preview');
-  if (slice || item.hasPreview) {
+  if (item.kind === 'archive') archivePreview(preview, row.id, archiveBoard(row, item));
+  else if (slice || item.hasPreview) {
     const thumbnail = image(assetUrl(row.id, item.id), item.name);
     thumbnail.loading = 'lazy';
     preview.append(thumbnail);
-  } else preview.append(el('strong', item.kind === 'archive' ? 'ZIP' : '源稿'));
+  } else preview.append(el('strong', '源稿'));
   const info = el('div', null, 'asset-info');
   const meta = el('div', null, 'asset-meta');
   const badge = el(
@@ -23,25 +22,7 @@ function assetCard(row, item, permissions, change, onPick, openSlice, setVisibil
   );
   badge.dataset.change = change;
   meta.append(el('span', `素材 V${item.number}`), badge);
-  if (slice && libraryHidden(item)) meta.append(el('span', '已隐藏', 'asset-hidden-label'));
-  if (slice && setVisibility) {
-    const label = libraryHidden(item) ? '展示' : '隐藏';
-    const toggle = button(
-      label,
-      async () => {
-        toggle.disabled = true;
-        try {
-          await setVisibility(item);
-        } finally {
-          toggle.disabled = false;
-        }
-      },
-      'asset-visibility'
-    );
-    toggle.title = row.confirmed ? `${label}此素材并创建新草稿` : `在素材库${label}此切图`;
-    toggle.setAttribute('aria-label', toggle.title);
-    meta.append(toggle);
-  }
+  if (slice && item.hidden) meta.append(el('span', '图层隐藏', 'asset-hidden-label'));
   info.append(el('h3', item.name), meta);
   if (slice)
     info.append(el('small', `${item.width} × ${item.height} px · 图层 #${item.key}`, 'muted'));
@@ -50,7 +31,7 @@ function assetCard(row, item, permissions, change, onPick, openSlice, setVisibil
   const editable = slice ? item : standaloneImage(row);
   if (editable && openSlice) tools.append(button('编辑切图', () => openSlice(editable)));
   tools.append(button('版本记录', () => history(row, item, permissions)));
-  if (permissions.includes(slice ? 'slice' : 'source')) {
+  if ((!slice || !item.hidden) && permissions.includes(slice ? 'slice' : 'source')) {
     tools.append(link('下载', assetUrl(row.id, item.id, 'file')));
     if (slice) {
       const checkbox = el('input');
@@ -64,7 +45,7 @@ function assetCard(row, item, permissions, change, onPick, openSlice, setVisibil
   return card;
 }
 
-export function assetView(parent, row, permissions, versionPicker, openSlice, saved) {
+export function assetView(parent, row, permissions, versionPicker, openSlice) {
   const changes = new Map();
   for (const type of ['added', 'changed'])
     for (const item of row.summary[type]) changes.set(item.id, type);
@@ -85,7 +66,7 @@ export function assetView(parent, row, permissions, versionPicker, openSlice, sa
     el('h2', '图层切图'),
     el(
       'small',
-      `${boards.length} 个画板 · ${slices.length} 张独立切图${slices.some(libraryHidden) ? ` · ${slices.filter(libraryHidden).length} 张已隐藏` : ''}`,
+      `${boards.length} 个画板 · ${slices.length} 张独立切图${slices.some((i) => i.hidden) ? ` · ${slices.filter((i) => i.hidden).length} 张已隐藏` : ''}`,
       'muted'
     )
   );
@@ -93,8 +74,6 @@ export function assetView(parent, row, permissions, versionPicker, openSlice, sa
   controls.append(versionPicker);
   const filter = select(
     [
-      ['shown', '展示中'],
-      ['hidden', '已隐藏'],
       ['all', '全部切图'],
       ['changes', '仅新增和修改']
     ],
@@ -102,9 +81,6 @@ export function assetView(parent, row, permissions, versionPicker, openSlice, sa
   );
   filter.setAttribute('aria-label', '切图筛选');
   filter.title = row.comparisonBase ? `与已确认的 V${row.comparisonBase.number} 比较` : '首次交付';
-  const filterKey = `gameui.assets.filter.${row.doc}`;
-  const remembered = sessionStorage.getItem(filterKey);
-  if ([...filter.options].some((option) => option.value === remembered)) filter.value = remembered;
   if (slices.length) controls.append(filter);
   const archive = apiUrl(`/releases/${row.id}/slices.zip`);
   const batch = link('', archive, 'button primary');
@@ -116,13 +92,14 @@ export function assetView(parent, row, permissions, versionPicker, openSlice, sa
   const picked = new Set();
   let visible;
   function updateExport() {
-    batch.hidden = !visible.length;
-    const ids = picked.size ? [...picked] : visible.map((item) => item.id);
-    batch.href = archive + (ids.length === slices.length ? '' : '?ids=' + ids.join(','));
+    const eligible = visible.filter((item) => !item.hidden);
+    const ids = picked.size ? [...picked] : eligible.map((item) => item.id);
+    batch.hidden = !ids.length;
+    batch.href = archive + (filter.value === 'all' && !picked.size ? '' : '?ids=' + ids.join(','));
     batch.textContent = picked.size
       ? `下载所选 ${picked.size} 张`
       : filter.value === 'changes'
-        ? `导出变更切图（${visible.length}）`
+        ? `导出变更切图（${ids.length}）`
         : `下载交付 V${row.number} 切图包`;
   }
   function onPick(id, checked) {
@@ -131,11 +108,7 @@ export function assetView(parent, row, permissions, versionPicker, openSlice, sa
     updateExport();
   }
   function renderGroups() {
-    visible = slices.filter((item) => {
-      if (filter.value === 'changes') return changes.has(item.id);
-      if (filter.value === 'all') return true;
-      return libraryHidden(item) === (filter.value === 'hidden');
-    });
+    visible = filter.value === 'changes' ? slices.filter((item) => changes.has(item.id)) : slices;
     picked.clear();
     groups.replaceChildren();
     updateExport();
@@ -149,7 +122,7 @@ export function assetView(parent, row, permissions, versionPicker, openSlice, sa
       );
     for (const board of boards) {
       const items = visible.filter((item) => item.board === board.key);
-      const hasPacks = canExport && board.packs?.length && ['shown', 'all'].includes(filter.value);
+      const hasPacks = canExport && board.packs?.length && filter.value === 'all';
       if (!items.length && !hasPacks) continue;
       const section = el('section', null, 'slice-board');
       const heading = el('header', null, 'slice-board-heading');
@@ -159,15 +132,7 @@ export function assetView(parent, row, permissions, versionPicker, openSlice, sa
         const grid = el('div', null, 'asset-grid');
         for (const item of items)
           grid.append(
-            assetCard(
-              row,
-              item,
-              permissions,
-              changes.get(item.id) ?? 'retained',
-              onPick,
-              openSlice,
-              saved && setVisibility
-            )
+            assetCard(row, item, permissions, changes.get(item.id) ?? 'retained', onPick, openSlice)
           );
         section.append(grid);
       }
@@ -180,16 +145,7 @@ export function assetView(parent, row, permissions, versionPicker, openSlice, sa
       groups.append(section);
     }
   }
-  async function setVisibility(item) {
-    const result = await api(`/releases/${row.id}/assets/${item.id}/visibility`, {
-      hidden: !libraryHidden(item),
-      confirmed: !!row.confirmed,
-      revision: row.revision
-    });
-    if (groups.isConnected) await saved(result);
-  }
   filter.onchange = () => {
-    sessionStorage.setItem(filterKey, filter.value);
     renderGroups();
   };
   renderGroups();
@@ -206,10 +162,14 @@ export async function history(row, i, permissions) {
     );
     const info = el('div');
     info.append(el('p', v.note), el('p', v.path, 'mono'));
-    if (permissions.includes(i.kind === 'slice' ? 'slice' : 'source'))
+    if (
+      !(i.kind === 'slice' && v.hidden) &&
+      permissions.includes(i.kind === 'slice' ? 'slice' : 'source')
+    )
       info.append(link('下载此版本', assetUrl(v.release, i.id, 'file')));
     const preview = el('div', null, 'asset-preview');
-    if (v.hasPreview !== false) {
+    if (i.kind === 'archive') archivePreview(preview, v.release, v.cover);
+    else if (v.hasPreview !== false) {
       const thumbnail = image(assetUrl(v.release, i.id), `${i.name} V${v.number} 预览`);
       thumbnail.loading = 'lazy';
       thumbnail.onerror = () => preview.replaceChildren(el('small', '暂无预览'));

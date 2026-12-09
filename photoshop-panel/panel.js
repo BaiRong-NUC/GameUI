@@ -96,7 +96,7 @@ async function selectLayers(layers) {
   if (failure) throw Error(failure.message);
 }
 
-async function png(doc, board, entry, layer, file, overlays = [], reveal) {
+async function png(doc, board, entry, layer, file, overlays = [], reveal, outsideLayers) {
   const width = entry.width,
     height = entry.height;
   const temp = await app.createDocument({
@@ -111,10 +111,11 @@ async function png(doc, board, entry, layer, file, overlays = [], reveal) {
   try {
     const left = board.left + (layer ? entry.x : 0),
       top = board.top + (layer ? entry.y : 0);
-    if (layer) {
+    if (layer || outsideLayers) {
       app.activeDocument = doc;
-      const original = rect(layer.bounds);
-      const stack = [...overlays.map((node) => node.layer), layer];
+      const stack = outsideLayers ?? [...overlays.map((node) => node.layer), layer];
+      const reference = outsideLayers?.find((part) => part.visible) ?? stack[stack.length - 1];
+      const original = rect(reference.bounds);
       // Photoshop may duplicate the entire active selection when it includes the requested layer.
       await selectLayers(stack);
       const previousIds = new Set(Array.from(temp.layers, (part) => part.id));
@@ -122,8 +123,8 @@ async function png(doc, board, entry, layer, file, overlays = [], reveal) {
       app.activeDocument = temp;
       const copies = Array.from(temp.layers).filter((part) => !previousIds.has(part.id));
       if (copies.length !== stack.length) throw Error(`复制「${entry.name}」时图层数量不一致。`);
-      const copy = copies[copies.length - 1];
-      copy.visible = true;
+      const copy = copies[stack.indexOf(reference)];
+      if (!outsideLayers) copy.visible = true;
       if (reveal) copies[stack.indexOf(reveal)].visible = true;
       const placed = rect(copy.bounds);
       const dx = original.left - left - placed.left,
@@ -188,22 +189,40 @@ async function exportSelection(doc, selected, scope, file, context) {
     return await renderSelection(doc, selected, scope, file, context);
   } finally {
     app.activeDocument = doc;
-    if (originalSelection.length && !context.isCancelled) await selectLayers(originalSelection);
+    if (!context.isCancelled) {
+      if (originalSelection.length) await selectLayers(originalSelection);
+      else if (doc.activeLayers.length)
+        await action.batchPlay(
+          [
+            {
+              _obj: 'selectNoLayers',
+              _target: [{ _ref: 'layer', _enum: 'ordinal', _value: 'targetEnum' }]
+            }
+          ],
+          {}
+        );
+    }
   }
 }
 
 async function renderSelection(doc, selected, scope, file, context) {
-  const boardIds = new Set(Array.from(doc.artboards, (b) => b.id));
+  const boards = Array.from(doc.artboards);
+  const boardIds = new Set(boards.map((b) => b.id));
   const canvas = { id: 'image', name: doc.name, layers: doc.layers, visible: true };
   const owners = new Map();
-  for (const layer of selected) {
-    let owner = layer;
-    while (owner && !boardIds.has(owner.id)) owner = owner.parent;
-    if (!owner && !boardIds.size) owner = canvas;
-    if (!owner) throw Error(`「${layer.name}」位于画板外，请选择画板内的素材。`);
-    if (scope === 'layers' && layer.id === owner.id)
-      throw Error('选中了画板，请使用「导出所选画板」。');
-    owners.set(owner.id, owner);
+  if (scope === 'full') {
+    for (const board of boards) owners.set(board.id, board);
+    canvas.layers = Array.from(doc.layers).filter((layer) => !boardIds.has(layer.id));
+    if (boards.length) canvas.name = '画板外图层';
+    if (canvas.layers.length) owners.set(canvas.id, canvas);
+  } else {
+    for (const layer of selected) {
+      let owner = layer;
+      while (owner && !boardIds.has(owner.id)) owner = owner.parent;
+      if (!owner && !boardIds.size) owner = canvas;
+      if (!owner) throw Error(`「${layer.name}」位于画板外，请选择画板内的素材。`);
+      owners.set(owner.id, owner);
+    }
   }
   const selectedIds = new Set(selected.map((l) => l.id));
   const manifest = {
@@ -211,7 +230,7 @@ async function renderSelection(doc, selected, scope, file, context) {
     schemaVersion: 2,
     document: doc.name,
     documentId: await documentIdentity(doc),
-    scope: scope === 'auto' ? 'layers' : scope,
+    scope,
     coordinateSpace: 'document-pixels-to-artboard',
     artboards: []
   };
@@ -223,6 +242,19 @@ async function renderSelection(doc, selected, scope, file, context) {
         : rect(
             (await descriptor({ _ref: 'layer', _id: owner.id }, 'artboard')).artboard.artboardRect
           );
+    const outsideLayers = owner === canvas && boards.length ? canvas.layers : null;
+    if (outsideLayers) {
+      const bounds = outsideLayers
+        .map((part) => rect(part.bounds))
+        .filter((r) => r.right > r.left && r.bottom > r.top);
+      if (bounds.length)
+        Object.assign(area, {
+          left: Math.min(...bounds.map((r) => r.left)),
+          top: Math.min(...bounds.map((r) => r.top)),
+          right: Math.max(...bounds.map((r) => r.right)),
+          bottom: Math.max(...bounds.map((r) => r.bottom))
+        });
+    }
     const board = {
       id: String(owner.id),
       name: owner.name,
@@ -235,9 +267,8 @@ async function renderSelection(doc, selected, scope, file, context) {
       texts: [],
       slices: []
     };
-    let tasks = [];
     let order = 0;
-    async function walk(layers, parentId, depth, hidden, covered) {
+    async function walk(layers, parentId, depth, hidden) {
       const nodes = [];
       for (const layer of layers) {
         if (context.isCancelled) throw Error('导出已取消');
@@ -270,47 +301,25 @@ async function renderSelection(doc, selected, scope, file, context) {
         if (d.textKey && item.width && item.height)
           board.texts.push(textInfo(d.textKey, item, doc.resolution));
         else board.layers.push(item);
-        if (scope === 'auto') {
-          const descendants = children
-            ? await walk(children, layer.id, depth + 1, item.hidden, false)
-            : null;
-          nodes.push({
-            layer,
-            item,
-            ownHidden: !layer.visible,
-            clipped: d.group === true,
-            children: descendants,
-            composite: descendants && groupComposite(layer, d, descendants)
-          });
-          continue;
-        }
-        const marked = /^-[hs]-/i.test(layer.name);
-        const exportIt =
-          scope === 'layers'
-            ? selectedIds.has(layer.id)
-            : marked || (!children && type !== 'adjustment');
-        if (
-          scope === 'layers' &&
-          !covered &&
-          exportIt &&
-          (type === 'adjustment' || d.group === true)
-        )
-          throw Error(`「${layer.name}」依赖下方图层，请在图层面板选中包含它和底图的组，再导出。`);
-        const include = !covered && exportIt && item.width > 0 && item.height > 0;
-        if (include) tasks.push({ layer, item });
-        if (children) await walk(children, layer.id, depth + 1, item.hidden, covered || include);
+        const descendants = children
+          ? await walk(children, layer.id, depth + 1, item.hidden)
+          : null;
+        nodes.push({
+          layer,
+          item,
+          ownHidden: !layer.visible,
+          clipped: d.group === true,
+          children: descendants,
+          composite: descendants && groupComposite(layer, d, descendants)
+        });
       }
       return nodes;
     }
-    const nodes = await walk(owner.layers, null, 0, !owner.visible, false);
-    if (scope === 'auto') {
-      tasks = planSlices(nodes, selectedIds, selectedIds.has(owner.id));
-      if (!tasks.length) continue;
-    }
-    if (scope === 'layers' && !tasks.length)
-      throw Error(`画板「${owner.name}」的选区没有可导出的像素范围。`);
+    const nodes = await walk(owner.layers, null, 0, !owner.visible);
+    const tasks = planSlices(nodes, selectedIds, scope === 'full' || selectedIds.has(owner.id));
+    if (!tasks.length && scope !== 'full') continue;
     status.textContent = `正在导出画板「${owner.name}」…`;
-    files[board.preview] = await png(doc, area, board, null, file);
+    files[board.preview] = await png(doc, area, board, null, file, [], null, outsideLayers);
     for (const { layer, item, overlays, reveal } of tasks) {
       if (context.isCancelled) throw Error('导出已取消');
       status.textContent = `正在导出 ${board.slices.length + 1} / ${tasks.length} · ${item.name}`;
@@ -330,6 +339,8 @@ async function renderSelection(doc, selected, scope, file, context) {
         center: { x: item.width / 2, y: item.height / 2 }
       });
     }
+    if (!manifest.coverBoard && (scope === 'full' || selectedIds.has(owner.id)))
+      manifest.coverBoard = board.id;
     manifest.artboards.push(board);
   }
   if (!manifest.artboards.length)
@@ -339,49 +350,28 @@ async function renderSelection(doc, selected, scope, file, context) {
   return { bytes: zipSync(files, { level: 0 }), count };
 }
 
-async function save(scope, direct = false) {
+async function send(scope) {
   let temp;
   try {
-    const doc = app.activeDocument,
-      selected = Array.from(doc?.activeLayers || []);
-    if (!selected.length) throw Error('请打开设计稿并选中画板、图层或组。');
-    const name = `${doc.name.replace(/\.ps[db]$/i, '')}-${selected[0].name}`.replace(
-      /[\\/:*?"<>|]/g,
-      '_'
-    );
-    const destination = direct ? await workbench.target(doc.name) : null;
-    let target;
-    if (!direct) {
-      target = await localFileSystem.getFileForSaving(`${name}.zip`, { types: ['zip'] });
-      if (!target) return;
-    }
+    const doc = app.activeDocument;
+    if (!doc) throw Error('请先打开设计稿。');
+    const selected = scope === 'full' ? [] : Array.from(doc.activeLayers);
+    if (scope !== 'full' && !selected.length) throw Error('请选中画板、图层或组。');
+    const destination = await workbench.target(doc.name);
     const folder = await localFileSystem.getTemporaryFolder();
     temp = await folder.createFile(`render-${Date.now()}.png`, { overwrite: true });
     const { bytes, count } = await core.executeAsModal(
       (ctx) => exportSelection(doc, selected, scope, temp, ctx),
-      { commandName: direct ? '识别选中素材' : '导出选中素材' }
+      { commandName: scope === 'full' ? '导出全部画板和图层' : '识别选中素材' }
     );
-    if (direct) {
-      status.textContent = '正在上传选中素材…';
-      await workbench.upload(destination, bytes);
-      status.textContent = `已向「${destination.body.name}」发送 ${count} 张切图。解析完成后可在工作台查看草稿。`;
-    } else {
-      await target.write(bytes.buffer, { format: formats.binary });
-      status.textContent = `已导出 ${target.name}，可在工作台导入。`;
-    }
+    status.textContent = `正在上传 ${count} 张切图…`;
+    await workbench.upload(destination, bytes);
+    status.textContent = `已向「${destination.body.name}」发送 ${count} 张切图。解析完成后可在工作台查看草稿。`;
   } catch (err) {
-    status.textContent = `${direct ? '发送' : '导出'}未完成：${err?.message || String(err)}`;
+    status.textContent = `发送未完成：${err?.message || String(err)}`;
   } finally {
-    // A failed first render may never have written the temporary PNG.
     if (temp) await temp.delete().catch((error) => console.warn('清理临时 PNG', error));
   }
 }
-document.getElementById('offline-toggle').onclick = (event) => {
-  const exportsPanel = document.getElementById('exports');
-  const open = exportsPanel.style.display === 'none';
-  exportsPanel.style.display = open ? 'block' : 'none';
-  event.currentTarget.setAttribute('aria-expanded', String(open));
-};
-document.getElementById('layers').onclick = () => workbench.run(() => save('layers'));
-document.getElementById('send').onclick = () => workbench.run(() => save('auto', true));
-document.getElementById('boards').onclick = () => workbench.run(() => save('selected'));
+document.getElementById('send').onclick = () => workbench.run(() => send('layers'));
+document.getElementById('send-all').onclick = () => workbench.run(() => send('full'));

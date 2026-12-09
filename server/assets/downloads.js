@@ -30,6 +30,7 @@ export function installAssetDownloads(app, s, c) {
     const row = c.release(req, req.params.id),
       item = itemFor(row, req.params.aid);
     c.document(req, row.doc, item.kind === 'slice' ? 'slice' : 'source');
+    if (item.kind === 'slice' && item.hidden) reject(400, '隐藏图层不参与导出');
     const hash = c.hash(item),
       file = s.blob(hash);
     let name = path.basename(item.path);
@@ -68,7 +69,8 @@ export function installAssetDownloads(app, s, c) {
       if (!slices.length || slices.length !== new Set(ids).size)
         reject(400, '请选择当前版本的切图');
     }
-    if (!slices.length) reject(404, '当前交付没有切图');
+    slices = slices.filter((item) => !item.hidden);
+    if (!slices.length) reject(404, '当前范围没有可导出的可见切图');
     res.attachment('GameUI-V' + row.number + '-slices.zip');
     const zip = new Zip((error, data, last) => {
       if (error) {
@@ -101,18 +103,28 @@ export function installAssetDownloads(app, s, c) {
     const history = [];
     const seen = new Set();
     for (const r of rows) {
-      const i = JSON.parse(r.items).find((i) => i.id === item.id);
+      const items = JSON.parse(r.items);
+      const i = items.find((i) => i.id === item.id);
       if (!i || seen.has(i.version)) continue;
       seen.add(i.version);
       const v = s.one(
         'SELECT v.number,v.created,v.note,u.name author,u.removed AS authorRemoved FROM versions v JOIN users u ON u.id=v.author WHERE v.id=?',
         i.version
       );
+      const cover =
+        i.kind === 'archive' &&
+        items.find(
+          (b) =>
+            b.kind === 'board' &&
+            (i.coverBoard === undefined ? !i.documentId : b.key === i.coverBoard)
+        );
       history.push({
+        ...(cover && { cover: { id: cover.id, name: cover.name } }),
         ...v,
         release: r.id,
         releaseNumber: r.number,
         path: i.path,
+        hidden: !!i.hidden,
         hasPreview: !['archive', 'source'].includes(i.kind) || !!i.hasPreview
       });
     }

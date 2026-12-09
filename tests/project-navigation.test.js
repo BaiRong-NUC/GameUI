@@ -283,7 +283,15 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
     await shot(page, size + '-library');
     const card = page.locator('.library-card').first();
     const trigger = card.locator('.project-more');
-    await trigger.click();
+    const firstPaint = await trigger.evaluate(async (button) => {
+      const menu = button.popoverTargetElement;
+      button.click();
+      const visibleBeforePosition =
+        getComputedStyle(menu).visibility === 'visible' && !menu.style.top;
+      await new Promise(requestAnimationFrame);
+      return { visibleBeforePosition, visibility: getComputedStyle(menu).visibility };
+    });
+    assert.deepEqual(firstPaint, { visibleBeforePosition: false, visibility: 'visible' });
     const menu = card.locator('.project-actions:popover-open');
     await page.waitForFunction(
       () => document.querySelector('.project-actions:popover-open')?.style.left

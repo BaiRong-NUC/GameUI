@@ -164,7 +164,8 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical,
     put('archive', 'delivery', parsed.zip, {
       name: parsed.document + '.zip',
       path: parsed.document + '.zip',
-      documentId: parsed.documentId
+      documentId: parsed.documentId,
+      coverBoard: parsed.coverBoard
     });
   if (selectedBoards) {
     for (const old of previous) {
@@ -311,8 +312,11 @@ export function createImporter(s, c, access) {
           },
           progress
         );
-      if (req.body.format === 'plugin' && (!parsed.documentId || parsed.scope !== 'layers'))
-        reject(400, '直接投递仅接受插件导出的选中图层');
+      if (
+        req.body.format === 'plugin' &&
+        (!parsed.documentId || !['layers', 'full'].includes(parsed.scope))
+      )
+        reject(400, '直接投递需要插件导出的选区或完整文档');
       if (parsed.documentId) parsed.zip = archive.buffer;
     }
     access(req, pid, 'upload');

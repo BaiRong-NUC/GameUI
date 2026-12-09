@@ -5,6 +5,8 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
+import sharp from 'sharp';
+import { zipSync, strToU8 } from 'fflate';
 import { writePsdBuffer } from 'ag-psd';
 import { service } from './service.js';
 
@@ -86,10 +88,19 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
   assert.equal(await page.getByLabel('切图筛选').inputValue(), 'all');
   for (const name of ['主图标', '备用图标'])
     await page.locator('.asset-card').getByRole('heading', { name, exact: true }).waitFor();
-  await page.getByLabel('切图筛选').selectOption('hidden');
-  await page.getByRole('button', { name: '在素材库展示此切图' }).click();
-  await page.getByLabel('切图筛选').selectOption('shown');
-  await page.locator('.asset-card').getByRole('heading', { name: '备用图标' }).waitFor();
+  const hiddenCard = page.locator('.asset-card').filter({ hasText: '备用图标' });
+  await hiddenCard.getByText('图层隐藏').waitFor();
+  assert.equal(await hiddenCard.getByRole('checkbox').count(), 0);
+  assert.equal(await hiddenCard.getByRole('link', { name: '下载' }).count(), 0);
+  const entries = await page.locator('.asset-grid .asset-card').evaluateAll((cards) => {
+    cards[0].querySelector('h3').textContent = '长标题'.repeat(12);
+    return cards.map((card) =>
+      ['h3', '.asset-meta', 'small', '.mono', '.asset-tools'].map(
+        (selector) => card.querySelector(selector)?.getBoundingClientRect().top
+      )
+    );
+  });
+  assert.deepEqual(entries[0], entries[1]);
   const file = path.join(dir, 'HOME_1.psb');
   const unused = await post(endpoint + '/jobs', { data: { name: '上次未发送.psb', note: '测试' } });
   assert.ok(
@@ -255,4 +266,53 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
   }
   await page.getByRole('heading', { name: '各项目存储占比' }).waitFor();
   await page.getByText('服务器内文件', { exact: true }).waitFor();
+  const png = await sharp({ create: { width: 2, height: 2, channels: 4, background: '#478564' } })
+    .png()
+    .toBuffer();
+  for (const scope of ['layers', 'full']) {
+    const name = `预览-${scope}.psd`;
+    const body = zipSync({
+      'home.png': png,
+      'manifest.json': strToU8(
+        JSON.stringify({
+          kind: 'gameui-photoshop-delivery',
+          schemaVersion: 2,
+          scope,
+          document: name,
+          documentId: scope,
+          coordinateSpace: 'document-pixels-to-artboard',
+          artboards: [
+            { id: '3', name: 'home', width: 2, height: 2, preview: 'home.png', slices: [] }
+          ]
+        })
+      )
+    });
+    const draft = await post(endpoint, {
+      multipart: {
+        archive: { name: name + '.zip', mimeType: 'application/zip', buffer: Buffer.from(body) }
+      }
+    });
+    await page.goto(`/?project=${id}&doc=${draft.doc}&tab=assets`);
+    async function checkCover(frame) {
+      if (scope === 'full')
+        await frame.getByRole('img', { name: 'home' }).evaluate((img) => img.decode());
+      else {
+        await frame.getByText('ZIP', { exact: true }).waitFor();
+        assert.equal(await frame.locator('img').count(), 0);
+        assert.equal(
+          await frame.evaluate((node) => getComputedStyle(node).backgroundImage),
+          'none'
+        );
+      }
+    }
+    await checkCover(page.locator('.asset-source .asset-preview'));
+    await page.getByRole('button', { name: '交付记录', exact: true }).click();
+    const group = page
+      .locator('.diff-group')
+      .filter({ has: page.locator('summary strong', { hasText: '交付源稿' }) });
+    await group.locator(':scope > summary').click();
+    await group.locator('.diff-asset summary').click();
+    await checkCover(group.locator('.diff-asset .diff-frame').last());
+    assert.equal(await page.getByText('画板 undefined').count(), 0);
+  }
 });

@@ -1,3 +1,4 @@
+import { uploadLegacy } from './legacy-upload.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -64,26 +65,7 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
   await click(admin, '返回项目');
   async function publish(zip, note, first) {
     await click(artist, first ? '新增设计文件' : '为此文件导入新版');
-    await click(artist, 'Photoshop 交付包');
-    let uploadPath = zip;
-    if (!first) {
-      uploadPath = path.join(dir, 'PS导出文件夹');
-      for (const [name, bytes] of Object.entries(unzipSync(fs.readFileSync(zip)))) {
-        const target = path.resolve(uploadPath, name);
-        assert.ok(target.startsWith(uploadPath + path.sep));
-        if (name.endsWith('/')) continue;
-        fs.mkdirSync(path.dirname(target), { recursive: true });
-        fs.writeFileSync(target, bytes);
-      }
-      await artist.getByLabel('交付格式').selectOption('folder');
-    }
-    await artist.getByLabel('PS 交付包', { exact: true }).setInputFiles(uploadPath);
-    const picker = artist.locator('.import-picker.has-file').first();
-    await picker.getByText(path.basename(uploadPath), { exact: true }).waitFor();
-    if (!first) await picker.getByText(/\d+ 个文件 · 点击更换/).waitFor();
-    if (first && files.source)
-      await artist.getByLabel('关联源稿（可选）').setInputFiles(files.source);
-    await click(artist, first ? '导入为草稿' : '检查导入范围');
+    await uploadLegacy(artist, first, zip, first && files.source);
     if (!first) {
       const dialog = artist.getByRole('dialog');
       await dialog.getByRole('heading', { name: '核对画板更新范围' }).waitFor();

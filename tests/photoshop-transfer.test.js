@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
-import { zipSync, strToU8 } from 'fflate';
+import { zipSync, strToU8, unzipSync } from 'fflate';
 import { service } from './service.js';
 
 test('Photoshop 选区直接投递支持无画板文档，追加时保留未选切图', async (t) => {
@@ -100,11 +100,11 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
       mode: 'frame'
     };
   }
-  async function deliver(slices, target = {}) {
+  async function deliver(slices, target = {}, scope = 'layers') {
     const manifest = {
       kind: 'gameui-photoshop-delivery',
       schemaVersion: 2,
-      scope: 'layers',
+      scope,
       documentId: 'sample',
       document: '示例.psd',
       coordinateSpace: 'document-pixels-to-artboard',
@@ -175,6 +175,15 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
   assert.equal(slices[0].hidden, true);
   assert.equal(slices[1].board, 'image');
   assert.deepEqual(slices[1].center, { x: 2, y: 3 });
+  const zipUrl = `${server.url}/api/releases/${update.id}/slices.zip`;
+  for (const query of ['', `?ids=${slices.map((s) => s.id).join(',')}`]) {
+    const result = await fetch(zipUrl + query, { headers: { cookie } });
+    assert.equal(result.status, 200);
+    assert.deepEqual(Object.keys(unzipSync(new Uint8Array(await result.arrayBuffer()))), [
+      slices[1].path
+    ]);
+  }
+  assert.equal((await fetch(zipUrl + '?ids=' + slices[0].id, { headers: { cookie } })).status, 404);
   const groups = `/projects/${project.id}/groups`;
   const rootGroup = await (await pluginRequest(groups, { name: '界面' }, token)).json();
   const child = await (
@@ -202,13 +211,23 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
   });
   assert.equal(next.doc, first.doc);
   assert.equal(next.number, 2);
-  const revised = await deliver([slice(11, '开始')], {
-    groupId: child.id,
-    doc: first.doc,
-    base: next.id,
-    editDraft: '1'
-  });
+  const revised = await deliver(
+    [slice(11, '开始')],
+    {
+      groupId: child.id,
+      doc: first.doc,
+      base: next.id,
+      editDraft: '1'
+    },
+    'full'
+  );
   assert.equal(revised.id, next.id);
+  const full = await api(`/releases/${revised.id}`);
+  assert.deepEqual(
+    full.items.filter((i) => i.kind === 'slice').map((i) => i.key),
+    ['11']
+  );
+  assert.equal(full.items.find((i) => i.kind === 'archive').coverBoard, 'image');
   const inviteArtist = await api(`/projects/${project.id}/invites`, { role: 'designer' });
   await fetch(server.url + `/api/invites/${inviteArtist.token}/accept`, {
     method: 'POST',
