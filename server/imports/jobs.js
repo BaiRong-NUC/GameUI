@@ -130,7 +130,7 @@ export function installImportJobs(app, s, c, access, directory) {
   app.get('/api/import-jobs', (req, res) => {
     const rows = s.all(
       `SELECT id,pid,phase,name,updated,result,error FROM import_jobs WHERE uid=? AND
-      ((phase IN ('waiting','error') AND updated>?) OR phase IN ('uploading','queued','parsing','review') OR (phase='done' AND updated>?)) ORDER BY updated`,
+      ((phase='error' AND updated>?) OR phase IN ('uploading','queued','parsing','review') OR (phase='done' AND updated>?)) ORDER BY updated`,
       req.user.id,
       Date.now() - 3600000,
       Date.now() - 15000

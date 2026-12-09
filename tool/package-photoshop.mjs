@@ -8,10 +8,10 @@ for (const file of ['manifest.json', 'index.html', 'panel.js', 'workbench.js']) 
 }
 entries['fflate.js'] = await fs.readFile(new URL('node_modules/fflate/umd/index.js', root));
 entries['fflate-LICENSE.txt'] = await fs.readFile(new URL('node_modules/fflate/LICENSE', root));
-await fs.writeFile(
-  new URL('public/photoshop/GameUI-Delivery.ccx', root),
-  zipSync(entries, {
-    level: 6,
-    mtime: new Date(2025, 0, 1)
-  })
-);
+const options = { level: 6, mtime: new Date(2025, 0, 1) };
+for (const [name, files] of [
+  ['GameUI-Delivery.ccx', entries],
+  ['GameUI-Delivery.zip', { 'GameUI-Delivery': entries }]
+]) {
+  await fs.writeFile(new URL(`public/photoshop/${name}`, root), zipSync(files, options));
+}

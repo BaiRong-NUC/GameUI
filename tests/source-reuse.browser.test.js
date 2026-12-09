@@ -1,4 +1,4 @@
-import test from 'node:test';
+﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -63,6 +63,10 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
   db.close();
   const page = await ctx.newPage();
   const file = path.join(dir, 'HOME_1.psb');
+  const unused = await post(endpoint + '/jobs', { data: { name: '上次未发送.psb', note: '测试' } });
+  assert.ok(
+    !(await (await ctx.request.get('/api/import-jobs')).json()).some((job) => job.id === unused.id)
+  );
   async function submit(bytes) {
     await fs.writeFile(file, bytes);
     await page.goto(`/?project=${id}&doc=${first.doc}`);
@@ -74,6 +78,7 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
     const title = await page.locator('dialog .dialog-head h2').boundingBox();
     const link = await download.boundingBox();
     assert.ok(link.x >= title.x + title.width && link.y < title.y + title.height);
+    assert.match(await download.getAttribute('href'), /GameUI-Delivery\.zip$/);
     await page.getByLabel('独立设计文件').setInputFiles(file);
     await page.getByLabel('版本说明').fill('复测');
     const started = performance.now();
@@ -81,12 +86,30 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
       (r) => r.url().includes('/transfer/') && r.url().endsWith('/upload'),
       { timeout: 30000 }
     );
+    const basisRequest = new Promise((resolve) =>
+      page.route('**/import/basis', resolve, { times: 1 })
+    );
     await page.getByRole('button', { name: '导入为草稿', exact: true }).click();
+    const route = await basisRequest;
+    assert.equal(await page.locator('dialog[open]').count(), 0);
+    assert.equal(
+      await page.locator('.import-job').filter({ hasText: '正在查找项目已有源稿' }).count(),
+      1
+    );
+    const warning = page.waitForEvent('dialog');
+    await page.close({ runBeforeUnload: true });
+    const dialog = await warning;
+    assert.equal(dialog.type(), 'beforeunload');
+    await dialog.dismiss();
+    await route.continue();
     const r = await response;
     assert.ok(r.ok(), await r.text());
     const length = Number(await r.request().headerValue('content-length'));
     assert.ok(length > 0);
     const { job } = await r.json();
+    await page.waitForFunction(() =>
+      window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+    );
     // Close the submitting page as soon as the transfer is acknowledged.
     await page.goto('about:blank');
     for (let i = 0; i < 120; i++) {

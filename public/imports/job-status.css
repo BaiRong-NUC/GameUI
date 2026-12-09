@@ -37,7 +37,30 @@
   font-size: 12px;
 }
 .import-job a {
-  margin-inline-start: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: #e6f1e9;
+  font-weight: 600;
+  text-decoration: none;
+}
+.import-job-result {
+  margin-top: 4px;
+}
+.import-job a::after {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+.import-job a:hover,
+.import-job a:focus-visible {
+  background: var(--forest);
+  color: white;
 }
 .import-job button {
   padding: 0 4px;

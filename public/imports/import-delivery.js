@@ -13,7 +13,7 @@ import {
 } from '../shared/ui.js';
 import { filePicker } from './file-picker.js';
 import { prepareSource } from './source-reuse.js';
-import { refreshJobs, rememberJob } from './job-status.js';
+import { beginUpload } from './job-status.js';
 import { zipSync } from '../vendor/fflate.js';
 
 function uploadDesign(ticket, data, report, reuse) {
@@ -24,7 +24,7 @@ function uploadDesign(ticket, data, report, reuse) {
     request.responseType = 'json';
     request.upload.onprogress = (event) => {
       if (event.lengthComputable)
-        report(`${reuse || '正在上传'} ${Math.floor((event.loaded / event.total) * 100)}%`);
+        report(reuse || '正在上传', Math.min(99, Math.floor((event.loaded / event.total) * 100)));
     };
     request.upload.onload = () => report(`${reuse || '上传完成'}，正在接收文件…`);
     request.onload = () => {
@@ -33,7 +33,8 @@ function uploadDesign(ticket, data, report, reuse) {
       else reject(Error(request.response?.error || `导入失败（HTTP ${request.status}）`));
     };
     request.onerror = () => reject(Error('连接中断，请刷新项目查看草稿是否已保存。'));
-    report(reuse || '正在上传 0%');
+    request.onabort = () => reject(Error('上传已中断，请重新选择文件。'));
+    report(reuse || '正在上传', 0);
     request.send(data);
   });
 }
@@ -59,7 +60,7 @@ export function importDelivery(
   pluginDownload.append(
     el(
       'small',
-      `Photoshop 24.4 或更高版本。双击安装，在「插件 → GameUI 交付」登录，选择项目即可发送。工作台地址：${location.origin}${appUrl('/')}`,
+      `Windows：解压下载的 ZIP，将 GameUI-Delivery 文件夹放入 Photoshop 安装目录的 Plug-ins。重启后从「增效工具 → GameUI 交付」登录。工作台地址：${location.origin}${appUrl('/')}`,
       'muted'
     )
   );
@@ -156,60 +157,40 @@ export function importDelivery(
     return data;
   }
   const url = `/projects/${project.id}/import`;
-  async function createJob(data, name) {
-    const ticket = await api(url + '/jobs', { ...Object.fromEntries(data), name });
-    rememberJob(ticket.id);
-    return ticket;
-  }
   form(body, latest ? '检查导入范围' : '导入为草稿', async (values) => {
     const data = importOptions(values);
     if (editDraft && !archive.files.length) {
       if (format !== 'image' && source.files.length) throw Error('请同时选择对应的交付包');
       return saved(await api(url, data));
     }
-    if (format === 'folder') {
-      const entries = Object.create(null);
-      for (const f of archive.files)
-        entries[f.webkitRelativePath] = new Uint8Array(await f.arrayBuffer());
-      data.append('archive', new Blob([zipSync(entries, { level: 0 })]), 'delivery.zip');
-    } else if (format === 'image') {
-      data.set('format', 'image');
-      data.append('source', archive.files[0]);
-    } else data.append('archive', archive.files[0]);
-    if (format !== 'image' && source.files[0]) data.append('source', source.files[0]);
-    {
-      const originalLabel = submit.textContent;
-      const started = Date.now();
-      let phase = '';
-      const showStatus = () => {
-        status.textContent = `${phase} · ${Math.floor((Date.now() - started) / 1000)} 秒`;
-      };
-      submit.textContent = '上传中…';
-      dismiss.textContent = '关闭';
-      fields.inert = true;
-      const timer = setInterval(showStatus, 1000);
-      try {
-        const report = (message) => {
-          phase = message;
-          showStatus();
-        };
-        const file = archive.files[0];
-        const reuse = format === 'image' ? await prepareSource(url, data, file, report) : undefined;
-        const options = importOptions(values);
-        options.set('format', format === 'image' ? 'image' : 'package');
-        const ticket = await createJob(options, file.name);
-        refreshJobs();
-        await uploadDesign(ticket, data, report, reuse);
-        if (fields.closest('dialog[open]')) close();
-        notice('文件已接收，正在后台解析');
-        refreshJobs();
-      } finally {
-        clearInterval(timer);
-        fields.inert = false;
-        dismiss.textContent = '取消';
-        status.textContent = '';
-        submit.textContent = originalLabel;
-      }
+    const files = Array.from(archive.files);
+    const associated = source.files[0];
+    const file = files[0];
+    const options = Object.fromEntries(data);
+    options.name = format === 'folder' ? file.webkitRelativePath.split('/')[0] : file.name;
+    options.format = format === 'image' ? 'image' : 'package';
+    const task = beginUpload(options.name);
+    close();
+    try {
+      let reuse;
+      if (format === 'folder') {
+        task.report('正在整理交付文件…');
+        const entries = Object.create(null);
+        for (const entry of files)
+          entries[entry.webkitRelativePath] = new Uint8Array(await entry.arrayBuffer());
+        data.append('archive', new Blob([zipSync(entries, { level: 0 })]), 'delivery.zip');
+      } else if (format === 'image') {
+        data.set('format', 'image');
+        data.append('source', file);
+        reuse = await prepareSource(url, data, file, task.report);
+      } else data.append('archive', file);
+      if (format !== 'image' && associated) data.append('source', associated);
+      const ticket = await api(url + '/jobs', options);
+      task.bind(ticket.id);
+      await uploadDesign(ticket, data, task.report, reuse);
+      task.finish();
+    } catch (err) {
+      task.finish(err.message || '上传失败，请重新选择文件');
     }
   })(fields);
   fields.append(
@@ -226,10 +207,7 @@ export function importDelivery(
   const submit = formNode.querySelector('button[type=submit]');
   fields.append(formNode.querySelector('.error'));
   const footer = el('footer', null, 'delivery-footer');
-  const status = el('small', '', 'import-status');
-  status.setAttribute('role', 'status');
-  const dismiss = button('取消', close);
-  footer.append(status, dismiss, submit);
+  footer.append(button('取消', close), submit);
   formNode.append(footer);
   const packageDraft =
     editDraft &&

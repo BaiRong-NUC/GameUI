@@ -71,11 +71,6 @@ dialog:has(.delivery-import, .delivery-review) .dialog-head {
   border-radius: 8px;
   background: var(--paper);
 }
-.import-status {
-  align-self: center;
-  margin-inline-end: auto;
-  color: var(--muted);
-}
 .delivery-types button {
   flex: 1;
   border: 0;
