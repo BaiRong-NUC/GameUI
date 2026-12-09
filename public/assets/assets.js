@@ -45,7 +45,7 @@ function assetCard(row, item, permissions, change, onPick, openSlice) {
   return card;
 }
 
-export function assetView(parent, row, permissions, versionPicker, openSlice) {
+export function assetView(parent, row, permissions, versionPicker, openSlice, userId) {
   const changes = new Map();
   for (const type of ['added', 'changed'])
     for (const item of row.summary[type]) changes.set(item.id, type);
@@ -90,7 +90,6 @@ export function assetView(parent, row, permissions, versionPicker, openSlice) {
   parent.append(header, groups);
 
   const picked = new Set();
-  const collapsedBoards = new Set();
   let visible;
   function updateExport() {
     const eligible = visible.filter((item) => !item.hidden);
@@ -109,10 +108,6 @@ export function assetView(parent, row, permissions, versionPicker, openSlice) {
     updateExport();
   }
   function renderGroups() {
-    for (const section of groups.querySelectorAll('details.slice-board')) {
-      if (section.open) collapsedBoards.delete(section.dataset.board);
-      else collapsedBoards.add(section.dataset.board);
-    }
     visible = filter.value === 'changes' ? slices.filter((item) => changes.has(item.id)) : slices;
     picked.clear();
     groups.replaceChildren();
@@ -130,8 +125,12 @@ export function assetView(parent, row, permissions, versionPicker, openSlice) {
       const hasPacks = canExport && board.packs?.length && filter.value === 'all';
       if (!items.length && !hasPacks) continue;
       const section = el('details', null, 'slice-board');
-      section.dataset.board = board.key;
-      section.open = !collapsedBoards.has(String(board.key));
+      const foldKey = `assets:folded:${userId}:${row.id}:${board.id}`;
+      section.open = !sessionStorage.getItem(foldKey);
+      section.ontoggle = () => {
+        if (section.open) sessionStorage.removeItem(foldKey);
+        else sessionStorage.setItem(foldKey, '1');
+      };
       const heading = el('summary', null, 'slice-board-heading');
       heading.append(el('h3', board.name), el('small', `${items.length} 张独立切图`, 'muted'));
       section.append(heading);

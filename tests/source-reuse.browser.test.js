@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
 import sharp from 'sharp';
-import { zipSync, strToU8 } from 'fflate';
+import { zipSync, strToU8, unzipSync, strFromU8 } from 'fflate';
 import { writePsdBuffer } from 'ag-psd';
 import { service } from './service.js';
 
@@ -79,11 +79,31 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
   const page = await ctx.newPage();
   await page.goto(`/?project=${id}&doc=${hiddenDraft.doc}`);
   const eye = page.getByRole('button', { name: '预览隐藏图层 备用图标' });
+  async function checkUnity(shown) {
+    const url = await page.getByRole('link', { name: '导出 Unity 布局' }).getAttribute('href');
+    const response = await ctx.request.get(url);
+    assert.ok(response.ok());
+    const zip = unzipSync(await response.body());
+    const { elements } = JSON.parse(strFromU8(zip['manifest.json']));
+    const matches = elements.filter((e) => e.name === '备用图标');
+    assert.equal(matches.length, Number(shown));
+    if (shown) {
+      assert.equal(matches[0].hidden, false);
+      const pixels = await sharp(Buffer.from(zip[matches[0].sprite]))
+        .ensureAlpha()
+        .raw()
+        .toBuffer();
+      assert.deepEqual([...pixels], [200, 70, 20, 255]);
+    }
+  }
+  await checkUnity(false);
   await eye.click();
   await page.locator('.layer-previews img').waitFor();
   assert.equal(await eye.getAttribute('aria-pressed'), 'true');
+  await checkUnity(true);
   await eye.click();
   assert.equal(await page.locator('.layer-previews img').count(), 0);
+  await checkUnity(false);
   await page.getByRole('button', { name: '素材库', exact: true }).click();
   assert.equal(await page.getByLabel('切图筛选').inputValue(), 'all');
   for (const name of ['主图标', '备用图标'])
@@ -101,6 +121,12 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
   await boardHeading.press('Enter');
   await hiddenCard.waitFor();
   assert.ok(await pick.isChecked());
+  await boardHeading.click();
+  await page.getByRole('button', { name: '画板检查', exact: true }).click();
+  await page.getByRole('button', { name: '素材库', exact: true }).click();
+  await boardHeading.waitFor();
+  assert.equal(await boardHeading.evaluate((heading) => heading.parentElement.open), false);
+  await boardHeading.click();
   const entries = await page.locator('.asset-grid .asset-card').evaluateAll((cards) => {
     cards[0].querySelector('h3').textContent = '长标题'.repeat(12);
     return cards.map((card) =>

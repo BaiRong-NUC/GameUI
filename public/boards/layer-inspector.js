@@ -87,7 +87,9 @@ export function layerInspector(board, layers, selectLayer, openSlice, sliceFor, 
           toggle.replaceChildren(layerIcon(on ? 'eye' : 'eye-off'));
           toggle.setAttribute('aria-pressed', String(on));
           toggle.setAttribute('aria-label', `预览隐藏图层 ${layer.name}`);
-          toggle.title = on ? '关闭画板叠加预览' : '在画板上叠加预览';
+          toggle.title = on
+            ? '隐藏图层，并从本次 Unity 导出中移除'
+            : '显示图层，并加入本次 Unity 导出';
         }
         update(false);
         row.append(toggle);

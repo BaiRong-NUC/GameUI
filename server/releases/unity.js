@@ -3,6 +3,7 @@ import { openImage } from '../infra/image.js';
 import { Zip, ZipPassThrough, strToU8 } from 'fflate';
 import { boardFrom } from './packs.js';
 import { capabilities } from '../identity/auth.js';
+import { reject } from '../infra/storage.js';
 
 // Legacy Unity handoff: direct Canvas children, top-left anchors and pixel coordinates.
 function element(item, id, kind) {
@@ -48,20 +49,24 @@ export function installUnity(app, s, c) {
           .webp({ lossless: true })
           .toBuffer();
     const image = await openImage(reference).metadata();
-    const slices = row.items.filter(
-      (i) => i.kind === 'slice' && i.board === board.key && !i.hidden
-    );
+    const boardSlices = row.items.filter((i) => i.kind === 'slice' && i.board === board.key);
+    const shownIds = new Set(req.query.show === undefined ? [] : String(req.query.show).split(','));
+    const shown = boardSlices.filter((i) => shownIds.has(String(i.id)));
+    if (shown.length !== shownIds.size) reject(400, '请选择当前画板中的切图');
+    const shownKeys = new Set(shown.map((i) => i.key));
+    const slices = boardSlices.filter((i) => !i.hidden || shownIds.has(String(i.id)));
     const lastSliceId = slices.reduce((last, slice) => Math.max(last, slice.id), 0);
     const unmatchedSlices = new Map(slices.map((slice) => [slice.key, slice]));
     for (const layer of board.layers ?? []) {
-      if (layer.coveredBySlice && layer.sliceKey) unmatchedSlices.delete(layer.sliceKey);
+      if (layer.coveredBySlice && layer.sliceKey && !shownKeys.has(layer.sliceKey))
+        unmatchedSlices.delete(layer.sliceKey);
     }
     const layers = (board.layers ?? [])
       .filter(
         (layer) =>
-          !layer.hidden &&
+          ((!layer.hidden && !layer.coveredBySlice) ||
+            shownKeys.has(layer.sliceKey ?? String(layer.layerId))) &&
           !layer.helper &&
-          !layer.coveredBySlice &&
           (layer.type !== 'group' || unmatchedSlices.has(layer.sliceKey)) &&
           ((layer.width > 0 && layer.height > 0) || unmatchedSlices.has(layer.sliceKey)) &&
           layer.type !== 'adjustment'
@@ -77,7 +82,7 @@ export function installUnity(app, s, c) {
         if (slice) {
           unmatchedSlices.delete(slice.key);
           // Keep the layer's slot and metadata, but use the PNG's (possibly padded) rectangle.
-          return element({ ...layer, ...slice }, slice.id, 'independent');
+          return element({ ...layer, ...slice, hidden: false }, slice.id, 'independent');
         }
         return element(
           layer,
@@ -87,7 +92,7 @@ export function installUnity(app, s, c) {
       });
     const standalone = slices
       .filter((s) => unmatchedSlices.has(s.key))
-      .map((s) => element(s, s.id, 'independent'));
+      .map((s) => element({ ...s, hidden: false }, s.id, 'independent'));
     const assets = [];
     for (const pack of board.packs ?? []) {
       const files = JSON.parse(s.one('SELECT files FROM board_packs WHERE id=?', pack.id).files);

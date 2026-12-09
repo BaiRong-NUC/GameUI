@@ -104,10 +104,17 @@ export function boardView(
           layer.sliceKey ?? (layer.kind === 'slice' ? layer.key : String(layer.layerId))
         );
   const shown = new Map();
+  const unityUrl = apiUrl(`/releases/${row.id}/boards/${board.id}/unity.zip`);
+  const unityExport = link('导出 Unity 布局', unityUrl, 'button unity-export');
+  function updateUnityExport() {
+    const ids = [...shown.keys()].map((index) => sliceFor(layers[index]).id);
+    unityExport.href = ids.length ? `${unityUrl}?show=${ids.join(',')}` : unityUrl;
+  }
   async function togglePreview(index) {
     if (shown.has(index)) {
       shown.get(index).remove();
       shown.delete(index);
+      updateUnityExport();
       return false;
     }
     const slice = sliceFor(layers[index]);
@@ -121,6 +128,7 @@ export function boardView(
     img.style.zIndex = layers.length - index;
     previews.append(img);
     shown.set(index, img);
+    updateUnityExport();
     return true;
   }
   function locateLayer(index) {
@@ -163,13 +171,7 @@ export function boardView(
   if (permissions.includes('slice')) {
     const footer = el('div', null, 'inspector-footer');
     boardPacks(footer, row, board, permissions);
-    footer.append(
-      link(
-        '导出 Unity 布局',
-        apiUrl(`/releases/${row.id}/boards/${board.id}/unity.zip`),
-        'button unity-export'
-      )
-    );
+    footer.append(unityExport);
     side.append(footer);
   }
   function showPanel(comments) {
