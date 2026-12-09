@@ -23,6 +23,8 @@ export function layerMetadata(layers, width, height, native = false) {
           : 'layer',
       ...(native
         ? {
+            ...(layer.styleDetails &&
+              typeof layer.styleDetails === 'object' && { styleDetails: layer.styleDetails }),
             parentId: layer.parentId,
             depth: layer.depth,
             hidden: !!layer.hidden,

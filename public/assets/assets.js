@@ -3,7 +3,9 @@ import { apiUrl, api, el, button, link, modal, time, image, select } from '../sh
 import { assetUrl, standaloneImage } from './asset-info.js';
 import { boardPacks } from '../releases/packs.js';
 
-function assetCard(row, item, permissions, change, onPick, openSlice) {
+const libraryHidden = (item) => item.libraryHidden ?? !!item.hidden;
+
+function assetCard(row, item, permissions, change, onPick, openSlice, setVisibility) {
   const slice = item.kind === 'slice';
   const card = el('article', null, slice ? 'asset-card' : 'asset-card asset-source');
   const preview = el('div', null, 'asset-preview');
@@ -21,6 +23,25 @@ function assetCard(row, item, permissions, change, onPick, openSlice) {
   );
   badge.dataset.change = change;
   meta.append(el('span', `素材 V${item.number}`), badge);
+  if (slice && libraryHidden(item)) meta.append(el('span', '已隐藏', 'asset-hidden-label'));
+  if (slice && setVisibility) {
+    const label = libraryHidden(item) ? '展示' : '隐藏';
+    const toggle = button(
+      label,
+      async () => {
+        toggle.disabled = true;
+        try {
+          await setVisibility(item);
+        } finally {
+          toggle.disabled = false;
+        }
+      },
+      'asset-visibility'
+    );
+    toggle.title = row.confirmed ? `${label}此素材并创建新草稿` : `在素材库${label}此切图`;
+    toggle.setAttribute('aria-label', toggle.title);
+    meta.append(toggle);
+  }
   info.append(el('h3', item.name), meta);
   if (slice)
     info.append(el('small', `${item.width} × ${item.height} px · 图层 #${item.key}`, 'muted'));
@@ -43,7 +64,7 @@ function assetCard(row, item, permissions, change, onPick, openSlice) {
   return card;
 }
 
-export function assetView(parent, row, permissions, versionPicker, openSlice) {
+export function assetView(parent, row, permissions, versionPicker, openSlice, saved) {
   const changes = new Map();
   for (const type of ['added', 'changed'])
     for (const item of row.summary[type]) changes.set(item.id, type);
@@ -62,19 +83,28 @@ export function assetView(parent, row, permissions, versionPicker, openSlice) {
   const title = el('div');
   title.append(
     el('h2', '图层切图'),
-    el('small', `${boards.length} 个画板 · ${slices.length} 张独立切图`, 'muted')
+    el(
+      'small',
+      `${boards.length} 个画板 · ${slices.length} 张独立切图${slices.some(libraryHidden) ? ` · ${slices.filter(libraryHidden).length} 张已隐藏` : ''}`,
+      'muted'
+    )
   );
   const controls = el('div', null, 'asset-controls');
   controls.append(versionPicker);
   const filter = select(
     [
+      ['shown', '展示中'],
+      ['hidden', '已隐藏'],
       ['all', '全部切图'],
       ['changes', '仅新增和修改']
     ],
-    'all'
+    'shown'
   );
-  filter.setAttribute('aria-label', '切图变更筛选');
+  filter.setAttribute('aria-label', '切图筛选');
   filter.title = row.comparisonBase ? `与已确认的 V${row.comparisonBase.number} 比较` : '首次交付';
+  const filterKey = `gameui.assets.filter.${row.doc}`;
+  const remembered = sessionStorage.getItem(filterKey);
+  if ([...filter.options].some((option) => option.value === remembered)) filter.value = remembered;
   if (slices.length) controls.append(filter);
   const archive = apiUrl(`/releases/${row.id}/slices.zip`);
   const batch = link('', archive, 'button primary');
@@ -101,7 +131,11 @@ export function assetView(parent, row, permissions, versionPicker, openSlice) {
     updateExport();
   }
   function renderGroups() {
-    visible = slices.filter((item) => filter.value === 'all' || changes.has(item.id));
+    visible = slices.filter((item) => {
+      if (filter.value === 'changes') return changes.has(item.id);
+      if (filter.value === 'all') return true;
+      return libraryHidden(item) === (filter.value === 'hidden');
+    });
     picked.clear();
     groups.replaceChildren();
     updateExport();
@@ -109,13 +143,13 @@ export function assetView(parent, row, permissions, versionPicker, openSlice) {
       groups.append(
         el(
           'p',
-          slices.length ? '此版本没有新增或修改的切图。' : '此交付未包含独立图层切图。',
+          slices.length ? '当前筛选下没有切图。' : '此交付未包含独立图层切图。',
           'slice-empty'
         )
       );
     for (const board of boards) {
       const items = visible.filter((item) => item.board === board.key);
-      const hasPacks = canExport && board.packs?.length && filter.value === 'all';
+      const hasPacks = canExport && board.packs?.length && ['shown', 'all'].includes(filter.value);
       if (!items.length && !hasPacks) continue;
       const section = el('section', null, 'slice-board');
       const heading = el('header', null, 'slice-board-heading');
@@ -125,7 +159,15 @@ export function assetView(parent, row, permissions, versionPicker, openSlice) {
         const grid = el('div', null, 'asset-grid');
         for (const item of items)
           grid.append(
-            assetCard(row, item, permissions, changes.get(item.id) ?? 'retained', onPick, openSlice)
+            assetCard(
+              row,
+              item,
+              permissions,
+              changes.get(item.id) ?? 'retained',
+              onPick,
+              openSlice,
+              saved && setVisibility
+            )
           );
         section.append(grid);
       }
@@ -138,7 +180,18 @@ export function assetView(parent, row, permissions, versionPicker, openSlice) {
       groups.append(section);
     }
   }
-  filter.onchange = renderGroups;
+  async function setVisibility(item) {
+    const result = await api(`/releases/${row.id}/assets/${item.id}/visibility`, {
+      hidden: !libraryHidden(item),
+      confirmed: !!row.confirmed,
+      revision: row.revision
+    });
+    if (groups.isConnected) await saved(result);
+  }
+  filter.onchange = () => {
+    sessionStorage.setItem(filterKey, filter.value);
+    renderGroups();
+  };
   renderGroups();
 }
 export async function history(row, i, permissions) {

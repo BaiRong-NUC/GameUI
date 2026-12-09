@@ -52,6 +52,7 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical,
       (['name', 'path', 'board', 'x', 'y', 'width', 'height'].some(
         (field) => priorSlice[field] !== fields[field]
       ) ||
+        !!priorSlice.hidden !== !!fields.hidden ||
         priorSlice.center?.x !== fields.center.x ||
         priorSlice.center?.y !== fields.center.y);
     const version =
@@ -60,6 +61,8 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical,
       s.one('SELECT hash FROM versions WHERE id=?', old.version)?.hash === hash
         ? { id: old.id, version: old.version, number: old.number }
         : c.version(doc, kind, key, hash, user, note, metadataChanged);
+    if (priorSlice && typeof priorSlice.libraryHidden === 'boolean')
+      fields.libraryHidden = priorSlice.libraryHidden;
     items.push({ ...version, kind, key, ...fields });
   }
   const archiveItem = previous.find((i) => i.kind === 'archive');
@@ -119,6 +122,7 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical,
         height: slice.height,
         ...(parsed.documentId
           ? {
+              ...(slice.hidden === true && { hidden: true }),
               center: slice.center ?? { x: slice.width / 2, y: slice.height / 2 },
               sourceBounds: slice.sourceBounds ?? {
                 x: slice.x,

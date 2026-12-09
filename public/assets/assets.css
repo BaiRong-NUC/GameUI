@@ -153,3 +153,17 @@
   height: 76px;
   border-radius: 6px;
 }
+
+.asset-meta .asset-visibility {
+  margin-inline-start: auto;
+  padding: 2px 6px;
+  border: none;
+  color: var(--forest);
+  font-size: 12px;
+}
+.asset-hidden-label {
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 4px;
+}

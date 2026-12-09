@@ -269,6 +269,8 @@ async function parse() {
             name: native ? String(t.name || '文字') : 'text_' + t.layerId,
             ...(native
               ? {
+                  ...(t.styleDetails &&
+                    typeof t.styleDetails === 'object' && { styleDetails: t.styleDetails }),
                   parentId: t.parentId,
                   depth: t.depth,
                   hidden: !!t.hidden,

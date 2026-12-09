@@ -1,5 +1,8 @@
 import { button, el } from '../shared/ui.js';
 
+import { paneDivider } from './pane-divider.js';
+import { effectPanel } from './layer-effects.js';
+
 const types = {
   text: '文字',
   slice: '切图',
@@ -7,19 +10,6 @@ const types = {
   adjustment: '调整层',
   'smart-object': '智能对象',
   shape: '形状'
-};
-
-const effectNames = {
-  dropShadow: '投影',
-  innerShadow: '内阴影',
-  outerGlow: '外发光',
-  innerGlow: '内发光',
-  bevel: '斜面和浮雕',
-  solidFill: '颜色叠加',
-  satin: '光泽',
-  stroke: '描边',
-  gradientOverlay: '渐变叠加',
-  patternOverlay: '图案叠加'
 };
 
 export function layerInspector(board, layers, selectLayer, openSlice) {
@@ -32,6 +22,7 @@ export function layerInspector(board, layers, selectLayer, openSlice) {
     el('h3', board.name),
     el('p', `${board.width} × ${board.height} px`, 'muted'),
     list,
+    paneDivider(panel, 'height'),
     details
   );
   const buttons = layers.map((layer, index) => {
@@ -43,12 +34,13 @@ export function layerInspector(board, layers, selectLayer, openSlice) {
     item.setAttribute('aria-pressed', 'false');
     const icon = el(
       'span',
-      { text: 'T', slice: '✂', group: '▸', adjustment: '◐' }[layer.type] || '▱',
+      { text: 'T', slice: '✂', group: '', adjustment: '◐' }[layer.type] ?? '▱',
       'layer-icon'
     );
+    if (layer.type === 'group') icon.classList.add('folder-icon');
     icon.setAttribute('aria-hidden', 'true');
     item.append(icon, el('span', label, 'layer-name'));
-    if (layer.depth) item.style.paddingInlineStart = `${9 + Math.min(6, layer.depth) * 10}px`;
+
     if (layer.hidden || layer.clipping)
       item.append(
         el(
@@ -57,19 +49,59 @@ export function layerInspector(board, layers, selectLayer, openSlice) {
           'muted'
         )
       );
-    list.append(item);
     return item;
+  });
+  const children = new Map();
+  const groupIds = new Set(layers.filter((l) => l.type === 'group').map((l) => l.layerId));
+  layers.forEach((l, index) => {
+    const parent = groupIds.has(l.parentId) ? l.parentId : null;
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push(index);
+  });
+  const rendered = new Set();
+  const branches = new Map();
+  function appendLayer(container, index, depth) {
+    if (rendered.has(index)) return;
+    rendered.add(index);
+    const layer = layers[index];
+    const sub = layer.type === 'group' && children.get(layer.layerId);
+    const row = el('div', null, 'tree-row');
+    row.style.paddingInlineStart = `${Math.min(depth, 8) * 11}px`;
+    container.append(row);
+    if (sub?.length) {
+      const nested = el('div', null, 'tree-children');
+      const toggle = button('', () => expand(nested.hidden), 'tree-toggle');
+      function expand(open) {
+        nested.hidden = !open;
+        toggle.setAttribute('aria-expanded', String(open));
+        toggle.setAttribute('aria-label', `${open ? '折叠' : '展开'} ${layer.name}`);
+      }
+      expand(false);
+      row.append(toggle);
+      container.append(nested);
+      branches.set(nested, expand);
+      for (const child of sub) appendLayer(nested, child, depth + 1);
+    }
+    row.append(buttons[index]);
+  }
+  for (const index of children.get(null) || []) appendLayer(list, index, 0);
+  layers.forEach((_, index) => {
+    if (!rendered.has(index)) appendLayer(list, index, 0);
   });
   if (!layers.length) list.append(el('p', '此画板暂无可检查的图层。', 'muted'));
   let active;
   function reveal() {
-    // Scroll the two inspector panes without moving the document or stealing focus.
-    for (const scroller of [list, panel.closest('.inspector-scroll')]) {
-      const row = buttons[active].getBoundingClientRect();
-      const area = scroller.getBoundingClientRect();
-      if (row.top < area.top || row.bottom > area.bottom)
-        scroller.scrollTop += row.top - area.top - (scroller.clientHeight - row.height) / 2;
-    }
+    if (!buttons[active]) return;
+    for (
+      let parent = buttons[active].parentElement;
+      parent && parent !== list;
+      parent = parent.parentElement
+    )
+      branches.get(parent)?.(true);
+    const row = buttons[active].getBoundingClientRect();
+    const area = list.getBoundingClientRect();
+    if (row.top < area.top || row.bottom > area.bottom)
+      list.scrollTop += row.top - area.top - (list.clientHeight - row.height) / 2;
   }
   function show(index, slice, draw) {
     buttons[active]?.setAttribute('aria-pressed', 'false');
@@ -107,13 +139,6 @@ export function layerInspector(board, layers, selectLayer, openSlice) {
       ['像素蒙版', layer.pixelMask],
       ['矢量蒙版', layer.vectorMask],
       ['混合模式', layer.blendMode],
-      [
-        '图层效果',
-        layer.effects
-          ?.split('、')
-          .map((name) => effectNames[name] || name)
-          .join('、')
-      ],
       ['切图', layer.sliceWarning],
       ['文字', layer.text],
       ['字体', layer.font],
@@ -134,19 +159,9 @@ export function layerInspector(board, layers, selectLayer, openSlice) {
       extra.append(el('dt', key), cell);
     }
     if (extra.childElementCount) details.append(extra);
-    for (const [key, values] of Object.entries(layer.styleDetails ?? {})) {
-      if (key === 'scale' || key === 'disabled') continue;
-      for (const value of [].concat(values)) {
-        const effect = el('details');
-        const disabled = layer.styleDetails.disabled || value.enabled === false;
-        const params = el('pre', JSON.stringify(value, null, 2));
-        effect.append(
-          el('summary', (effectNames[key] || key) + (disabled ? '（已停用）' : '')),
-          params
-        );
-        details.append(effect);
-      }
-    }
+    const effects = effectPanel(layer);
+    if (effects) details.append(effects);
+    details.scrollTop = 0;
     reveal();
   }
   return {

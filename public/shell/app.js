@@ -612,7 +612,14 @@ function render(selectedSlice) {
       rememberView(doc);
       render(item.id);
     };
-    assetView(body, row, perms, version, canEditSlice ? inspectSlice : null);
+    assetView(
+      body,
+      row,
+      perms,
+      version,
+      canEditSlice ? inspectSlice : null,
+      canEditSlice ? loadDocs : null
+    );
   }
   if (state.tab === 'release') {
     prepareSelection = timeline(body, doc, row, user, project, pickRelease, loadDocs);

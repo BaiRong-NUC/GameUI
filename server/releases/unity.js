@@ -48,7 +48,9 @@ export function installUnity(app, s, c) {
           .webp({ lossless: true })
           .toBuffer();
     const image = await openImage(reference).metadata();
-    const slices = row.items.filter((i) => i.kind === 'slice' && i.board === board.key);
+    const slices = row.items.filter(
+      (i) => i.kind === 'slice' && i.board === board.key && !i.hidden
+    );
     const lastSliceId = slices.reduce((last, slice) => Math.max(last, slice.id), 0);
     const unmatchedSlices = new Map(slices.map((slice) => [slice.key, slice]));
     for (const layer of board.layers ?? []) {

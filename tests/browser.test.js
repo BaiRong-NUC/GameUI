@@ -213,7 +213,7 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
     const picker = dev.locator('.asset-heading').getByLabel('交付版本');
     await picker.selectOption({ label: `交付 V${number} · 已确认` });
     await dev.getByText(number === 2 ? /当前最新版 V2/ : /历史版本 V1/).waitFor();
-    const filter = dev.getByLabel('切图变更筛选');
+    const filter = dev.getByLabel('切图筛选');
     await filter.selectOption('changes');
     const expected = unzipSync(fs.readFileSync(original));
     const manifest = Object.keys(expected).find((key) => key.endsWith('manifest.json'));

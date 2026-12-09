@@ -10,7 +10,9 @@ let server = '',
   user,
   projects = [],
   files = [];
-let loading = false;
+let loading = false,
+  refreshing = false,
+  generation = 0;
 
 function serverAddress(input) {
   const match = /^(?:(https?):\/\/)?(\[[\da-f:]+\]|[a-z\d.-]+)(?::(\d+))?(\/[\w-]+)?\/?$/i.exec(
@@ -23,6 +25,7 @@ function serverAddress(input) {
 }
 
 async function json(route, data) {
+  const requestToken = token;
   let response;
   try {
     response = await fetch(server + '/api' + route, {
@@ -45,7 +48,7 @@ async function json(route, data) {
     throw Error('该地址没有返回工作台数据，请检查地址和端口。');
   }
   if (!response.ok) {
-    if (response.status === 401 && token) await clearSession();
+    if (response.status === 401 && requestToken && requestToken === token) await clearSession();
     throw Error(result.error || `工作台请求失败（${response.status}）`);
   }
   return result;
@@ -69,6 +72,17 @@ function selectedValue(id) {
 }
 function options(id, rows, preferred) {
   const menu = control(id).querySelector('sp-menu');
+  const existing = Array.from(menu.children);
+  if (
+    rows.length &&
+    existing.length === rows.length &&
+    existing.every(
+      (entry, i) =>
+        entry.getAttribute('value') === rows[i].value && entry.textContent === rows[i].label
+    ) &&
+    selectedValue(id) === preferred
+  )
+    return;
   while (menu.firstChild) menu.removeChild(menu.firstChild);
   const value = rows.some((row) => row.value === preferred) ? preferred : rows[0]?.value;
   for (const row of rows) {
@@ -170,6 +184,9 @@ async function loadFiles(preferredGroup, preferredFile) {
     json(`/projects/${project.id}/groups`),
     json(`/projects/${project.id}/documents`)
   ]);
+  showFiles(project, groups, documents, preferredGroup, preferredFile);
+}
+function showFiles(project, groups, documents, preferredGroup, preferredFile) {
   files = documents;
   options(
     'group',
@@ -183,21 +200,60 @@ async function loadFiles(preferredGroup, preferredFile) {
   );
   listFiles(preferredFile);
 }
-async function refreshProjects() {
-  const priorFile = selectedValue('file');
-  const priorProject = selectedValue('project');
-  projects = (await json('/projects')).filter((p) => p.permissions.includes('upload'));
+async function refreshProjects(silent = false) {
+  const stamp = generation;
+  const next = (await json('/projects')).filter((p) => p.permissions.includes('upload'));
+  if (stamp !== generation || !user) return;
+  const prior = selectedValue('project');
+  const wanted = prior || localStorage.getItem(projectPreference());
+  const project = next.find((p) => String(p.id) === wanted) || next[0];
+  const [groups, documents] = project
+    ? await Promise.all([
+        json(`/projects/${project.id}/groups`),
+        json(`/projects/${project.id}/documents`)
+      ])
+    : [[], []];
+  if (stamp !== generation || !user) return;
+  projects = next;
   options(
     'project',
     projects.map((p) => ({ value: String(p.id), label: `${p.name} #${p.id}` })),
-    localStorage.getItem(projectPreference())
+    project && String(project.id)
   );
-  await loadFiles(undefined, selectedValue('project') === priorProject ? priorFile : 'auto');
-  status(
-    projects.length
-      ? '选中画板、组或图层，点击「识别并发送选中素材」。'
-      : '当前账号没有可上传的项目。'
-  );
+  if (project) {
+    const same = prior === String(project.id);
+    showFiles(
+      project,
+      groups,
+      documents,
+      same ? selectedValue('group') : undefined,
+      same ? selectedValue('file') : 'auto'
+    );
+    if (prior && !same) {
+      control('document-name').value = '';
+      control('group-editor').style.display = 'none';
+    }
+  } else {
+    files = [];
+    options('group', []);
+    options('file', []);
+  }
+  if (!silent || !project)
+    status(
+      project ? '选中画板、组或图层，点击「识别并发送选中素材」。' : '当前账号没有可上传的项目。'
+    );
+}
+async function autoRefresh() {
+  if (refreshing || loading || !user || document.hidden === true) return;
+  refreshing = true;
+  try {
+    await refreshProjects(true);
+    if (!loading) busy(false);
+  } catch {
+    /* Keep the current selection during a transient connection failure. */
+  } finally {
+    refreshing = false;
+  }
 }
 function busy(value) {
   for (const id of [
@@ -224,6 +280,7 @@ function busy(value) {
 }
 async function run(action) {
   if (loading) return;
+  generation++;
   loading = true;
   busy(true);
   try {
@@ -359,3 +416,5 @@ async function upload(destination, bytes) {
 }
 module.exports = { target, upload, run };
 run(initialize);
+setInterval(autoRefresh, 30000);
+document.addEventListener('visibilitychange', autoRefresh);

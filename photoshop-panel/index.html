@@ -45,6 +45,14 @@
         padding: 5px 8px;
         border-radius: 6px;
       }
+      #reload {
+        flex: 0 0 28px;
+        width: 28px;
+        min-width: 28px;
+        height: 28px;
+        padding: 0;
+        font-size: 18px;
+      }
       #login,
       #send {
         background: #245e46;
@@ -97,6 +105,7 @@
         <div class="form-row">
           <label>目标项目</label
           ><sp-dropdown id="project"><sp-menu slot="options"></sp-menu></sp-dropdown>
+          <button id="reload" aria-label="刷新项目和文件" title="刷新项目和文件">↻</button>
         </div>
         <div class="form-row">
           <label>我的分组</label
@@ -119,7 +128,6 @@
           ><input id="document-name" placeholder="默认使用当前 PS 文件名" />
         </div>
         <button id="send">识别并发送选中素材</button>
-        <button id="reload">刷新项目和文件</button>
       </section>
       <p id="status" role="status">在 PS 图层面板选中画板、组或图层，点「识别并发送选中素材」。</p>
       <button id="offline-toggle" aria-expanded="false" aria-controls="exports">离线导出…</button>

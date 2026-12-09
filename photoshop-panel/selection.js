@@ -3,7 +3,6 @@ function planSlices(nodes, selectedIds, wholeBoard) {
   const tasks = [];
   const selectedBranches = new Set();
   function markSelection(node) {
-    if (node.item.hidden) return false;
     let selected = selectedIds.has(node.item.layerId);
     for (const child of node.children || []) {
       if (markSelection(child)) selected = true;
@@ -12,33 +11,47 @@ function planSlices(nodes, selectedIds, wholeBoard) {
     return selected;
   }
   if (!wholeBoard) nodes.forEach(markSelection);
-  function visit(siblings, inside) {
+  // A composite already contains its visible children. Export switched-off branches
+  // separately so their pixels can also be used in the library.
+  function visit(siblings, inside, covered = false) {
     let clipped = [];
     for (const node of siblings) {
       if (node.clipped) {
-        if (!node.item.hidden) clipped.push(node);
+        clipped.push(node);
         continue;
       }
-      const overlays = clipped;
+      const stack = clipped;
       clipped = [];
-      if (node.item.hidden || !node.item.width || !node.item.height) continue;
       const chosen = inside || selectedIds.has(node.item.layerId);
-      const needsComposite = node.composite && selectedBranches.has(node);
-      const stackSelected =
-        selectedBranches.has(node) || overlays.some((overlay) => selectedBranches.has(overlay));
-      if ((chosen || stackSelected) && overlays.length && node.item.type !== 'adjustment') {
-        tasks.push({ ...node, overlays });
-        continue;
+      const selected = chosen || selectedBranches.has(node);
+      const concealed = node.ownHidden ?? node.item.hidden;
+      const available = !covered || concealed;
+      const overlays = stack.filter((part) => !(part.ownHidden ?? part.item.hidden));
+      const hasPixels = node.item.width && node.item.height && node.item.type !== 'adjustment';
+      const stackSelected = overlays.some((part) => selectedBranches.has(part));
+      const exportBase =
+        available &&
+        hasPixels &&
+        ((overlays.length && (selected || stackSelected)) ||
+          (node.composite && selected) ||
+          (!node.children && chosen));
+      if (exportBase) tasks.push({ ...node, overlays });
+      for (const part of stack) {
+        if (
+          !(part.ownHidden ?? part.item.hidden) ||
+          !hasPixels ||
+          !(inside || selectedBranches.has(part))
+        )
+          continue;
+        // A clipped alternative needs its base, just as it does in Photoshop.
+        tasks.push({
+          ...node,
+          item: { ...node.item, name: part.item.name, layerId: part.item.layerId, hidden: true },
+          overlays: stack.filter((other) => other === part || overlays.includes(other)),
+          reveal: part.layer
+        });
       }
-      if (
-        (chosen || needsComposite) &&
-        (node.composite || !node.children) &&
-        node.item.type !== 'adjustment'
-      ) {
-        tasks.push(node);
-      } else if (node.children) {
-        visit(node.children, chosen);
-      }
+      if (node.children) visit(node.children, chosen, !!exportBase || (covered && !concealed));
     }
   }
   visit(nodes, wholeBoard);
@@ -55,7 +68,10 @@ function groupComposite(layer, descriptor, children) {
     (descriptor.mode?._value && !['normal', 'passThrough'].includes(descriptor.mode._value)) ||
     (descriptor.opacity !== undefined && descriptor.opacity < 255) ||
     children.some(
-      (child) => !child.item.hidden && !child.clipped && child.item.type === 'adjustment'
+      (child) =>
+        !(child.ownHidden ?? child.item.hidden) &&
+        !child.clipped &&
+        child.item.type === 'adjustment'
     )
   );
 }

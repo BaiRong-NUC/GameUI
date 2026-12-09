@@ -146,9 +146,23 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
     }
     assert.fail('等待直投交付超时');
   }
-  const original = await deliver([slice(10, '主页'), slice(11, '播放')]);
-  await api(`/releases/${original.id}/confirm`, {});
-  const update = await deliver([slice(11, '开始游戏')], { doc: original.doc, base: original.id });
+  const original = await deliver([{ ...slice(10, '主页'), hidden: true }, slice(11, '播放')]);
+  const firstRow = await api(`/releases/${original.id}`);
+  const hiddenItem = firstRow.items.find((i) => i.key === '10');
+  assert.equal(hiddenItem.hidden, true);
+  await api(`/releases/${original.id}/assets/${hiddenItem.id}/visibility`, {
+    hidden: false,
+    confirmed: false,
+    revision: firstRow.revision
+  });
+  await api(`/releases/${original.id}/confirm`, {
+    revision: (await api(`/releases/${original.id}`)).revision
+  });
+  const update = await deliver([slice(11, '开始游戏')], {
+    doc: original.doc,
+    base: original.id,
+    revision: (await api(`/releases/${original.id}`)).revision
+  });
   const release = await api(`/releases/${update.id}`);
   const slices = release.items
     .filter((i) => i.kind === 'slice')
@@ -157,6 +171,8 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
     slices.map((s) => s.name),
     ['主页', '开始游戏']
   );
+  assert.equal(slices[0].libraryHidden, false);
+  assert.equal(slices[0].hidden, true);
   assert.equal(slices[1].board, 'image');
   assert.deepEqual(slices[1].center, { x: 2, y: 3 });
   const groups = `/projects/${project.id}/groups`;
@@ -225,7 +241,7 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
   assert.equal((await api('/session')).user.name, 'artist');
 });
 
-test('插件自动识别画板和多选组，合成依赖并跳过隐藏和空图层', async () => {
+test('插件自动识别画板和多选组，合成依赖、保留隐藏素材并跳过空图层', async () => {
   const { runInNewContext } = await import('node:vm');
   const { unzipSync, strFromU8 } = await import('fflate');
   const zip = unzipSync(await fs.readFile('public/photoshop/GameUI-Delivery.ccx'));
@@ -256,11 +272,11 @@ test('插件自动识别画板和多选组，合成依赖并跳过隐藏和空�
     );
     return slices;
   }
-  check([], [2, 3, 5, 8, 13], true);
+  check([], [2, 3, 5, 8, 10, 13], true);
   check([1, 2, 5, 6], [2, 3, 5, 8]);
   check([6], [5]);
   assert.equal(check([7], [8])[0].overlays[0], clip);
-  check([9, 10, 11, 12], []);
+  check([9, 10, 11, 12], [10]);
   assert.equal(
     groupComposite({ name: '标题' }, { layerEffects: { shadow: { enabled: false } } }, []),
     false

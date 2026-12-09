@@ -96,7 +96,7 @@ async function selectLayers(layers) {
   if (failure) throw Error(failure.message);
 }
 
-async function png(doc, board, entry, layer, file, overlays = []) {
+async function png(doc, board, entry, layer, file, overlays = [], reveal) {
   const width = entry.width,
     height = entry.height;
   const temp = await app.createDocument({
@@ -124,6 +124,7 @@ async function png(doc, board, entry, layer, file, overlays = []) {
       if (copies.length !== stack.length) throw Error(`复制「${entry.name}」时图层数量不一致。`);
       const copy = copies[copies.length - 1];
       copy.visible = true;
+      if (reveal) copies[stack.indexOf(reveal)].visible = true;
       const placed = rect(copy.bounds);
       const dx = original.left - left - placed.left,
         dy = original.top - top - placed.top;
@@ -264,6 +265,8 @@ async function renderSelection(doc, selected, scope, file, context) {
           hidden: hidden || !layer.visible,
           ...geometry(rect(d.bounds), area)
         };
+        if (d.layerEffects)
+          item.styleDetails = { ...d.layerEffects, disabled: d.layerFXVisible === false };
         if (d.textKey && item.width && item.height)
           board.texts.push(textInfo(d.textKey, item, doc.resolution));
         else board.layers.push(item);
@@ -274,6 +277,7 @@ async function renderSelection(doc, selected, scope, file, context) {
           nodes.push({
             layer,
             item,
+            ownHidden: !layer.visible,
             clipped: d.group === true,
             children: descendants,
             composite: descendants && groupComposite(layer, d, descendants)
@@ -284,7 +288,7 @@ async function renderSelection(doc, selected, scope, file, context) {
         const exportIt =
           scope === 'layers'
             ? selectedIds.has(layer.id)
-            : !item.hidden && (marked || (!children && type !== 'adjustment'));
+            : marked || (!children && type !== 'adjustment');
         if (
           scope === 'layers' &&
           !covered &&
@@ -307,13 +311,13 @@ async function renderSelection(doc, selected, scope, file, context) {
       throw Error(`画板「${owner.name}」的选区没有可导出的像素范围。`);
     status.textContent = `正在导出画板「${owner.name}」…`;
     files[board.preview] = await png(doc, area, board, null, file);
-    for (const { layer, item, overlays } of tasks) {
+    for (const { layer, item, overlays, reveal } of tasks) {
       if (context.isCancelled) throw Error('导出已取消');
       status.textContent = `正在导出 ${board.slices.length + 1} / ${tasks.length} · ${item.name}`;
       const safe = item.name.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 70) || 'slice';
-      const path = `slices/${owner.id}/${safe}_${layer.id}.png`;
+      const path = `slices/${owner.id}/${safe}_${item.layerId}.png`;
       try {
-        files[path] = await png(doc, area, item, layer, file, overlays);
+        files[path] = await png(doc, area, item, layer, file, overlays, reveal);
       } catch (error) {
         throw Error(
           `画板「${board.name}」的「${item.name}」渲染失败：${error?.message || String(error)}`
@@ -329,7 +333,7 @@ async function renderSelection(doc, selected, scope, file, context) {
     manifest.artboards.push(board);
   }
   if (!manifest.artboards.length)
-    throw Error('选区没有可单独导出的可见素材，请选中画板、可见图层或包含底图的组。');
+    throw Error('选区没有可单独导出的像素素材，请选中画板、图层或包含底图的组。');
   files['manifest.json'] = strToU8(JSON.stringify(manifest));
   const count = manifest.artboards.reduce((total, board) => total + board.slices.length, 0);
   return { bytes: zipSync(files, { level: 0 }), count };

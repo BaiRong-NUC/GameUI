@@ -6,6 +6,8 @@ import { boardComments, commentAuthorColor } from '../comments/board-comments.js
 import { boardPacks } from '../releases/packs.js';
 import { layerInspector } from './layer-inspector.js';
 
+import { paneDivider } from './pane-divider.js';
+
 export function boardView(
   parent,
   row,
@@ -37,7 +39,7 @@ export function boardView(
   viewport.append(surface);
   main.append(bar, viewport);
   grid.style.setProperty('--comment-color', commentAuthorColor(currentUserId));
-  grid.append(main, side);
+  grid.append(main, paneDivider(grid, 'width'), side);
   parent.append(grid);
   let mode = 'inspect',
     start = null,
