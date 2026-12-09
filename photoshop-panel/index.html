@@ -1,58 +1,100 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
     <style>
+      html,
       body {
-        padding: 14px;
+        height: 100%;
+        margin: 0;
+      }
+      body {
+        display: flex;
+        flex-direction: column;
         color: var(--uxp-host-text-color);
+      }
+      #panel-scroll {
+        flex: 1 1 0;
+        min-height: 0;
         overflow-y: auto;
+        padding: 10px;
       }
-      button {
-        display: block;
-        width: 100%;
-        margin-bottom: 8px;
-        padding: 8px;
-        border-radius: 6px;
+      #panel-scroll > * {
+        flex-shrink: 0;
       }
-      #send {
-        background: #245e46;
-        color: #fff;
+      .form-row {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        margin-bottom: 6px;
       }
-      p {
+      .form-row > label {
+        flex: 0 0 54px;
         font-size: 12px;
       }
       input,
       sp-dropdown {
+        flex: 1;
+        min-width: 0;
+        margin: 0;
+      }
+      button {
+        display: block;
         width: 100%;
-        margin-bottom: 8px;
+        margin: 0 0 5px;
+        padding: 5px 8px;
+        border-radius: 6px;
+      }
+      #login,
+      #send {
+        background: #245e46;
+        color: white;
+      }
+      p {
+        margin: 4px 0 8px;
+        font-size: 12px;
+      }
+      #exports {
+        margin-top: 8px;
       }
     </style>
   </head>
   <body>
-    <section id="connection">
-      <div id="history" style="display: none">
-        <label>最近使用的服务器</label
-        ><sp-dropdown id="recent"><sp-menu slot="options"></sp-menu></sp-dropdown>
+    <div id="panel-scroll">
+      <section id="connection">
+        <div class="form-row">
+          <label for="server">服务器</label><input id="server" placeholder="IP 或网址" />
+        </div>
+        <div class="form-row" id="history" style="display: none">
+          <label>最近使用</label
+          ><sp-dropdown id="recent"><sp-menu slot="options"></sp-menu></sp-dropdown>
+        </div>
+        <div class="form-row"><label for="account">账号</label><input id="account" /></div>
+        <div class="form-row">
+          <label for="password">密码</label><input id="password" type="password" />
+        </div>
+        <button id="login">登录工作台</button>
+      </section>
+      <section id="delivery" style="display: none">
+        <p id="identity"></p>
+        <button id="disconnect">切换服务器或账号</button>
+        <div class="form-row">
+          <label>目标项目</label
+          ><sp-dropdown id="project"><sp-menu slot="options"></sp-menu></sp-dropdown>
+        </div>
+        <div class="form-row">
+          <label>设计文件</label
+          ><sp-dropdown id="file"><sp-menu slot="options"></sp-menu></sp-dropdown>
+        </div>
+        <button id="send">发送选中素材到工作台</button>
+        <button id="reload">刷新项目和文件</button>
+      </section>
+      <div id="exports">
+        <button id="layers">导出选中图层 / 组为 ZIP</button
+        ><button id="boards">导出所选画板为 ZIP</button>
       </div>
-      <label for="server">工作台服务器</label>
-      <input id="server" placeholder="局域网 IP 或工作台网址" />
-      <label for="account">工作台账号</label><input id="account" />
-      <label for="password">密码</label><input id="password" type="password" />
-      <button id="login">登录工作台</button>
-    </section>
-    <section id="delivery" style="display: none">
-      <p id="identity"></p>
-      <button id="disconnect">切换服务器或账号</button>
-      <label>目标项目</label
-      ><sp-dropdown id="project"><sp-menu slot="options"></sp-menu></sp-dropdown>
-      <label>设计文件</label><sp-dropdown id="file"><sp-menu slot="options"></sp-menu></sp-dropdown>
-      <button id="reload">刷新项目和文件</button>
-      <button id="send">发送选中素材到工作台</button>
-    </section>
-    <button id="layers">导出选中图层 / 组为 ZIP</button
-    ><button id="boards">导出所选画板为 ZIP</button>
-    <p id="status" role="status">在图层面板多选图片或组。选中整个组时，会导出一张合成切图。</p>
+      <p id="status" role="status">在图层面板多选图片或组。选中整个组时，会导出一张合成切图。</p>
+    </div>
     <script src="panel.js"></script>
   </body>
 </html>

@@ -4,6 +4,7 @@ const status = (message) => {
   control('status').textContent = message;
 };
 const sessionKey = 'gameui.workbench.session';
+const defaultServer = '192.168.1.128:3211';
 let server = '',
   token = '',
   user,
@@ -93,10 +94,26 @@ function recentServers(connected) {
     recent.map((address) => ({ value: address, label: address })),
     control('server').value
   );
-  control('history').style.display = recent.length ? 'block' : 'none';
+  control('history').style.display = recent.some(
+    (address) => address !== serverAddress(control('server').value)
+  )
+    ? 'flex'
+    : 'none';
 }
+function rememberAddress() {
+  const address = control('server').value.trim();
+  try {
+    serverAddress(address);
+  } catch {
+    return;
+  }
+  localStorage.setItem('server', address);
+}
+control('server').addEventListener('input', rememberAddress);
+control('server').addEventListener('change', rememberAddress);
 control('recent').addEventListener('change', () => {
   control('server').value = selectedValue('recent');
+  rememberAddress();
 });
 function writable(file, project) {
   const head = file.releases[0];
@@ -166,12 +183,13 @@ async function run(action) {
   }
 }
 async function initialize() {
-  control('server').value = localStorage.getItem('server') || '';
+  control('server').value = localStorage.getItem('server') || defaultServer;
   recentServers();
   control('account').value = localStorage.getItem('account') || '';
   const saved = await secureStorage.getItem(sessionKey).catch(() => null);
   if (!saved?.length) return;
   const stored = JSON.parse(String.fromCharCode(...saved));
+  if (serverAddress(control('server').value) !== serverAddress(stored.server)) return;
   server = serverAddress(stored.server);
   token = stored.token;
   user = (await json('/session')).user;
@@ -182,6 +200,7 @@ async function initialize() {
 control('login').onclick = () =>
   run(async () => {
     server = serverAddress(control('server').value);
+    rememberAddress();
     token = '';
     const name = control('account').value.trim();
     const password = control('password').value;
@@ -190,8 +209,6 @@ control('login').onclick = () =>
     token = result.token;
     control('password').value = '';
     await secureStorage.setItem(sessionKey, JSON.stringify({ server, token }));
-    localStorage.setItem('server', server);
-    control('server').value = server;
     recentServers(server);
     localStorage.setItem('account', name);
     user = (await json('/session')).user;
