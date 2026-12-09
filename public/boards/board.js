@@ -331,7 +331,7 @@ export function boardView(
       .map((layer, i) => ({ layer, l: sliceFor(layer) || layer, i }))
       .filter(
         ({ layer, l, i }) =>
-          (!layer.hidden || shown.has(i)) &&
+          (!layer.hidden || shown.has(inspector.previewOwner(i))) &&
           !layer.helper &&
           p.x >= l.x &&
           p.y >= l.y &&

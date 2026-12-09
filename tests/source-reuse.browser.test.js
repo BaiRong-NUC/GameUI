@@ -350,4 +350,69 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
     await checkCover(group.locator('.diff-asset .diff-frame').last());
     assert.equal(await page.getByText('画板 undefined').count(), 0);
   }
+  const bounds = { x: 0, y: 0, width: 2, height: 2, hidden: true };
+  const layers = [
+    { ...bounds, layerId: 10, name: '宝箱', type: 'group' },
+    { ...bounds, layerId: 11, parentId: 10, name: '箱体', type: 'group' },
+    { ...bounds, layerId: 12, parentId: 11, name: '金边' },
+    { ...bounds, layerId: 13, parentId: 10, name: '备用装饰', type: 'group' },
+    { ...bounds, layerId: 14, parentId: 13, name: '装饰图案' }
+  ];
+  const slices = [layers[0], layers[3]].map((layer) => ({
+    ...layer,
+    mode: 'frame',
+    file: `${layer.layerId}.png`
+  }));
+  const archive = zipSync({
+    'board.png': png,
+    '10.png': png,
+    '13.png': png,
+    'manifest.json': strToU8(
+      JSON.stringify({
+        kind: 'gameui-photoshop-delivery',
+        schemaVersion: 2,
+        scope: 'full',
+        document: '组预览.psd',
+        documentId: 'group-preview',
+        artboards: [
+          { id: '1', name: '画板', width: 2, height: 2, preview: 'board.png', layers, slices }
+        ]
+      })
+    )
+  });
+  const grouped = await post(endpoint, {
+    multipart: {
+      archive: {
+        name: '组预览.zip',
+        mimeType: 'application/zip',
+        buffer: Buffer.from(archive)
+      }
+    }
+  });
+  await page.goto(`/?project=${id}&doc=${grouped.doc}`);
+  for (const name of ['宝箱', '箱体', '备用装饰'])
+    await page.getByRole('button', { name: `展开 ${name}`, exact: true }).click();
+  const groupEye = (name) => page.getByRole('button', { name: `预览隐藏图层 ${name}` });
+  const label = (name) =>
+    page
+      .locator('.tree-row')
+      .filter({ has: page.getByText(name, { exact: true }) })
+      .locator('.layer-hidden-label');
+  await groupEye('宝箱').click();
+  await label('金边').filter({ hasText: '随组显示' }).waitFor();
+  for (const name of ['箱体', '金边']) assert.equal(await label(name).textContent(), '随组显示');
+  assert.equal(await label('装饰图案').textContent(), '隐藏');
+  const unityPath = await page.locator('.unity-export').getAttribute('href');
+  const groupZip = unzipSync(await (await ctx.request.get(unityPath)).body());
+  assert.deepEqual(
+    JSON.parse(strFromU8(groupZip['manifest.json'])).elements.map((item) => item.name),
+    ['宝箱']
+  );
+  await groupEye('备用装饰').click();
+  await label('装饰图案').filter({ hasText: '随组显示' }).waitFor();
+  await groupEye('宝箱').click();
+  assert.equal(await label('金边').textContent(), '隐藏');
+  assert.equal(await label('装饰图案').textContent(), '随组显示');
+  await groupEye('备用装饰').click();
+  assert.equal(await label('装饰图案').textContent(), '隐藏');
 });

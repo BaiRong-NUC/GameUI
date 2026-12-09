@@ -46,10 +46,15 @@ export function layerInspector(board, layers, selectLayer, openSlice, sliceFor, 
   });
   const rendered = new Set();
   const branches = new Map();
-  function appendLayer(container, index, depth) {
+  const previewOwners = new Map();
+  const inheritedLabels = new Map();
+  function appendLayer(container, index, depth, inheritedOwner) {
     if (rendered.has(index)) return;
     rendered.add(index);
     const layer = layers[index];
+    const hasPreview = layer.hidden && !!sliceFor(layer);
+    const owner = hasPreview ? index : inheritedOwner;
+    if (owner !== undefined) previewOwners.set(index, owner);
     const sub = layer.type === 'group' && children.get(layer.layerId);
     const row = el('div', null, 'tree-row');
     row.style.paddingInlineStart = `${Math.min(depth, 8) * 11}px`;
@@ -66,11 +71,11 @@ export function layerInspector(board, layers, selectLayer, openSlice, sliceFor, 
       row.append(toggle);
       container.append(nested);
       branches.set(nested, expand);
-      for (const child of sub) appendLayer(nested, child, depth + 1);
+      for (const child of sub) appendLayer(nested, child, depth + 1, owner);
     }
     row.append(buttons[index]);
     if (layer.hidden) {
-      if (sliceFor(layer)) {
+      if (hasPreview) {
         const toggle = button(
           '',
           async () => {
@@ -84,6 +89,8 @@ export function layerInspector(board, layers, selectLayer, openSlice, sliceFor, 
           'layer-preview-toggle'
         );
         function update(on) {
+          for (const label of inheritedLabels.get(index) || [])
+            label.textContent = on ? '随组显示' : '隐藏';
           toggle.replaceChildren(layerIcon(on ? 'eye' : 'eye-off'));
           toggle.setAttribute('aria-pressed', String(on));
           toggle.setAttribute('aria-label', `预览隐藏图层 ${layer.name}`);
@@ -95,7 +102,11 @@ export function layerInspector(board, layers, selectLayer, openSlice, sliceFor, 
         row.append(toggle);
       } else {
         const label = el('small', '隐藏', 'layer-hidden-label');
-        label.title = '此版本缺少该图层的独立切图';
+        if (owner !== undefined) {
+          label.title = `随「${layers[owner].name}」的合成切图显示或隐藏`;
+          if (!inheritedLabels.has(owner)) inheritedLabels.set(owner, []);
+          inheritedLabels.get(owner).push(label);
+        } else label.title = '此版本缺少该图层的独立切图';
         row.append(label);
       }
     }
@@ -146,7 +157,13 @@ export function layerInspector(board, layers, selectLayer, openSlice, sliceFor, 
     details.append(el('h4', '所选图层属性'), props);
     if (layer.hidden && !slice)
       details.append(
-        el('p', '此版本缺少该图层的独立切图。旧版直传稿可重新导入 PSD 或 PSB。', 'muted')
+        el(
+          'p',
+          previewOwners.has(index)
+            ? `此图层随「${layers[previewOwners.get(index)].name}」一起预览和导出。`
+            : '此版本缺少该图层的独立切图。旧版直传稿可重新导入 PSD 或 PSB。',
+          'muted'
+        )
       );
     const extra = el('dl', null, 'layer-extra');
     const base =
@@ -186,6 +203,7 @@ export function layerInspector(board, layers, selectLayer, openSlice, sliceFor, 
   }
   return {
     panel,
+    previewOwner: (index) => previewOwners.get(index),
     show,
     reveal,
     get active() {
