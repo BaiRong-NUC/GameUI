@@ -9,6 +9,8 @@ import { installMembers } from './members.js';
 
 const roles = ['designer', 'developer', 'viewer'];
 function pluginRoute(req) {
+  if (req.method === 'PATCH' || req.method === 'DELETE')
+    return /^\/projects\/\d+\/groups\/\d+$/.test(req.path);
   if (req.method === 'GET')
     return (
       ['/projects', '/session'].includes(req.path) ||

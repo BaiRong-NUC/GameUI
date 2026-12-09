@@ -6,6 +6,7 @@ import { runWorker } from '../infra/run-worker.js';
 import { pipeline } from 'node:stream/promises';
 import { stageDelivery } from './upload.js';
 import { checkPluginDestination } from '../documents/groups.js';
+import { uploadRate } from '../../public/shared/upload-rate.js';
 
 export function installImportJobs(app, s, c, access, directory) {
   const spool = path.join(directory, 'import-spool');
@@ -50,6 +51,7 @@ export function installImportJobs(app, s, c, access, directory) {
       fs.rmSync(dir, { recursive: true, force: true });
   }
   const progress = new Map();
+  const rates = new Map();
   let processing = false;
   async function drain() {
     if (processing) return;
@@ -157,6 +159,7 @@ export function installImportJobs(app, s, c, access, directory) {
         .map((r) => ({
           ...r,
           result: JSON.parse(r.result),
+          ...(r.phase === 'uploading' && { bytesPerSecond: rates.get(r.id)?.() }),
           progress: r.phase === 'done' ? 100 : (progress.get(r.id) ?? 0)
         }))
     );
@@ -222,10 +225,13 @@ export function installImportJobs(app, s, c, access, directory) {
       job.id
     );
     const length = Number(req.get('content-length'));
+    const rate = uploadRate();
+    rates.set(job.id, rate);
     let received = 0,
       stage;
     req.on('data', (chunk) => {
       received += chunk.length;
+      rate(received);
       if (length) progress.set(job.id, Math.min(99, Math.floor((received / length) * 100)));
     });
     // Install multer's consumers before the request stream can start flowing.
@@ -276,6 +282,7 @@ export function installImportJobs(app, s, c, access, directory) {
       );
       throw err;
     } finally {
+      rates.delete(job.id);
       progress.delete(job.id);
     }
     res.status(202).json({ job: job.id });

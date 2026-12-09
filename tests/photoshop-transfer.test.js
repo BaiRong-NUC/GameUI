@@ -26,9 +26,9 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
   }
   await api('/setup', { name: 'artist', password: '123' });
   const project = await api('/projects', { name: 'Photoshop' });
-  async function pluginRequest(route, data, bearer) {
+  async function pluginRequest(route, data, bearer, method = data ? 'POST' : 'GET') {
     return fetch(server.url + '/api' + route, {
-      method: data ? 'POST' : 'GET',
+      method,
       headers: {
         Origin: 'null',
         'Content-Type': 'application/json',
@@ -222,6 +222,27 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
     await pluginRequest(groups, { name: '其他美术' }, secondArtist.token)
   ).json();
   assert.ok(foreign.id);
+  for (const method of ['PATCH', 'DELETE'])
+    assert.equal(
+      (await pluginRequest(`${groups}/${foreign.id}`, { name: '修改' }, token, method)).status,
+      403
+    );
+  assert.equal(
+    (await pluginRequest(`${groups}/${rootGroup.id}`, undefined, token, 'DELETE')).status,
+    409
+  );
+  assert.equal(
+    (await pluginRequest(`${groups}/${child.id}`, { name: '新商城' }, token, 'PATCH')).status,
+    200
+  );
+  assert.equal(
+    (await pluginRequest(`${groups}/${child.id}`, undefined, token, 'DELETE')).status,
+    200
+  );
+  assert.equal(
+    (await api(`/projects/${project.id}/documents`)).find((f) => f.id === first.doc).groupId,
+    null
+  );
   assert.equal(
     (
       await pluginRequest(

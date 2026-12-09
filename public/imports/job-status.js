@@ -35,6 +35,12 @@ function jobCard(job, review, dismiss) {
   head.append(el('strong', job.name || '后台导入'));
   const error = /^request aborted$/i.test(job.error) ? '上传中断，请重新选择文件' : job.error;
   const detail = el('small', error || job.message || labels[job.phase]);
+  if (job.phase === 'uploading' && Number.isFinite(job.bytesPerSecond)) {
+    const rate = job.bytesPerSecond;
+    const speed =
+      rate >= 1e6 ? `${(rate / 1e6).toFixed(1)} MB/s` : `${Math.round(rate / 1e3)} KB/s`;
+    detail.textContent += ` · ${speed}`;
+  }
   if (job.phase === 'error') {
     const hide = button('×', dismiss);
     hide.setAttribute('aria-label', '收起任务');
@@ -137,10 +143,11 @@ export function watchImportJobs(onComplete) {
         local.set(id, job);
         origins.set(id, origin);
       },
-      report(message, progress) {
+      report(message, progress, bytesPerSecond) {
         Object.assign(job, {
           message,
           progress,
+          bytesPerSecond,
           phase: progress == null ? 'preparing' : 'uploading'
         });
         render();

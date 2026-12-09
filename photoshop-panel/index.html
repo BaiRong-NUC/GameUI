@@ -157,49 +157,45 @@
         background: #305746;
         color: white;
       }
-      .folder-entry button {
-        border: 0;
-        background: transparent;
-        color: inherit;
-        width: auto;
-        margin: 0;
-        padding: 2px;
-        min-height: 24px;
-        border-radius: 3px;
-      }
-      .folder-entry .branch {
-        width: 22px;
-        min-width: 22px;
+      .folder-entry .branch,
+      .tree-more {
+        width: 19px;
         flex-shrink: 0;
+        text-align: center;
+        cursor: pointer;
       }
-      .folder-entry .folder-choice {
-        flex: 1;
-        min-width: 0;
+      .folder-entry .folder-choice,
+      .tree-document {
         display: flex;
         flex-direction: row;
         align-items: center;
-        text-align: left;
-      }
-      .folder-entry .folder-choice {
         justify-content: flex-start;
-        height: 28px;
+        min-width: 0;
+        text-align: left;
         cursor: pointer;
-        overflow: hidden;
       }
-      .folder-choice:focus,
-      .folder-choice:hover {
-        background: #395749;
+      .folder-choice {
+        flex: 1;
+        height: 25px;
+      }
+      .folder-choice:hover,
+      .tree-document:hover,
+      .branch:hover,
+      .tree-more:hover {
+        background-color: #395749;
       }
       .folder-label {
         font-size: 13px;
         font-weight: bold;
+        flex-shrink: 1;
+        text-align: left;
       }
       .folder-icon {
         flex-shrink: 0;
         position: relative;
-        width: 14px;
+        width: 13px;
         height: 9px;
-        margin: 2px 6px 0 0;
+        margin: 2px 5px 0 0;
         background-color: #e3c380;
         border-radius: 1px;
       }
@@ -211,14 +207,59 @@
         height: 3px;
         background-color: #e3c380;
       }
+      .tree-author,
+      .tree-empty {
+        font-size: 11px;
+        color: #c0d4c7;
+      }
+      .folder-choice .tree-author {
+        margin-left: 5px;
+        flex-shrink: 1;
+        overflow: hidden;
+        white-space: nowrap;
+      }
       .folder-count {
         flex-shrink: 0;
-        margin: 0 4px;
-        padding: 1px 5px;
+        margin-right: 2px;
+        padding: 1px 3px;
         background-color: #385046;
         border-radius: 4px;
         font-size: 11px;
-        opacity: 0.8;
+      }
+      #group-tree,
+      .folder-children,
+      .document-info,
+      #folder-commands {
+        display: flex;
+        flex-direction: column;
+      }
+      .folder-children {
+        margin-left: 8px;
+        padding-left: 4px;
+        border-left: 1px solid #587265;
+        flex-shrink: 0;
+      }
+      .tree-document,
+      .tree-empty {
+        padding: 3px 2px 3px 8px;
+        flex-shrink: 0;
+      }
+      .document-icon {
+        margin-right: 5px;
+        color: #c0d4c7;
+      }
+      .document-info {
+        flex: 1;
+        min-width: 0;
+      }
+      .read-only {
+        opacity: 0.7;
+      }
+      #folder-toggle {
+        border: 1px solid #767b78;
+        padding: 4px 6px;
+        border-radius: 4px;
+        min-height: 26px;
       }
       #group-editor {
         flex-direction: column;
@@ -260,10 +301,17 @@
         </div>
         <div id="folder-picker">
           <div class="form-row">
-            <label for="folder-toggle">上传位置</label
-            ><button id="folder-toggle" aria-expanded="false" aria-controls="folder-menu">
-              <span id="folder-label">选择文件夹（可选）</span><span aria-hidden="true">▾</span>
-            </button>
+            <label for="folder-toggle">上传位置</label>
+            <div
+              role="button"
+              tabindex="0"
+              id="folder-toggle"
+              aria-expanded="false"
+              aria-controls="folder-menu"
+            >
+              <div id="folder-label">选择文件夹（可选）</div>
+              <div aria-hidden="true">▾</div>
+            </div>
           </div>
         </div>
         <div class="form-row">
@@ -288,19 +336,26 @@
     </div>
     <div id="folder-menu" style="display: none">
       <div id="group-tree" role="group" aria-label="我的分组"></div>
-      <div class="folder-actions">
+      <div class="folder-actions" id="folder-actions">
         <button id="add-group">新建一级文件夹</button
         ><button id="clear-group" style="display: none">清除选择</button>
       </div>
       <div id="group-editor" style="display: none">
         <p id="create-path"></p>
-        <div class="form-row">
+        <div id="folder-commands">
+          <button id="child-group">新建子文件夹</button>
+          <button id="rename-group">重命名文件夹</button>
+          <button id="delete-group">删除文件夹</button>
+        </div>
+        <p id="delete-hint">删除后，目录内的设计文件将移到未分组。</p>
+        <div class="form-row" id="folder-form">
           <input id="folder-name" aria-label="文件夹名称" placeholder="文件夹名称" /><button
             id="create-group"
           >
             创建
           </button>
         </div>
+        <button id="cancel-group">返回目录</button>
       </div>
     </div>
     <script src="panel.js"></script>

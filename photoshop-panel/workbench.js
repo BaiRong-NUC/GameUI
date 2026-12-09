@@ -16,7 +16,8 @@ let loading = false,
 let folders = [],
   groupId,
   treeProject,
-  treeSignature;
+  treeSignature,
+  folderAction;
 const folded = new Set();
 
 function serverAddress(input) {
@@ -29,12 +30,12 @@ function serverAddress(input) {
   return `${protocol || 'http'}://${host}${port ? ':' + port : protocol ? '' : ':3211'}${path || ''}`;
 }
 
-async function json(route, data) {
+async function json(route, data, method = data ? 'POST' : 'GET') {
   const requestToken = token;
   let response;
   try {
     response = await fetch(server + '/api' + route, {
-      method: data ? 'POST' : 'GET',
+      method,
       redirect: 'error',
       credentials: 'omit',
       headers: {
@@ -178,62 +179,93 @@ function renderFolders() {
     element.className = cls;
     return element;
   }
-  function add(folder, depth) {
-    const id = String(folder.id),
-      current = id === groupId;
-    const row = part('div', '', current ? 'folder-entry chosen' : 'folder-entry');
-    row.style.paddingLeft = Math.min(depth, 6) * 12 + 'px';
-    const nested = children.get(folder.id);
-    const arrow = part(
-      nested ? 'button' : 'span',
-      nested ? (folded.has(id) ? '▸' : '▾') : '',
-      'branch'
-    );
-    if (nested) {
-      arrow.setAttribute('aria-label', `${folded.has(id) ? '展开' : '折叠'} ${folder.name}`);
-      arrow.setAttribute('aria-expanded', String(!folded.has(id)));
-      arrow.onclick = () => {
-        if (folded.has(id)) folded.delete(id);
-        else folded.add(id);
-        renderFolders();
-      };
-    }
-    // UXP centers native button captions even when text-align is set.
-    const choice = part('div', '', 'folder-choice');
-    choice.setAttribute('role', 'button');
-    choice.setAttribute('tabindex', '0');
-    const icon = part('span', '', 'folder-icon');
-    icon.setAttribute('aria-hidden', 'true');
-    icon.appendChild(part('span', '', 'folder-tab'));
-    choice.appendChild(icon);
-    choice.appendChild(part('span', folder.name, 'folder-label'));
-    choice.addEventListener('keydown', (event) => {
+  function actionRow(text, cls, label, activate) {
+    const node = part('div', text, cls);
+    node.setAttribute('role', 'button');
+    node.setAttribute('tabindex', '0');
+    node.setAttribute('aria-label', label);
+    node.title = label;
+    node.onclick = () => {
+      if (!loading) activate();
+    };
+    node.onkeydown = (event) => {
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
-        chooseFolder(id);
+        node.onclick();
       }
-    });
-    choice.title = folder.path || folder.name;
-    choice.setAttribute('aria-pressed', String(current));
-    choice.setAttribute('aria-label', choice.title);
-    choice.onclick = () => chooseFolder(id);
+    };
+    return node;
+  }
+  const project = projects.find((p) => String(p.id) === selectedValue('project'));
+  const documents = new Map();
+  for (const file of files) {
+    if (!documents.has(file.groupId)) documents.set(file.groupId, []);
+    documents.get(file.groupId).push(file);
+  }
+  function add(container, folder) {
+    const id = String(folder.id),
+      open = !folded.has(id);
+    const row = part('div', '', id === groupId ? 'folder-entry chosen' : 'folder-entry');
+    const arrow = actionRow(
+      open ? '▾' : '▸',
+      'branch',
+      `${open ? '折叠' : '展开'} ${folder.name}`,
+      () => {
+        if (open) folded.add(id);
+        else folded.delete(id);
+        renderFolders();
+      }
+    );
+    arrow.setAttribute('aria-expanded', String(open));
     row.appendChild(arrow);
+    const choice = actionRow('', 'folder-choice', folder.path || folder.name, () =>
+      chooseFolder(id)
+    );
+    choice.setAttribute('aria-pressed', String(id === groupId));
+    const icon = part('div', '', 'folder-icon');
+    icon.appendChild(part('div', '', 'folder-tab'));
+    choice.appendChild(icon);
+    choice.appendChild(part('div', folder.name, 'folder-label'));
+    choice.appendChild(part('div', folder.creatorName || user.name, 'tree-author'));
     row.appendChild(choice);
-    row.appendChild(part('span', String(counts.get(folder.id) || 0), 'folder-count'));
-    tree.appendChild(row);
-    if (nested && !folded.has(id)) nested.forEach((child) => add(child, depth + 1));
+    row.appendChild(part('div', String(counts.get(folder.id) || 0), 'folder-count'));
+    row.appendChild(
+      actionRow('⋯', 'tree-more', `管理 ${folder.name}`, () => editFolder('menu', folder))
+    );
+    container.appendChild(row);
+    if (!open) return;
+    const branch = part('div', '', 'folder-children');
+    const sub = children.get(folder.id) || [],
+      docs = documents.get(folder.id) || [];
+    for (const child of sub) add(branch, child);
+    for (const file of docs) {
+      const enabled = writable(file, project);
+      const node = enabled
+        ? actionRow('', 'tree-document', `选择 ${file.name}`, () =>
+            chooseFolder(id, String(file.id))
+          )
+        : part('div', '', 'tree-document read-only');
+      node.appendChild(part('div', '▤', 'document-icon'));
+      const info = part('div', '', 'document-info');
+      info.appendChild(
+        part(
+          'div',
+          file.name + (file.creatorPosition ? ` #${file.creatorPosition}` : ''),
+          'folder-label'
+        )
+      );
+      info.appendChild(part('div', `创建人 · ${file.creatorName || '未知'}`, 'tree-author'));
+      node.appendChild(info);
+      branch.appendChild(node);
+    }
+    if (!sub.length && !docs.length) branch.appendChild(part('div', '暂无文件', 'tree-empty'));
+    container.appendChild(branch);
   }
-  if (groupId !== undefined) {
-    for (const folder of children.get(null) || []) add(folder, 0);
-  }
+  if (groupId !== undefined) for (const folder of children.get(null) || []) add(tree, folder);
   const current = byId.get(Number(groupId));
   control('folder-label').textContent = current?.path || '选择文件夹（可选）';
   control('folder-toggle').title = current?.path || '不选择文件夹时，上传到未分组';
   control('clear-group').style.display = current ? 'block' : 'none';
-  control('add-group').textContent = current ? '新建子文件夹' : '新建一级文件夹';
-  control('add-group').disabled = loading || !groupId || current?.canCreateChild === false;
-  control('create-path').textContent = `创建位置：${current?.path || '项目根目录'}`;
-  control('folder-name').placeholder = current ? '子文件夹名称' : '一级文件夹名称';
 }
 function clearFolders() {
   folders = [];
@@ -290,11 +322,22 @@ function showFiles(project, groups, documents, preferredGroup, preferredFile) {
   const nextId = String(selected?.id ?? 0);
   if (treeProject !== context) folded.clear();
   if (treeProject !== context || groupId !== nextId) {
-    control('group-editor').style.display = 'none';
+    editFolder(null);
     for (let node = selected; node?.parentId; node = folders.find((g) => g.id === node.parentId))
       folded.delete(String(node.parentId));
   }
-  const signature = JSON.stringify([context, folders, files.map((f) => [f.groupId, f.creatorId])]);
+  const signature = JSON.stringify([
+    context,
+    folders,
+    files.map((f) => [
+      f.id,
+      f.groupId,
+      f.name,
+      f.creatorPosition,
+      f.creatorName,
+      writable(f, project)
+    ])
+  ]);
   if (signature !== treeSignature || groupId !== nextId) {
     groupId = nextId;
     treeProject = context;
@@ -378,8 +421,7 @@ function busy(value) {
   if (!value) {
     control('folder-toggle').disabled = !groupId;
     control('project').disabled = !projects.length;
-    control('add-group').disabled =
-      !groupId || folders.find((g) => String(g.id) === groupId)?.canCreateChild === false;
+    control('add-group').disabled = !groupId;
     control('file').disabled = control('send').disabled =
       !selectedValue('file') || !projects.length;
   }
@@ -453,7 +495,7 @@ function positionFolderMenu() {
   const below = panel.bottom - anchor.bottom - 8;
   const above = anchor.top - panel.top - 8;
   const upward = below < 188 && above > below;
-  const height = Math.max(0, Math.min(208, upward ? above : below));
+  const height = Math.max(0, Math.min(288, upward ? above : below));
   menu.style.height = height + 'px';
   menu.style.top = (upward ? anchor.top - height - 3 : anchor.bottom + 3) - panel.top + 'px';
 }
@@ -463,21 +505,28 @@ function setFolderMenu(open) {
   control('folder-menu').style.display = open ? 'flex' : 'none';
   if (open) positionFolderMenu();
   control('folder-toggle').setAttribute('aria-expanded', String(open));
-  if (!open) control('group-editor').style.display = 'none';
+  if (!open) editFolder(null);
 }
-function chooseFolder(id) {
+function chooseFolder(id, fileId) {
   if (loading) return;
-  if (id !== groupId) {
+  if (id !== groupId || fileId) {
     groupId = id;
     control('folder-name').value = '';
-    listFiles('auto');
+    listFiles(fileId || 'auto');
     renderFolders();
   }
   setFolderMenu(false);
   control('folder-toggle').focus();
 }
-control('folder-toggle').onclick = () =>
-  setFolderMenu(control('folder-menu').style.display === 'none');
+control('folder-toggle').onclick = () => {
+  if (!loading && groupId) setFolderMenu(control('folder-menu').style.display === 'none');
+};
+control('folder-toggle').onkeydown = (event) => {
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault();
+    control('folder-toggle').onclick();
+  }
+};
 control('clear-group').onclick = () => chooseFolder('0');
 document.addEventListener(
   'click',
@@ -498,25 +547,67 @@ document.addEventListener('keydown', (event) => {
   }
 });
 control('file').addEventListener('change', showNameField);
-control('add-group').onclick = () => {
-  const editor = control('group-editor');
-  editor.style.display = editor.style.display === 'none' ? 'flex' : 'none';
-  if (editor.style.display === 'flex') control('folder-name').focus();
-};
+function editFolder(mode, folder) {
+  folderAction = mode ? { mode, folder, project: selectedValue('project') } : null;
+  control('group-tree').style.display = mode ? 'none' : 'flex';
+  control('folder-actions').style.display = mode ? 'none' : 'flex';
+  control('group-editor').style.display = mode ? 'flex' : 'none';
+  if (!mode) return;
+  control('create-path').textContent = folder?.path || '项目根目录';
+  const menu = mode === 'menu';
+  control('folder-commands').style.display = menu ? 'flex' : 'none';
+  control('child-group').disabled = folder?.canCreateChild === false;
+  control('rename-group').disabled = control('delete-group').disabled = folder?.canDelete === false;
+  control('folder-form').style.display = menu ? 'none' : 'flex';
+  const remove = mode === 'delete';
+  control('delete-hint').style.display = remove ? 'block' : 'none';
+  const name = control('folder-name');
+  name.style.display = remove ? 'none' : 'block';
+  name.value = mode === 'rename' ? folder.name : '';
+  name.placeholder =
+    mode === 'rename' ? '新的文件夹名称' : folder ? '子文件夹名称' : '一级文件夹名称';
+  control('create-group').textContent = remove
+    ? '确认删除'
+    : mode === 'rename'
+      ? '保存名称'
+      : '创建';
+  if (!menu && !remove) name.focus();
+}
+control('add-group').onclick = () => editFolder('create');
+for (const [id, mode] of [
+  ['child-group', 'create'],
+  ['rename-group', 'rename'],
+  ['delete-group', 'delete']
+]) {
+  control(id).onclick = () => editFolder(mode, folderAction.folder);
+}
+control('cancel-group').onclick = () => editFolder(null);
 control('create-group').onclick = () =>
   run(async () => {
-    const pid = selectedValue('project');
-    const name = control('folder-name').value.trim();
-    if (!name) throw Error('请输入新分组名称。');
-    const group = await json(`/projects/${pid}/groups`, {
-      name,
-      parentId: Number(groupId) || null
-    });
+    if (!folderAction || folderAction.project !== selectedValue('project')) return;
+    const { mode, folder, project } = folderAction;
+    const route = `/projects/${project}/groups`,
+      name = control('folder-name').value.trim();
+    if (mode !== 'delete' && !name) throw Error('请输入文件夹名称。');
+    let selected = groupId,
+      file = selectedValue('file');
+    if (mode === 'create') {
+      const group = await json(route, { name, parentId: folder?.id ?? null });
+      selected = String(group.id);
+      file = 'auto';
+    } else if (mode === 'rename') await json(`${route}/${folder.id}`, { name }, 'PATCH');
+    else if (mode === 'delete') await json(`${route}/${folder.id}`, undefined, 'DELETE');
+    else return;
     const draftName = control('document-name').value;
-    await loadFiles(String(group.id));
+    await loadFiles(selected, file);
     control('document-name').value = draftName;
-    setFolderMenu(false);
-    status(`已选中新分组「${group.name}」。`);
+    status(
+      mode === 'create'
+        ? `已选中新文件夹「${name}」。`
+        : mode === 'rename'
+          ? `已重命名为「${name}」。`
+          : `已删除文件夹「${folder.name}」。`
+    );
   });
 
 async function target(name) {

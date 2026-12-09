@@ -2,6 +2,7 @@ import { api, appUrl, el, button, input, field, select, modal, close, form } fro
 import { filePicker } from './file-picker.js';
 import { prepareSource } from './source-reuse.js';
 import { beginUpload } from './job-status.js';
+import { uploadRate } from '../shared/upload-rate.js';
 import { zipSync } from '../vendor/fflate.js';
 
 function uploadDesign(ticket, data, report, reuse) {
@@ -10,11 +11,21 @@ function uploadDesign(ticket, data, report, reuse) {
     request.open('POST', appUrl(`/transfer/${ticket.id}/upload`));
     request.setRequestHeader('X-Upload-Ticket', ticket.token);
     request.responseType = 'json';
+    const rate = uploadRate();
+    let loaded = 0,
+      percent = 0;
+    const tick = () => report(reuse || '正在上传', percent, rate(loaded));
+    const timer = setInterval(tick, 500);
     request.upload.onprogress = (event) => {
-      if (event.lengthComputable)
-        report(reuse || '正在上传', Math.min(99, Math.floor((event.loaded / event.total) * 100)));
+      loaded = event.loaded;
+      if (event.lengthComputable) percent = Math.min(99, Math.floor((loaded / event.total) * 100));
+      tick();
     };
-    request.upload.onload = () => report(`${reuse || '上传完成'}，正在接收文件…`);
+    request.upload.onload = () => {
+      clearInterval(timer);
+      report(`${reuse || '上传完成'}，正在接收文件…`);
+    };
+    request.onloadend = () => clearInterval(timer);
     request.onload = () => {
       if (request.status >= 200 && request.status < 300 && request.response?.job)
         resolve(request.response);
@@ -23,7 +34,12 @@ function uploadDesign(ticket, data, report, reuse) {
     request.onerror = () => reject(Error('连接中断，请刷新项目查看草稿是否已保存。'));
     request.onabort = () => reject(Error('上传已中断，请重新选择文件。'));
     report(reuse || '正在上传', 0);
-    request.send(data);
+    try {
+      request.send(data);
+    } catch (error) {
+      clearInterval(timer);
+      throw error;
+    }
   });
 }
 

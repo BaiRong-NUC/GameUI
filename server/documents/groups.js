@@ -85,6 +85,14 @@ export function checkPluginDestination(s, pid, options, userId, doc) {
 export function installDocumentGroups(app, s, access) {
   const base = '/api/projects/:pid/groups';
   const document = documentAccess(s, access);
+  function editableGroup(req) {
+    const { pid, gid } = req.params;
+    const role = access(req, pid, 'upload');
+    const group = writableGroup(s, pid, gid, role, req.user.id);
+    if (req.get('Authorization') && group.creatorId !== req.user.id)
+      reject(403, '插件只能管理自己创建的分组');
+    return group;
+  }
   app.get(base, (req, res) => {
     const { pid } = req.params;
     const role = access(req, pid);
@@ -115,8 +123,7 @@ export function installDocumentGroups(app, s, access) {
   app.patch(base + '/:gid', (req, res) => {
     const { pid, gid } = req.params;
     const row = s.transaction(() => {
-      const role = access(req, pid, 'upload');
-      const group = writableGroup(s, pid, gid, role, req.user.id);
+      const group = editableGroup(req);
       const name = groupName(s, pid, req.body?.name, group.parentId, gid);
       s.run('UPDATE document_groups SET name=? WHERE pid=? AND id=?', name, pid, gid);
       return { ...group, name };
@@ -126,8 +133,7 @@ export function installDocumentGroups(app, s, access) {
   app.delete(base + '/:gid', (req, res) => {
     const { pid, gid } = req.params;
     s.transaction(() => {
-      const role = access(req, pid, 'upload');
-      writableGroup(s, pid, gid, role, req.user.id);
+      editableGroup(req);
       if (s.one('SELECT id FROM document_groups WHERE parentId=?', gid))
         reject(409, '请先处理此分组下的子分组');
       s.run('DELETE FROM document_groups WHERE pid=? AND id=?', pid, gid);
