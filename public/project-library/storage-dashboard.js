@@ -65,7 +65,6 @@ export function storageDashboard() {
         .sort((a, b) => b.bytes - a.bytes || a.id - b.id)
         .map((p, i) => ({
           ...p,
-          name: `${p.name} · #${p.id}`,
           color: colors[i] || `hsl(${(i * 137.5) % 360} 40% 48%)`
         }));
       const cards = el('div', null, 'capacity-charts');
