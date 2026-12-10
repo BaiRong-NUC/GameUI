@@ -119,8 +119,44 @@ test('画板行命令、跨组粘贴和全局快捷键在普通 HTTP 下操作�
     const expected = Object.fromEntries(selected.map((board) => [board.id, board.stateToken]));
     return command('canvas-boards', { ...body, expected }, act);
   }
+  const dialog = page.locator('#dialog[open]');
+  const undoDelete = choice(page.locator('.canvas-dock'), '撤销删除');
+  async function deleteAndRestore(ids, groupId, undo, checkDeleted) {
+    await page.keyboard.press('Delete');
+    const deleted = await boardCommand({ ids, action: 'delete' }, () =>
+      choice(dialog, '删除').click()
+    );
+    assert.equal(deleted.updated, ids.length);
+    assert.equal(typeof deleted.undoToken, 'string');
+    assert.ok(deleted.undoToken.length > 0);
+    for (const id of ids) {
+      await row(page, id, groupId).waitFor({ state: 'detached' });
+      await page.locator(`.doc-artboard[data-board-id="${id}"]`).waitFor({ state: 'detached' });
+    }
+    if (checkDeleted) await checkDeleted();
+    await undoDelete.waitFor();
+    const restored = await command(
+      'canvas-boards',
+      { action: 'restore', undoToken: deleted.undoToken },
+      undo
+    );
+    assert.equal(restored.updated, ids.length);
+    for (const id of ids) {
+      await row(page, id, groupId).waitFor();
+      await page.locator(`.doc-artboard[data-board-id="${id}"]`).waitFor();
+    }
+  }
   let m = await menuFor(page, a.id, team.id, true);
   await page.waitForFunction(() => document.activeElement.textContent === '重命名');
+  assert.ok(await choice(m, '定位画板').isEnabled());
+  assert.ok(await choice(m, '删除').isEnabled());
+  await t.test('管理员画板行菜单移除三个文件级命令', async () => {
+    const fileCommands = m.getByRole('button', {
+      name: /^(打开设计文件|移动文件|删除文件)/,
+      includeHidden: true
+    });
+    assert.deepEqual(await fileCommands.allTextContents(), []);
+  });
   assert.equal(await choice(m, '粘贴').isDisabled(), true);
   assert.equal(await m.locator('.board-action-commands > hr').count(), 3);
   await page.keyboard.press('Enter');
@@ -261,14 +297,11 @@ test('画板行命令、跨组粘贴和全局快捷键在普通 HTTP 下操作�
 
   await row(page, pasted.ids[0], child.id).click();
   await row(page, pasted.ids[1], child.id).click({ modifiers: ['Control'] });
-  const dialog = page.locator('#dialog[open]');
   m = await menuFor(page, pasted.ids[0], child.id);
   await choice(m, '删除').click();
   await dialog.getByText('确定删除选中的 2 个画板？').waitFor();
   await choice(dialog, '取消').click();
-  await page.keyboard.press('Delete');
-  await boardCommand({ ids: pasted.ids, action: 'delete' }, () => choice(dialog, '删除').click());
-  for (const id of pasted.ids) await row(page, id, child.id).waitFor({ state: 'detached' });
+  await deleteAndRestore(pasted.ids, child.id, () => page.keyboard.press('Control+z'));
 
   await row(page, b.id, team.id).click();
   m = await menuFor(page, b.id, team.id);
@@ -283,6 +316,21 @@ test('画板行命令、跨组粘贴和全局快捷键在普通 HTTP 下操作�
     () => name.press('Enter')
   );
   await row(page, b.id, newGroup.groupId).waitFor();
+  const groupFilter = page.locator(`[data-canvas-group="${newGroup.groupId}"]`);
+  const cards = page.locator('.doc-artboard');
+  await groupFilter.click();
+  await page.getByRole('heading', { name: '新建归档', exact: true }).waitFor();
+  for (const undo of [() => undoDelete.click(), () => page.keyboard.press('Meta+z')]) {
+    assert.equal(await cards.count(), 1);
+    await row(page, b.id, newGroup.groupId).click();
+    await deleteAndRestore([b.id], newGroup.groupId, undo, async () => {
+      await page.getByText('此范围还没有画板预览', { exact: true }).waitFor();
+      assert.equal(await cards.count(), 0);
+      assert.equal(new URL(page.url()).searchParams.get('group'), String(newGroup.groupId));
+    });
+    assert.equal(new URL(page.url()).searchParams.get('group'), String(newGroup.groupId));
+  }
+  await groupFilter.click();
   m = await menuFor(page, b.id, newGroup.groupId);
   await choice(m, '添加至分组').click();
   await choice(m, '新建组').click();
@@ -368,6 +416,7 @@ test('画板行命令、跨组粘贴和全局快捷键在普通 HTTP 下操作�
     name: '兼容旧数据'
   });
   const guest = await openProject(viewer);
+  await row(guest, b.id, team.id).click();
   m = await menuFor(guest, a.id, team.id);
   for (const label of [
     '通知项目成员',
@@ -380,5 +429,6 @@ test('画板行命令、跨组粘贴和全局快捷键在普通 HTTP 下操作�
   ])
     assert.ok(await choice(m, label).isDisabled());
   assert.ok(await choice(m, '定位画板').isEnabled());
-  assert.ok(await m.getByRole('button', { name: /^打开设计文件 / }).isEnabled());
+  await choice(m, '定位画板').click();
+  await row(guest, a.id, team.id).and(guest.locator('[aria-pressed="true"]')).waitFor();
 });

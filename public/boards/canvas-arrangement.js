@@ -11,6 +11,8 @@ export function canvasArrangement({
   origin,
   fit,
   history,
+  projectId,
+  reload,
   controls,
   signal,
   onSelection
@@ -32,10 +34,14 @@ export function canvasArrangement({
   const layoutBoards = () => (!selected.size && groupView ? boards : [...selected]);
   const canMove = (items) => items.length > 0 && items.every((b) => b.doc.canArrange);
   const undoButton = button('撤回', undo);
-  undoButton.title = '撤回上一次画板移动或排列 (Ctrl+Z)';
   undoButton.setAttribute('aria-keyshortcuts', 'Control+Z Meta+Z');
   controls.append(undoButton);
   function updateTools() {
+    const deleted = !!history.at(-1)?.undoToken;
+    undoButton.textContent = deleted ? '撤销删除' : '撤回';
+    undoButton.title = deleted
+      ? '恢复上一次删除的画板 (Ctrl+Z)'
+      : '撤回上一次画板移动或排列 (Ctrl+Z)';
     const items = layoutBoards();
     toolbar.hidden = items.length < 2 || !canMove(items);
     for (const control of toolbar.children)
@@ -72,7 +78,7 @@ export function canvasArrangement({
       position(cards.get(b), b);
     }
   }
-  const batchUrl = `/projects/${boards[0].doc.pid}/board-positions`;
+  const batchUrl = `/projects/${projectId}/board-positions`;
   function persist(action, onFailure) {
     pending = action()
       .then(() => true)
@@ -122,13 +128,37 @@ export function canvasArrangement({
     while (pending) if (!(await pending) || !viewport.isConnected) return;
     const entry = history.at(-1);
     if (!entry) return;
+    const forget = () => {
+      const index = history.indexOf(entry);
+      if (index >= 0) history.splice(index, 1);
+    };
+    if (entry.undoToken) {
+      await persist(
+        async () => {
+          const { updated } = await api(
+            `/projects/${projectId}/canvas-boards`,
+            { action: 'restore', undoToken: entry.undoToken },
+            'PUT'
+          );
+          forget();
+          if (viewport.isConnected) {
+            await reload();
+            notice(`已恢复 ${updated} 个画板`);
+          }
+        },
+        (error) => {
+          if ([403, 404, 409].includes(error.status)) forget();
+        }
+      );
+      return;
+    }
     if (
       !entry.positions.every(({ id, release }) => {
         const b = byId.get(id);
         return b?.doc.canArrange && b.doc.releases[0].id === release;
       })
     ) {
-      history.pop();
+      forget();
       updateTools();
       notice('画板或移动权限已更新，此步撤回已跳过');
       return;
@@ -136,13 +166,13 @@ export function canvasArrangement({
     await persist(
       async () => {
         await api(batchUrl, { positions: entry.positions }, 'PUT');
-        history.pop();
+        forget();
         apply(entry.positions);
         for (const { id, x, y } of entry.positions) Object.assign(byId.get(id).source, { x, y });
         if (entry.fitLayout && viewport.isConnected) fit();
       },
       (error) => {
-        if ([403, 404, 409].includes(error.status)) history.pop();
+        if ([403, 404, 409].includes(error.status)) forget();
       }
     );
   }

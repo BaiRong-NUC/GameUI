@@ -344,7 +344,8 @@ function applyLocation(selection) {
           mountProjectCanvas(content);
           if (ids) cleanup.restoreSelection?.(ids);
           else cleanup.selectBoard?.(id, locate);
-        }
+        },
+        canvasHistory
       );
   }
   if (previousCanvas) {
@@ -560,16 +561,21 @@ function profile(project) {
 function settingsButton() {
   return button('设置', () => navigate(state.project, 'settings'));
 }
-function mountProjectCanvas(content) {
+function canvasHistory() {
   const key = JSON.stringify([state.project, new URLSearchParams(location.search).get('group')]);
   if (!boardHistories.has(key)) boardHistories.set(key, []);
+  return boardHistories.get(key);
+}
+function mountProjectCanvas(content) {
   cleanup = projectCanvas(
     content,
     docs,
     groups,
     openDesign,
     files.setSelectedBoards,
-    boardHistories.get(key)
+    canvasHistory(),
+    state.project,
+    loadDocs
   );
   if (files.selectedBoards.size) {
     if (cleanup.restoreSelection) cleanup.restoreSelection(files.selectedBoards);

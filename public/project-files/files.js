@@ -15,7 +15,7 @@ function lineIcon(symbol, className) {
   return svg;
 }
 
-export function projectFiles(project, openFile, reload, selectGroup, selectBoard) {
+export function projectFiles(project, openFile, reload, selectGroup, selectBoard, getHistory) {
   const base = `/projects/${project.id}`;
   const canEdit = project.permissions.includes('upload');
   const showFileCreator = project.permissions.includes('invite');
@@ -78,6 +78,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
     project,
     drawer,
     reload,
+    getHistory,
     getDocs: () => sourceDocs || [],
     getGroups: () => groups,
     getSelection: () => selectedBoards
@@ -323,8 +324,8 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
       .filter(Boolean)
       .join(' · ');
   }
-  async function openEntry(doc, board) {
-    const opened = await openFile(doc.id, board?.id);
+  async function openEntry(doc) {
+    const opened = await openFile(doc.id);
     if (opened && drawer.open) drawer.close();
   }
   function entryLabel(choice, name, doc) {
@@ -406,13 +407,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
     manage.setAttribute('aria-label', manage.title);
     row.dataset.actionGroup = groupId ?? 'none';
     const menu = actions.createMenu(manage, doc, board, groupId);
-    menu.append(
-      button('定位画板', locate),
-      button(`打开设计文件 ${doc.name}`, () => openEntry(doc, board))
-    );
-    if (doc.canEdit) menu.append(button(`移动文件 ${doc.name}`, () => move(doc)));
-    if (doc.canDelete)
-      menu.append(button(`删除文件 ${documentLabel(doc)}`, () => removeFile(doc), 'danger-action'));
+    menu.append(button('定位画板', locate));
     menu.addEventListener('click', (event) => {
       if (event.target.parentNode === menu && event.target.matches('button')) menu.hidePopover();
     });

@@ -3,7 +3,16 @@ import { assetUrl } from '../assets/asset-info.js';
 import { canvasArrangement } from './canvas-arrangement.js';
 import { createCanvasView } from './canvas-view.js';
 
-export function projectCanvas(parent, docs, groups, openDesign, onSelection, history) {
+export function projectCanvas(
+  parent,
+  docs,
+  groups,
+  openDesign,
+  onSelection,
+  history,
+  projectId,
+  reload
+) {
   const group = new URLSearchParams(location.search).get('group');
   const byId = new Map(groups.map((g) => [g.id, g]));
   function inGroup(groupId) {
@@ -68,7 +77,7 @@ export function projectCanvas(parent, docs, groups, openDesign, onSelection, his
   viewport.append(heading, plane);
   if (!boards.length) {
     viewport.append(el('p', '此范围还没有画板预览', 'canvas-empty'));
-    return () => {};
+    if (!history.length) return () => {};
   }
   const bounds = { id: 'layout' },
     cards = new Map();
@@ -80,12 +89,12 @@ export function projectCanvas(parent, docs, groups, openDesign, onSelection, his
     bounds.height = Math.max(...boards.map((b) => b.y + b.height)) - top;
     for (const [b, card] of cards) position(card, b);
   }
-  measureBounds();
+  if (boards.length) measureBounds();
   const view = createCanvasView({
     viewport,
     board: plane,
     label,
-    getVersion: () => bounds,
+    getVersion: () => (boards.length ? bounds : null),
     reservePointer: (event) =>
       event.target.closest('.board-align-tools, .canvas-heading') ||
       (event.shiftKey && event.button === 0),
@@ -148,18 +157,21 @@ export function projectCanvas(parent, docs, groups, openDesign, onSelection, his
     view,
     position,
     history,
+    projectId,
+    reload,
     controls,
     signal: controller.signal,
     fit: fitLayout,
     origin: () => ({ x: left, y: top }),
     onSelection
   });
-  controls.append(
-    button('−', () => view.zoom(view.getScale() / 1.25)),
-    label,
-    button('+', () => view.zoom(view.getScale() * 1.25)),
-    button('适配画布', fitLayout)
-  );
+  if (boards.length)
+    controls.append(
+      button('−', () => view.zoom(view.getScale() / 1.25)),
+      label,
+      button('+', () => view.zoom(view.getScale() * 1.25)),
+      button('适配画布', fitLayout)
+    );
   // Keep controls outside the draggable viewport.
   parent.append(controls);
   view.setDocument(bounds);

@@ -8,7 +8,7 @@ import { unzipSync } from 'fflate';
 import { boardMoveFixture } from './scope-fixture.js';
 import { service } from './service.js';
 
-test('项目画布的画板操作与交付历史', async (t) => {
+async function setupCanvas(t) {
   const data = await mkdtemp(path.join(os.tmpdir(), 'gameui-canvas-boards-'));
   const server = service(data);
   t.after(async () => {
@@ -53,16 +53,71 @@ test('项目画布的画板操作与交付历史', async (t) => {
   }
   const { pack, original, moved } = await boardMoveFixture();
   const both = pack(['A', 'B'], 'B', original, 'full');
-  const upload = async (bytes, fields = {}, route = project) => {
+  const upload = async (bytes, fields = {}, route = project, user = 'root') => {
     const form = new FormData();
     form.set('archive', new Blob([bytes]), '两板.zip');
     form.set('note', '交付');
     for (const [key, value] of Object.entries(fields)) form.set(key, value);
-    return post(route + '/import', form);
+    return post(route + '/import', form, 200, user);
   };
   const confirm = (id) => post(`/releases/${id}/confirm`, {});
   const group = async (name, user = 'root', route = project) =>
     (await post(route + '/groups', { name }, 201, user)).id;
+  const docs = (user = 'root', route = project) => get(route + '/documents?canvas=1', user);
+  const doc = async (id, user) => (await docs(user)).find((d) => d.id === id);
+  const edit = (body, status, user = 'root') =>
+    api(user, 'PUT', project + '/canvas-boards', body, status);
+  const restore = (undoToken, status = 200, user = 'root') =>
+    edit({ action: 'restore', undoToken }, status, user);
+  const board = async (docId, id) => (await doc(docId)).boards.find((item) => item.id === id);
+  const change = () => get(`/changes?project=${pid}`);
+  return {
+    data,
+    server,
+    cookies,
+    api,
+    get,
+    post,
+    pid,
+    project,
+    other,
+    pack,
+    moved,
+    both,
+    upload,
+    confirm,
+    group,
+    docs,
+    doc,
+    edit,
+    restore,
+    board,
+    change
+  };
+}
+
+test('项目画布的画板操作与交付历史', async (t) => {
+  const {
+    data,
+    server,
+    api,
+    get,
+    post,
+    pid,
+    project,
+    other,
+    pack,
+    moved,
+    both,
+    upload,
+    confirm,
+    group,
+    docs,
+    doc,
+    edit,
+    board,
+    change
+  } = await setupCanvas(t);
   const originalGroup = await group('原组');
   const designerGroup = await group('美术分组', 'designer');
   const foreignGroup = await group('外项目组', 'root', other);
@@ -71,15 +126,9 @@ test('项目画布的画板操作与交付历史', async (t) => {
   const foreign = await upload(both, {}, other);
   await confirm(first.id);
   await confirm(loose.id);
-  const docs = (user = 'root', route = project) => get(route + '/documents?canvas=1', user);
-  const doc = async (id, user) => (await docs(user)).find((d) => d.id === id);
   const [a, b] = (await doc(first.doc)).boards;
   const [c, d] = (await doc(loose.doc)).boards;
   const foreignId = (await docs('root', other))[0].boards[0].id;
-  const edit = (body, status, user = 'root') =>
-    api(user, 'PUT', project + '/canvas-boards', body, status);
-  const board = async (docId, id) => (await doc(docId)).boards.find((item) => item.id === id);
-  const change = () => get(`/changes?project=${pid}`);
   await post(`/releases/${first.id}/comments`, { board: a.id, x: 1, y: 1, body: '确认位置' }, 201);
   const history = await get(`/releases/${first.id}`);
   const slice = history.items.find((i) => i.kind === 'slice');
@@ -314,6 +363,193 @@ test('项目画布的画板操作与交付历史', async (t) => {
     assert.deepEqual(
       fresh.map((i) => i.groupIds),
       [[null], [null]]
+    );
+  });
+});
+
+test('画板删除的整批撤销与旧库升级', async (t) => {
+  await t.test('跨文件整批撤销保留位置与分组，重启后凭据只能消费一次', async (t) => {
+    const {
+      data,
+      server,
+      cookies,
+      api,
+      project,
+      other,
+      both,
+      upload,
+      confirm,
+      group,
+      docs,
+      doc,
+      edit,
+      restore,
+      board,
+      change
+    } = await setupCanvas(t);
+    const first = await upload(both, { groupId: await group('原组') });
+    const loose = await upload(both);
+    await confirm(first.id);
+    await confirm(loose.id);
+    const [a] = (await doc(first.doc)).boards;
+    const [c] = (await doc(loose.doc)).boards;
+    await edit({ action: 'add', ids: [a.id], groupId: await group('美术分组') });
+    await api('root', 'PUT', `${project}/board-positions`, {
+      positions: [
+        { release: first.id, id: a.id, x: -35, y: 74 },
+        { release: loose.id, id: c.id, x: 510, y: 406 }
+      ]
+    });
+    const selected = () => Promise.all([board(first.doc, a.id), board(loose.doc, c.id)]);
+    const before = await selected();
+    const ids = [a.id, c.id];
+    const expected = Object.fromEntries(before.map((entry) => [entry.id, entry.stateToken]));
+    const command = { ids, action: 'delete', expected };
+    const { updated, undoToken, ...otherFields } = await edit(command);
+    assert.deepEqual(otherFields, {});
+    assert.equal(updated, 2);
+    assert.match(undoToken, /^[0-9a-f]{64}$/);
+    assert.deepEqual(await selected(), [undefined, undefined]);
+    await edit(command, 404);
+    await server.stop();
+    await server.start();
+    for (const token of [null, [], {}, '']) await restore(token, 400);
+    const expired = await restore('0'.repeat(64), 409);
+    assert.deepEqual(
+      await api('root', 'PUT', other + '/canvas-boards', { action: 'restore', undoToken }, 409),
+      expired
+    );
+    assert.deepEqual(await restore(undoToken, 409, 'designer'), expired);
+    await restore(undoToken, 403, 'viewer');
+    await restore(undoToken, 401, 'anonymous');
+    assert.deepEqual(await selected(), [undefined, undefined]);
+    const db = new DatabaseSync(path.join(data, 'studio.sqlite'));
+    try {
+      const hashes = db
+        .prepare('SELECT DISTINCT batchHash FROM canvas_board_deletions WHERE board IN (?,?)')
+        .all(...ids);
+      assert.equal(hashes.length, 1);
+      assert.notEqual(hashes[0].batchHash, undoToken);
+      assert.deepEqual(await restore(hashes[0].batchHash, 409), expired);
+      for (const user of ['root', 'viewer']) {
+        const projection = JSON.stringify(await docs(user));
+        assert.ok(!projection.includes(undoToken) && !projection.includes(hashes[0].batchHash));
+      }
+    } finally {
+      db.close();
+    }
+    const prior = await change();
+    const concurrent = await Promise.all(
+      [1, 2].map(() =>
+        fetch(server.url + '/api' + project + '/canvas-boards', {
+          method: 'PUT',
+          headers: { cookie: cookies.get('root'), 'content-type': 'application/json' },
+          body: JSON.stringify({ action: 'restore', undoToken })
+        })
+      )
+    );
+    assert.deepEqual(concurrent.map((r) => r.status).sort(), [200, 409]);
+    assert.deepEqual(await concurrent.find((r) => r.ok).json(), { updated: 2 });
+    assert.ok((await change()).content > prior.content);
+    for (const [index, { stateToken, ...fields }] of (await selected()).entries()) {
+      const { stateToken: oldToken, ...oldFields } = before[index];
+      assert.deepEqual(fields, oldFields);
+      assert.notEqual(stateToken, oldToken);
+    }
+    await edit(command, 409);
+    const fresh = await edit({ ids, action: 'delete' });
+    assert.notEqual(fresh.undoToken, undoToken);
+    assert.deepEqual(await restore(undoToken, 409), expired);
+    assert.deepEqual(await selected(), [undefined, undefined]);
+    assert.deepEqual(await restore(fresh.undoToken), { updated: 2 });
+  });
+
+  await t.test('撤销仅限原操作者，并重新检查项目及每个设计文件的删除权限', async (t) => {
+    const { api, get, project, both, upload, group, doc, edit, restore, board } =
+      await setupCanvas(t);
+    const first = await upload(both);
+    const [a] = (await doc(first.doc)).boards;
+    const designerGroup = await group('美术分组', 'designer');
+    const { user } = await get('/session', 'designer');
+    const own = await upload(both, { groupId: designerGroup }, project, 'designer');
+    const [ownBoard] = (await doc(own.doc, 'designer')).boards;
+    const lead = (uids) => api('root', 'PATCH', project + '/lead', { uids });
+    await lead([user.id]);
+    const { undoToken } = await edit(
+      { action: 'delete', ids: [a.id, ownBoard.id] },
+      200,
+      'designer'
+    );
+    await restore(undoToken, 409); // Even the workspace administrator cannot claim another user's grant.
+    await lead([]);
+    await restore(undoToken, 403, 'designer');
+    await api('root', 'PATCH', `${project}/members/${user.id}`, { role: 'viewer' });
+    await restore(undoToken, 403, 'designer');
+    assert.equal(await board(first.doc, a.id), undefined);
+    assert.equal(await board(own.doc, ownBoard.id), undefined);
+    await api('root', 'PATCH', `${project}/members/${user.id}`, { role: 'designer' });
+    await lead([user.id]);
+    assert.deepEqual(await restore(undoToken, 200, 'designer'), { updated: 2 });
+    await lead([]);
+  });
+
+  await t.test('批内一张画板退出当前版本或文件被移除时，其他画板保持隐藏', async (t) => {
+    const { api, get, pack, moved, both, upload, group, doc, confirm, edit, restore, board } =
+      await setupCanvas(t);
+    const temp = await upload(both, { groupId: await group('撤销过期') });
+    const [keep, removed] = (await doc(temp.doc)).boards;
+    const sibling = await upload(both, { groupId: await group('撤销保留') });
+    assert.notEqual(sibling.doc, temp.doc);
+    const [otherBoard] = (await doc(sibling.doc)).boards;
+    const { undoToken } = await edit({
+      ids: [keep.id, removed.id, otherBoard.id],
+      action: 'delete'
+    });
+    await confirm(temp.id);
+    const next = await upload(pack(['A'], 'A', moved, 'full'), { doc: temp.doc, base: temp.id });
+    assert.equal((await doc(temp.doc)).releases[0].id, next.id);
+    await restore(undoToken, 409);
+    assert.deepEqual((await doc(temp.doc)).boards, []);
+    assert.equal(await board(sibling.doc, otherBoard.id), undefined);
+    const removal = await get(`/documents/${temp.doc}/removal`);
+    await api('root', 'DELETE', `/documents/${temp.doc}`, { token: removal.token });
+    await restore(undoToken, 409);
+    assert.equal(await board(sibling.doc, otherBoard.id), undefined);
+  });
+
+  await t.test('从仅有 hidden 标记的旧库升级，保留旧删除，新批次可以跨版本撤销', async (t) => {
+    const { data, server, pack, moved, both, upload, group, doc, edit, restore, confirm } =
+      await setupCanvas(t);
+    const legacyGroup = await group('升级前分组');
+    const legacy = await upload(both, { groupId: legacyGroup });
+    const [old, visible] = (await doc(legacy.doc)).boards;
+    const prior = await edit({ ids: [old.id], action: 'delete' });
+    await server.stop();
+    const db = new DatabaseSync(path.join(data, 'studio.sqlite'));
+    try {
+      // Reproduce the previous schema with existing hidden metadata and no undo records.
+      db.exec('DROP TABLE canvas_board_deletions');
+    } finally {
+      db.close();
+    }
+    await server.start();
+    const after = await doc(legacy.doc);
+    assert.equal(after.hasHiddenBoards, true);
+    assert.deepEqual(after.boards, [visible]);
+    await restore(prior.undoToken, 409);
+    const fresh = await edit({ ids: [visible.id], action: 'delete' });
+    await confirm(legacy.id);
+    const next = await upload(pack(['A', 'B'], 'B', moved, 'full'), {
+      doc: legacy.doc,
+      base: legacy.id
+    });
+    assert.notEqual(next.id, legacy.id);
+    assert.deepEqual(await restore(fresh.undoToken), { updated: 1 });
+    const restored = await doc(legacy.doc);
+    assert.equal(restored.hasHiddenBoards, true);
+    assert.deepEqual(
+      restored.boards.map((item) => [item.id, item.groupIds]),
+      [[visible.id, [legacyGroup]]]
     );
   });
 });

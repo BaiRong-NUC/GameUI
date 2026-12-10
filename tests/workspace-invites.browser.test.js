@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { chromium } from 'playwright-core';
 import { service } from './service.js';
-import { openCanvasDocument, openReviewPanel } from './canvas-sidebar.js';
+import { openCanvasBoard, openReviewPanel } from './canvas-sidebar.js';
 import { boardMoveFixture } from './scope-fixture.js';
 import { checkIntegratedDelivery } from './integrated-delivery.js';
 import { checkCommentNavigation } from './browser-comment-navigation.js';
@@ -222,7 +222,7 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
   );
   await chooseProject(member, '项目 B');
   await member.getByText('远山 · 访客', { exact: true }).waitFor();
-  await openCanvasDocument(member);
+  await openCanvasBoard(member);
   await openReviewPanel(member, '图层与切图');
   await member.getByText('项目 B 已发布资料', { exact: true }).waitFor();
   await shot(member, '09-member-project-b');
@@ -241,7 +241,7 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
   const authors = member.getByLabel('按用户筛选');
   await authors.selectOption({ label: '远山' });
   await chooseProject(member, '项目 B');
-  await openCanvasDocument(member);
+  await openCanvasBoard(member);
   await openReviewPanel(member, '图层与切图');
   await member.getByRole('tab', { name: /^评论/ }).click();
   await member.getByText('此画板暂无标注。').waitFor();
@@ -249,7 +249,7 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
   assert.equal(await member.locator('.pin, .comment-row, .overlay .annotation').count(), 0);
   await shot(member, '17-project-b-empty-comments');
   await chooseProject(member, '项目 A');
-  await openCanvasDocument(member);
+  await openCanvasBoard(member);
   await openReviewPanel(member, '图层与切图');
   await member.getByRole('button', { name: /定位第 35 条评论/ }).waitFor();
   assert.equal(await authors.inputValue(), '');
@@ -309,10 +309,18 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
   await admin.getByText('远山 → 远山美术', { exact: true }).waitFor();
   for (const width of [1280, 360]) {
     await admin.setViewportSize({ width, height: 800 });
-    const card = dialog.getByRole('article');
-    const bounds = await card.boundingBox();
-    const actions = await card.locator('.name-request-actions').boundingBox();
-    const title = await card.getByRole('heading').boundingBox();
+    // The inbox can replace this card during a live refresh. Measure one rendered instance.
+    const { bounds, actions, title } = await dialog
+      .getByRole('article')
+      .locator('.name-request-actions')
+      .evaluate((controls) => {
+        const card = controls.closest('article');
+        return {
+          bounds: card.getBoundingClientRect().toJSON(),
+          actions: controls.getBoundingClientRect().toJSON(),
+          title: card.querySelector('h3').getBoundingClientRect().toJSON()
+        };
+      });
     assert.ok(actions.x > bounds.x && actions.x + actions.width < bounds.x + bounds.width);
     assert.ok(
       actions.y >= title.y + title.height && actions.y + actions.height < bounds.y + bounds.height

@@ -298,15 +298,19 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   await click(root, '查看项目成员，共 2 人');
   await dialog.locator('.person-line').getByText('root', { exact: true }).waitFor();
   await click(root, '关闭');
-  assert.equal((await artist.request.delete(`/api/documents/${first.doc}`)).status(), 403);
-  assert.equal(
-    await peer.getByRole('button', { name: '删除文件 登录页.png · #1 · 另一名称的管理员' }).count(),
-    0
-  );
-  await root.locator('.canvas-board-row .file-more').first().click();
-  await click(root, '删除文件 登录页.png · #1 · 另一名称的管理员');
-  await dialog.getByText(/3 个交付版本/).waitFor();
-  await click(root, '确认删除文件');
+  const documentUrl = `/api/documents/${first.doc}`;
+  const impact = await root.request.get(documentUrl + '/removal');
+  assert.equal(impact.status(), 200);
+  const documentImpact = await impact.json();
+  assert.equal(documentImpact.id, first.doc);
+  assert.equal(documentImpact.versions, 3);
+  assert.ok(documentImpact.token);
+  const confirmation = { data: { token: documentImpact.token } };
+  assert.equal((await artist.request.get(documentUrl + '/removal')).status(), 403);
+  assert.equal((await artist.request.delete(documentUrl, confirmation)).status(), 403);
+  assert.equal((await root.request.delete(documentUrl, confirmation)).status(), 200);
+  assert.equal((await root.request.get(documentUrl + '/removal')).status(), 404);
+  await root.reload();
   await root.getByRole('heading', { name: '项目还没有可查看的交付' }).waitFor();
   assert.equal((await root.request.get(`/api/releases/${sourceId}`)).status(), 404);
   assert.equal((await root.request.get(`/api/releases/${imported.id}`)).status(), 404);
@@ -549,13 +553,25 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   );
   await peer.reload();
   await click(peer, '返回项目画布');
-  await click(peer, '删除文件 登录页.png · #2 · root');
+  await peer
+    .locator('.file-line')
+    .getByRole('button', { name: '删除文件 登录页.png · #2 · root', exact: true })
+    .click();
   await peer
     .getByRole('dialog')
     .getByText(/0 个交付版本/)
     .waitFor();
-  await click(peer, '确认删除文件');
+  const [removedDoc] = await Promise.all([
+    peer.waitForResponse(
+      (response) =>
+        response.request().method() === 'DELETE' &&
+        new URL(response.url()).pathname === `/api/documents/${ownDoc.doc}`
+    ),
+    click(peer, '确认删除文件')
+  ]);
+  assert.equal(removedDoc.status(), 200);
   await peer.getByRole('dialog').waitFor({ state: 'hidden' });
+  assert.equal((await root.request.get(`/api/documents/${ownDoc.doc}/removal`)).status(), 404);
   assert.equal((await root.request.get(`/api/releases/${ownDoc.id}`)).status(), 404);
   await peer.goto('/');
   await peer.locator('.library-card').first().waitFor();

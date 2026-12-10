@@ -1,14 +1,12 @@
-export function documentRows(page, name) {
-  const rows = page.locator('.canvas-board-row');
-  return name
-    ? rows.filter({ has: page.getByText(`打开设计文件 ${name}`, { exact: true }) })
-    : rows;
-}
-
-export async function openCanvasDocument(page, name) {
-  const row = documentRows(page, name).first();
-  await row.getByRole('button', { name: /的更多操作$/ }).click();
-  await row.getByRole('button', { name: /^打开设计文件 / }).click();
+export async function openCanvasBoard(page, boardId) {
+  const card =
+    boardId == null
+      ? page.locator('.doc-artboard').first()
+      : page.locator(`.doc-artboard[data-board-id="${boardId}"]`);
+  const id = await card.getAttribute('data-board-id');
+  await card.dblclick();
+  await page.waitForURL((url) => url.searchParams.get('board') === id);
+  await page.locator('.review-surface').waitFor();
 }
 
 export async function openReviewPanel(page, name) {

@@ -102,7 +102,15 @@ function flyout(parent, label, populate, choose) {
   return row;
 }
 
-export function boardActions({ project, getDocs, getGroups, getSelection, reload, drawer }) {
+export function boardActions({
+  project,
+  getDocs,
+  getGroups,
+  getSelection,
+  getHistory,
+  reload,
+  drawer
+}) {
   const base = `/projects/${project.id}`;
   const canUpload = project.permissions.includes('upload');
   const pendingPastes = new Map();
@@ -178,8 +186,20 @@ export function boardActions({ project, getDocs, getGroups, getSelection, reload
     busy = true;
     try {
       if (action === 'paste') await paste(ids, extra.groupId);
-      else await api(`${base}/canvas-boards`, { ...selection, action, ...extra }, 'PUT');
+      else {
+        const history = action === 'delete' && getHistory();
+        const result = await api(
+          `${base}/canvas-boards`,
+          { ...selection, action, ...extra },
+          'PUT'
+        );
+        if (history && result.undoToken) {
+          history.push({ undoToken: result.undoToken });
+          if (history.length > 100) history.shift();
+        }
+      }
       if (dialog?.isConnected && dialog.closest('dialog[open]')) close();
+      if (action === 'delete' && drawer.open) drawer.close();
       if (!events.signal.aborted) await reload();
       if (!events.signal.aborted) {
         const count = `${ids.length} 个画板`;
@@ -189,7 +209,7 @@ export function boardActions({ project, getDocs, getGroups, getSelection, reload
             move: `已移动 ${count}`,
             add: `已将 ${count} 添加至分组`,
             paste: `已粘贴 ${count}`,
-            delete: `已删除 ${count}`
+            delete: `已删除 ${count}，可在画布右下角撤销`
           }[action]
         );
       }
