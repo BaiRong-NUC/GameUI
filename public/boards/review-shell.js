@@ -1,8 +1,10 @@
 import { api, button, el, handle, image, input, notice } from '../shared/ui.js';
+import { actionMenu } from '../shared/action-menu.js';
 import { assetUrl } from '../assets/asset-info.js';
 import { boardComments, commentAuthorColor } from '../comments/board-comments.js';
 import { createCanvasView } from './canvas-view.js';
-import { measureRegion, reviewProperties } from './review-properties.js';
+import { reviewProperties } from './review-properties.js';
+import { measureRegion } from './review-measure.js';
 import { reviewSlices } from './review-slices.js';
 import { pixelLoupe } from './review-loupe.js';
 import { signature } from '../identity/signature.js';
@@ -55,14 +57,18 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
   shell.append(treeToggle);
   treeToggle.setAttribute('aria-expanded', tree.checkVisibility({ visibilityProperty: true }));
   inspect.className = code.className = 'review-tab';
-  top.append(
-    back,
-    el('strong', board.name),
-    inspect,
-    code,
-    controls,
-    button('文件管理', () => openDesign(doc.id))
+  const more = el('button', '···', 'review-more');
+  more.type = 'button';
+  more.title = '更多操作';
+  more.setAttribute('aria-label', more.title);
+  const fileMenu = actionMenu(more, 'review-file-menu');
+  fileMenu.append(
+    button('文件管理', () => {
+      fileMenu.hidePopover();
+      return openDesign(doc.id);
+    })
   );
+  top.append(back, el('strong', board.name), inspect, code, controls, more, fileMenu);
   const search = input('boards', 'search');
   search.placeholder = '搜索画板';
   search.setAttribute('aria-label', '搜索画板');
@@ -181,7 +187,8 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
     label: zoomLabel,
     getVersion: () => board,
     isDrawing: () => mode === 'mark',
-    isOverview: () => true
+    isOverview: () => true,
+    onPanStart: () => hover(null)
   });
   function position(node, r) {
     for (const [key, v] of Object.entries({
@@ -193,7 +200,7 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
       node.style[key] = `${100 * v}%`;
   }
   function measure() {
-    measureRegion(overlay, board, layer, hovered, inspectable, properties.length, position);
+    measureRegion(overlay, board, layer, hovered, properties.length, position);
   }
   const properties = reviewProperties(board, measure);
   const archive = row.items.find((i) => i.kind === 'archive');
@@ -209,12 +216,15 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
     (l) => !l.hidden && !l.helper && l.width > 0 && l.height > 0
   );
   const represented = new Set(layers.map((l) => String(l.sliceKey ?? l.layerId)));
-  const inspectable = [...layers, ...slices.filter((s) => !represented.has(String(s.key)))].sort(
-    (a, b) =>
-      a.width * a.height - b.width * b.height ||
-      Number(a.type === 'group') - Number(b.type === 'group') ||
-      (a.zOrder ?? 0) - (b.zOrder ?? 0)
-  );
+  // Photoshop numbers painted layers front to back. A smaller copy behind a layer
+  // can have nearly identical bounds, as with the two car layers on the home board.
+  const hasPaintOrder = (item) => item.type !== 'group' && Number.isFinite(item.zOrder);
+  const stackedLayers = layers.filter(hasPaintOrder).sort((a, b) => a.zOrder - b.zOrder);
+  const area = (item) => item.width * item.height;
+  const regions = [
+    ...layers.filter((item) => !hasPaintOrder(item)),
+    ...slices.filter((s) => !represented.has(String(s.key)))
+  ].sort((a, b) => area(a) - area(b) || Number(a.type === 'group') - Number(b.type === 'group'));
   const slicePanel = reviewSlices(
     row,
     board,
@@ -317,13 +327,44 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
     controls.append(control);
     buttons.set(key, control);
   }
-  const fit = button('适配', view.fit);
+  const zoomButton = el('button', null, 'review-zoom');
+  zoomButton.type = 'button';
+  zoomButton.title = '缩放比例';
+  zoomButton.append(zoomLabel);
+  const zoomMenu = actionMenu(zoomButton, 'review-zoom-menu');
+  const zoomBy = (factor) => view.zoom(view.getScale() * factor);
+  function zoomOption(label, action) {
+    const option = button(label, () => {
+      zoomMenu.hidePopover();
+      action();
+    });
+    zoomMenu.append(option);
+    return option;
+  }
+  zoomOption('放大', () => zoomBy(1.2)).append(el('kbd', 'Ctrl +'));
+  zoomOption('缩小', () => zoomBy(1 / 1.2)).append(el('kbd', 'Ctrl −'));
+  zoomMenu.append(el('hr'));
+  const presets = [400, 200, 150, 100, 50, 25];
+  const presetButtons = presets.map((pct) => zoomOption(`${pct}%`, () => view.zoom(pct / 100)));
+  zoomMenu.addEventListener('beforetoggle', (e) => {
+    if (e.newState === 'open')
+      presetButtons.forEach((b, i) =>
+        b.setAttribute('aria-pressed', view.getScale() === presets[i] / 100)
+      );
+  });
   controls.append(
-    button('−', () => view.zoom(view.getScale() / 1.2)),
-    zoomLabel,
-    button('+', () => view.zoom(view.getScale() * 1.2)),
-    fit
+    button('−', () => zoomBy(1 / 1.2)),
+    zoomButton,
+    zoomMenu,
+    button('+', () => zoomBy(1.2)),
+    button('适配', view.fit)
   );
+  function showSide(visible) {
+    if (side.hidden === !visible) return;
+    // The canvas normally refits on resize. Keep its origin and scale under the pointer.
+    view.restore(view.snapshot());
+    side.hidden = !visible;
+  }
   function setMode(next) {
     mode = next;
     hovered = null;
@@ -336,6 +377,8 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
     code.setAttribute('aria-pressed', mode === 'code');
     inspect.setAttribute('aria-pressed', mode !== 'code');
     const styles = mode === 'inspect' || mode === 'code';
+    showSide(mode !== 'loupe');
+    if (!styles) properties.close?.();
     properties.panel.hidden = !styles;
     history.hidden = mode !== 'history';
     sliceBoxes.hidden = slicePanel.hidden = mode !== 'slices';
@@ -350,19 +393,22 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
     if (mode === 'mark') notice('点击画板选择评论位置');
   }
   function point(e) {
-    const r = surface.getBoundingClientRect(),
-      x = Math.min(
-        board.width - 1,
-        Math.max(0, Math.floor(((e.clientX - r.left) * board.width) / r.width))
-      ),
-      y = Math.min(
-        board.height - 1,
-        Math.max(0, Math.floor(((e.clientY - r.top) * board.height) / r.height))
-      );
-    return { x, y };
+    const r = surface.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX >= r.right || e.clientY < r.top || e.clientY >= r.bottom)
+      return null;
+    return {
+      x: Math.floor(((e.clientX - r.left) * board.width) / r.width),
+      y: Math.floor(((e.clientY - r.top) * board.height) / r.height)
+    };
   }
-  function hit({ x, y }) {
-    return inspectable.find((l) => x >= l.x && y >= l.y && x < l.x + l.width && y < l.y + l.height);
+  function hit(point) {
+    if (!point) return null;
+    const { x, y } = point;
+    const contains = (l) => x >= l.x && y >= l.y && x < l.x + l.width && y < l.y + l.height;
+    const front = stackedLayers.find(contains);
+    const region = regions.find(contains);
+    if (front && (!region || area(front) <= area(region))) return front;
+    return region ?? null;
   }
   function hover(next) {
     if (next === hovered) return;
@@ -370,28 +416,36 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
     measure();
   }
   surface.onpointermove = (e) => {
-    if (e.pointerType !== 'touch' && !e.buttons && ['inspect', 'code'].includes(mode))
+    if (
+      e.pointerType !== 'touch' &&
+      !e.buttons &&
+      !view.isPanning() &&
+      ['inspect', 'code'].includes(mode)
+    )
       hover(e.target.closest('.pin') ? null : hit(point(e)));
   };
   surface.onpointerleave = () => {
     if (hovered) hover(null);
   };
-  surface.onclick = (e) => {
-    if (e.target.closest('.pin') || view.suppressContextMenu()) return;
-    const { x, y } = point(e);
+  viewport.onclick = (e) => {
+    if (e.target.closest('.pin') || view.isPanning() || view.suppressContextMenu()) return;
+    const location = point(e);
     if (mode === 'mark') {
-      pendingPoint = { x, y };
+      if (!location) return;
+      pendingPoint = location;
       composer.hidden = false;
       text.focus();
       const point = el('i', null, 'review-comment-point');
-      position(point, { x, y, width: 0, height: 0 });
+      position(point, { ...location, width: 0, height: 0 });
       overlay.replaceChildren(point);
       return;
     }
     if (!['inspect', 'code'].includes(mode)) return;
-    layer = hit({ x, y });
+    layer = hit(location);
     hovered = null;
-    properties.show(layer, mode === 'code');
+    showSide(!!layer);
+    if (layer) properties.show(layer, mode === 'code');
+    else properties.close?.();
     measure();
   };
   viewport.onpointermove = (e) => {
@@ -400,12 +454,21 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
   viewport.onpointerleave = lens.hide;
   function key(e) {
     if (
+      e.defaultPrevented ||
       e.target.closest('textarea,input,select,[contenteditable=true]') ||
-      e.ctrlKey ||
-      e.metaKey ||
+      document.querySelector('dialog[open]') ||
       e.altKey
     )
       return;
+    if (e.ctrlKey || e.metaKey) {
+      if (['+', '=', '-', 'Add', 'Subtract'].includes(e.key)) {
+        e.preventDefault();
+        if (zoomMenu.matches(':popover-open')) zoomMenu.hidePopover();
+        zoomBy(e.key === '-' || e.key === 'Subtract' ? 1 / 1.2 : 1.2);
+      }
+      return;
+    }
+    if (shell.querySelector(':popover-open')) return;
     if (e.key.toLowerCase() === 'n' && buttons.has('mark')) setMode('mark');
     else if (e.key === 'Escape') setMode('inspect');
   }
@@ -415,6 +478,7 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
   comments.refresh().catch((e) => notice(e.message));
   const destroy = () => {
     window.removeEventListener('keydown', key);
+    properties.close?.();
     view.destroy();
   };
   return Object.assign(destroy, {

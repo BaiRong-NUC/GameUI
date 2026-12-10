@@ -1,4 +1,4 @@
-import { layerMetadata } from './layers.js';
+import { layerAppearance, layerMetadata } from './layers.js';
 import { readDesignScale } from './design-scale.js';
 import { readSource } from './source.js';
 import { textMetadata } from './text-metadata.js';
@@ -284,13 +284,9 @@ async function parse() {
             name: native ? String(t.name || '文字') : 'text_' + t.layerId,
             ...(native
               ? {
-                  ...(t.styleDetails &&
-                    typeof t.styleDetails === 'object' && { styleDetails: t.styleDetails }),
+                  ...layerAppearance(t),
                   parentId: t.parentId,
                   depth: t.depth,
-                  ...(Number.isFinite(t.opacity) &&
-                    t.opacity >= 0 &&
-                    t.opacity <= 1 && { opacity: t.opacity }),
                   hidden: !!t.hidden,
                   zOrder: t.zOrder,
                   alignment: String(t.alignment || '')

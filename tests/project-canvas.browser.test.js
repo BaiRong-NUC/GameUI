@@ -96,6 +96,7 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   async function upload(name, marked) {
     const label = {
       layerId: 20,
+      zOrder: 0,
       name: '副标题',
       x: 24,
       y: 20,
@@ -116,12 +117,35 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
       height: 180,
       preview: 'previews/a.png',
       layers: [
+        {
+          layerId: 19,
+          zOrder: 1,
+          type: 'smart-object',
+          name: '按钮底图',
+          x: 12,
+          y: 12,
+          width: 96,
+          height: 40
+        },
+        {
+          layerId: 18,
+          zOrder: 2,
+          type: 'smart-object',
+          name: '底图副本',
+          x: 13,
+          y: 13,
+          width: 94,
+          height: 38
+        },
         { layerId: 40, type: 'group', name: '按钮区域', x: 10, y: 100, width: 100, height: 64 },
         {
           layerId: 41,
           parentId: 40,
           type: 'shape',
           name: 'Home 图标',
+          shapeRadii: { topLeft: 1, topRight: 2, bottomRight: 3, bottomLeft: 4 },
+          vectorFill: { color: { red: 58, grain: 24, blue: 8 } },
+          fillOpacity: 0.65,
           x: 22,
           y: 113,
           width: 28,
@@ -450,20 +474,93 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   assert.equal(await page.locator('.review-hover-line').count(), 4);
   assert.equal(await page.locator('.review-selection').count(), 0);
   await page.mouse.click(b.x + b.width / 2, b.y + b.height / 6);
-  await page.locator('.review-props dd').getByText('Play', { exact: true }).first().waitFor();
-  assert.equal(await page.locator('.review-guide').count(), 4);
-  await page.getByLabel('选择开发平台').selectOption('mini');
-  await page.locator('.review-guide').getByText('150rpx', { exact: true }).first().waitFor();
-  await page.screenshot({ path: path.join(dir, 'inspect.png') });
-  await page.getByLabel('选择开发平台').selectOption('pixel');
+  const properties = page.locator('.review-properties');
+  await properties.getByText('50.00%', { exact: true }).waitFor();
+  const selection = page.locator('.review-selection');
+  assert.deepEqual(await selection.locator('b').allTextContents(), ['36pt', '11pt']);
+  assert.equal(await page.locator('.review-guide').count(), 0);
+  const snippet = properties.locator('pre code');
+  assert.match(await snippet.innerText(), /UILabel/);
+  assert.ok((await snippet.locator('span').count()) > 1);
+  await properties.getByRole('button', { name: '代码语言，Objective-C' }).click();
+  await properties.getByRole('button', { name: 'Swift', exact: true }).click();
+  const swift = await snippet.textContent();
+  assert.match(swift, /let label = UILabel\(\)/);
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: (text) => {
+          window.copiedSnippet = text;
+        }
+      }
+    })
+  );
+  await properties.getByRole('button', { name: '复制代码' }).click();
+  assert.equal(await page.evaluate(() => window.copiedSnippet), swift);
+  await page.mouse.move(b.x + (b.width * 15) / 120, b.y + (b.height * 30) / 180);
+  assert.equal(await page.locator('.review-hover').getAttribute('data-layer-name'), '按钮底图');
+  assert.deepEqual(await page.locator('.review-guide b').allTextContents(), [
+    '6pt',
+    '6pt',
+    '4pt',
+    '5pt'
+  ]);
+  assert.equal(await page.locator('.review-hover-line').count(), 0);
+  await page.getByRole('button', { name: '选择开发平台' }).click();
+  await page.getByRole('spinbutton', { name: '目标宽度' }).fill('240');
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await selection.locator('b').allTextContents(), ['36pt', '11pt']);
+  const choosePlatform = async (key) => {
+    await page.getByRole('button', { name: '选择开发平台' }).click();
+    const form = page.getByRole('form', { name: '开发平台设置' });
+    await form.locator(`label:has(input[value="${key}"])`).click();
+    await form.getByRole('button', { name: '确定' }).click();
+  };
+  await choosePlatform('mini');
+  await selection.getByText('450rpx', { exact: true }).waitFor();
+  await choosePlatform('pixel');
   await page.mouse.click(b.x + (b.width * 30) / 120, b.y + (b.height * 120) / 180);
-  await page.locator('.review-props dd').getByText('Home 图标', { exact: true }).waitFor();
+  await properties.getByText('Home 图标', { exact: true }).waitFor();
+  await properties.getByText('100.00%', { exact: true }).waitFor();
+  assert.deepEqual(await properties.locator('.review-style-corners span').allTextContents(), [
+    '1px',
+    '2px',
+    '4px',
+    '3px'
+  ]);
+  const fill = properties.getByRole('button', { name: /选择颜色格式/ });
+  await fill.click();
+  const formats = properties.locator('.review-color-menu:popover-open');
+  assert.equal(await formats.getByRole('button').count(), 5);
+  await formats.getByRole('button', { name: /AHEX/ }).click();
+  assert.match(await fill.innerText(), /#A63A1808/);
+  await fill.click();
+  await formats.getByRole('button', { name: /HEXA/ }).click();
+  assert.match(await fill.innerText(), /#3A1808A6/);
+  await fill.click();
+  await properties.getByRole('heading', { name: '颜色', exact: true }).click();
+  assert.equal(await formats.count(), 0);
+  await page.mouse.move(b.x + (b.width * 15) / 120, b.y + (b.height * 105) / 180);
   assert.deepEqual(await page.locator('.review-guide b').allTextContents(), [
     '12px',
     '60px',
     '13px',
     '27px'
   ]);
+  await page.screenshot({ path: path.join(dir, 'inspect.png') });
+  await page.locator('.review-viewport').click({ position: { x: 4, y: 5 } });
+  assert.equal(await properties.isVisible(), false);
+  assert.equal(await selection.count(), 0);
+  assert.deepEqual(await image.boundingBox(), b);
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 6);
+  await properties.getByText('50.00%', { exact: true }).waitFor();
+  await page.getByTitle('缩放比例').click();
+  await page.getByRole('button', { name: '150%', exact: true }).click();
+  assert.equal(await page.getByTitle('缩放比例').innerText(), '150%');
+  await page.keyboard.press('Control+-');
+  assert.equal(await page.getByTitle('缩放比例').innerText(), '125%');
+  await page.getByRole('button', { name: '适配', exact: true }).click();
   await page.getByRole('button', { name: '切图下载' }).click();
   await page.getByText('当前画板没有切图').waitFor();
   await page.getByRole('button', { name: '吸管' }).click();

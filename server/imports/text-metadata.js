@@ -1,4 +1,59 @@
 const hex = (v) => typeof v === 'string' && /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(v);
+
+function textMetrics(style, scale = 1) {
+  return {
+    ...(Number.isFinite(style.tracking) && { tracking: style.tracking }),
+    ...(style.autoLeading === true
+      ? { autoLeading: true }
+      : Number.isFinite(style.leading) && { leading: style.leading * scale }),
+    ...(Number.isFinite(style.verticalAlignment) && { verticalAlignment: style.verticalAlignment }),
+    ...(typeof style.verticalAlignment === 'string' &&
+      style.verticalAlignment.trim() && {
+        verticalAlignment: style.verticalAlignment.trim().slice(0, 60)
+      })
+  };
+}
+
+export function psdTextMetadata(data) {
+  const text = data.text || '';
+  const scale = Math.hypot(data.transform?.[2] ?? 0, data.transform?.[3] ?? 1);
+  function fields(style) {
+    const rgb = style.fillColor;
+    const bytes = rgb && [rgb.r, rgb.g, rgb.b];
+    if (bytes && Number.isFinite(rgb.a) && rgb.a !== 255) bytes.push(rgb.a);
+    return {
+      font: style.font?.name,
+      fontSize: Number.isFinite(style.fontSize) ? style.fontSize * scale : undefined,
+      color: bytes?.every(Number.isFinite)
+        ? '#' +
+          bytes
+            .map((n) =>
+              Math.round(Math.max(0, Math.min(255, n)))
+                .toString(16)
+                .padStart(2, '0')
+            )
+            .join('')
+        : undefined
+    };
+  }
+  const runs = [];
+  let from = 0;
+  for (const run of data.styleRuns || []) {
+    const to = Math.min(text.length, from + run.length);
+    const style = { ...data.style, ...run.style };
+    if (to > from) runs.push({ from, to, ...fields(style), ...textMetrics(style, scale) });
+    from = to;
+  }
+  return {
+    type: 'text',
+    text,
+    alignment: data.paragraphStyle?.justification,
+    ...(data.verticalAlignment != null && { verticalAlignment: data.verticalAlignment }),
+    ...fields({ ...data.style, ...data.styleRuns?.[0]?.style }),
+    ...textMetrics(data.style || {}, scale),
+    ...(runs.length && { textStyles: runs })
+  };
+}
 export function textMetadata(b) {
   const text = String(b.text ?? '');
   const strokeWidth =
@@ -29,11 +84,8 @@ export function textMetadata(b) {
       font: String(s.font || '').slice(0, 120),
       fontSize: s.fontSize,
       color: s.color,
-      ...(Number.isFinite(s.tracking) && { tracking: s.tracking }),
-      ...(s.autoLeading === true
-        ? { autoLeading: true }
-        : Number.isFinite(s.leading) && { leading: s.leading })
+      ...textMetrics(s)
     };
   });
-  return { text, strokeWidth, strokeColor, textStyles };
+  return { text, strokeWidth, strokeColor, textStyles, ...textMetrics(b) };
 }

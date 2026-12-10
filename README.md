@@ -50,7 +50,7 @@ npm ci --omit=dev --include=optional
 
 ## Photoshop 面板交付
 
-在网页的「项目库」点击「下载 Photoshop 插件」。Windows 上解压 `GameUI-Delivery.zip`，将包含 `manifest.json` 的 `GameUI-Delivery` 文件夹拖进 Photoshop 安装目录的 `Plug-ins` 文件夹。保存工作并重启 Photoshop，从「增效工具 → GameUI 交付」打开面板。使用 Creative Cloud 的团队也可以通过 `photoshop/GameUI-Delivery.ccx` 安装。插件要求 Photoshop 24.4 或更高版本。
+Windows 上解压 `GameUI-Delivery.zip`，将包含 `manifest.json` 的 `GameUI-Delivery` 文件夹拖进 Photoshop 安装目录的 `Plug-ins` 文件夹。保存工作并重启 Photoshop，从「增效工具 → GameUI 交付」打开面板。使用 Creative Cloud 的团队也可以通过 `photoshop/GameUI-Delivery.ccx` 安装。插件要求 Photoshop 24.4 或更高版本。
 
 - 在「上传」页填写工作台局域网 IP（默认端口 3211）或完整网址，用工作台账号登录并选择项目。「分组」默认是未分组，点开可选择或新建自己的文件夹。上传时每个画板按自己的名称追加到所选分组。首次上传创建同名设计文件，重传更新当前草稿，已确认的交付会保留并追加新版。多选画板会分别投递。无画板的 PSD、PSB 按当前文档名上传整图。保存 Photoshop 设计稿后，面板自动刷新项目和文件。解析完成后可查看设计或点击「通知项目成员」，将此次更新发送至项目其他成员的工作台信箱。
 

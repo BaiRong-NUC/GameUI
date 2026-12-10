@@ -10,6 +10,35 @@ export function pluginSliceMode(slice) {
   return slice.mode;
 }
 
+// Both Photoshop's action descriptor and ag-psd can supply the four measured corners.
+export function shapeMetadata({ vectorFill, vectorStroke, shapeRadii }) {
+  const corners = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft'].map((key) => {
+    const v = shapeRadii?.[key];
+    if ((v?._unit && v._unit !== 'pixelsUnit') || (v?.units && v.units !== 'Pixels'))
+      return undefined;
+    return v?._value ?? v?.value ?? v;
+  });
+  return {
+    ...(vectorFill && typeof vectorFill === 'object' && { vectorFill }),
+    ...(vectorStroke && typeof vectorStroke === 'object' && { vectorStroke }),
+    ...(corners.every((n) => Number.isFinite(n) && n >= 0) && { cornerRadii: corners })
+  };
+}
+
+export function layerAppearance(layer) {
+  return {
+    ...(layer.styleDetails &&
+      typeof layer.styleDetails === 'object' && { styleDetails: layer.styleDetails }),
+    ...(Number.isFinite(layer.globalAngle) && { globalAngle: layer.globalAngle }),
+    ...(Number.isFinite(layer.fillOpacity) &&
+      layer.fillOpacity >= 0 &&
+      layer.fillOpacity <= 1 && { fillOpacity: layer.fillOpacity }),
+    ...(Number.isFinite(layer.opacity) &&
+      layer.opacity >= 0 &&
+      layer.opacity <= 1 && { opacity: layer.opacity })
+  };
+}
+
 export function layerMetadata(layers, width, height, native = false) {
   if (!Array.isArray(layers)) throw Error('普通图层清单无效');
   const seen = new Set();
@@ -35,13 +64,10 @@ export function layerMetadata(layers, width, height, native = false) {
           : 'layer',
       ...(native
         ? {
-            ...(layer.styleDetails &&
-              typeof layer.styleDetails === 'object' && { styleDetails: layer.styleDetails }),
+            ...layerAppearance(layer),
+            ...(layer.type === 'shape' && shapeMetadata(layer)),
             parentId: layer.parentId,
             depth: layer.depth,
-            ...(Number.isFinite(layer.opacity) &&
-              layer.opacity >= 0 &&
-              layer.opacity <= 1 && { opacity: layer.opacity }),
             hidden: !!layer.hidden,
             zOrder: layer.zOrder
           }

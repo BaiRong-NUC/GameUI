@@ -1,0 +1,152 @@
+.review-code {
+  min-width: 0;
+  padding-block: 20px 12px;
+  border-top: 1px solid var(--rule, #eceef2);
+}
+
+.review-code-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.review-code .review-code-title {
+  margin: 0;
+  color: #303342;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.review-code .review-code-language {
+  width: auto;
+  min-height: 32px;
+  padding: 4px 2px;
+  border: 0;
+  color: #292c35;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  align-content: center;
+}
+
+.review-code button.review-code-language {
+  cursor: pointer;
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.review-code button.review-code-language::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  border: solid #747782;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+
+.review-code button.review-code-language[aria-expanded='true']::after {
+  margin-top: 3px;
+  transform: rotate(225deg);
+}
+
+.review-code-menu.action-menu {
+  width: 190px;
+  padding: 5px;
+  border: 1px solid #e2e3e6;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 8px 24px #222a3a12;
+}
+
+.review-code-menu button {
+  display: block;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 24px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  text-align: left;
+  color: #343641;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.review-code-menu button:is(:hover, :focus-visible) {
+  background: #f1f2f5;
+}
+
+.review-code .review-code-copy {
+  min-height: 32px;
+  margin-inline-start: auto;
+  padding: 5px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: #e1ebff;
+  color: #265fc9;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.review-code .review-code-copy:hover {
+  background: #cfdeff;
+}
+
+.review-code button:focus-visible {
+  outline: 2px solid #3978e6;
+  outline-offset: 2px;
+}
+
+.review-code pre.review-code-pre {
+  margin: 30px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #18191d;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  font:
+    12px/1.8 Consolas,
+    'SFMono-Regular',
+    monospace;
+}
+
+.review-code-pre code {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+}
+
+.review-code-string,
+.review-code-operator {
+  color: #24792c;
+}
+
+.review-code-number {
+  color: #bf4015;
+}
+
+.review-code-type,
+.review-code-keyword {
+  color: #8327a0;
+}
+
+.review-code-property {
+  color: #29599b;
+}
+
+.review-code-status {
+  color: #486071;
+  font-size: 12px;
+}
+
+.review-code-status:not(:empty) {
+  margin-top: 6px;
+}

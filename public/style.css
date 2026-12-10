@@ -26,3 +26,7 @@
 @import url('./assets/slice-editor.css');
 @import url('./project-library/storage-dashboard.css');
 @import url('./boards/review.css');
+@import url('./boards/review-platform.css');
+@import url('./boards/review-style.css');
+@import url('./boards/review-code.css');
+@import url('./boards/review-interaction.css');

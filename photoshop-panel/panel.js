@@ -213,6 +213,7 @@ function textInfo(key, item, resolution) {
       };
     });
   const style = styles[0] || {};
+  const vertical = key.verticalAlignment ?? key.VAlign ?? key.textShape?.[0]?.verticalAlignment;
   return {
     ...item,
     text,
@@ -220,7 +221,8 @@ function textInfo(key, item, resolution) {
     font: style.font ?? '',
     fontSize: style.fontSize ?? 0,
     color: style.color ?? '#000000',
-    alignment: key.paragraphStyleRange?.[0]?.paragraphStyle?.align?._value || ''
+    alignment: key.paragraphStyleRange?.[0]?.paragraphStyle?.align?._value || '',
+    ...(vertical != null && { verticalAlignment: vertical._value ?? vertical })
   };
 }
 
@@ -499,6 +501,13 @@ async function renderSelection(doc, selected, scope, file, context, options = {}
     }
   }
   let scanned = 0;
+  let documentAngle;
+  function globalAngle() {
+    // Older hosts can omit this optional document property.
+    return (documentAngle ??= descriptor({ _ref: 'document', _id: doc.id }, 'globalAngle')
+      .then(({ globalAngle }) => globalAngle?._value ?? globalAngle)
+      .catch(() => undefined));
+  }
   for (const owner of owners.values()) {
     const wholeBoard = full || selectedIds.has(owner.id);
     const scanProgress = () =>
@@ -562,7 +571,9 @@ async function renderSelection(doc, selected, scope, file, context, options = {}
             : d.smartObject
               ? 'smart-object'
               : d.hasVectorMask ||
-                  ['solidColor', 'gradientLayer', 'patternLayer'].includes(d.adjustment?.[0]?._obj)
+                  ['solidColor', 'solidColorLayer', 'gradientLayer', 'patternLayer'].includes(
+                    d.adjustment?.[0]?._obj
+                  )
                 ? 'shape'
                 : d.adjustment
                   ? 'adjustment'
@@ -579,8 +590,32 @@ async function renderSelection(doc, selected, scope, file, context, options = {}
           hidden: hidden || !layer.visible,
           ...geometry(rect((children && mark && d.boundsNoEffects) || d.bounds), area)
         };
-        if (d.layerEffects)
+        if (d.layerEffects) {
           item.styleDetails = { ...d.layerEffects, disabled: d.layerFXVisible === false };
+          if (
+            Object.values(d.layerEffects)
+              .flat()
+              .some((fx) => fx?.useGlobalAngle)
+          ) {
+            const angle = d.globalAngle?._value ?? d.globalAngle ?? (await globalAngle());
+            if (Number.isFinite(angle)) item.globalAngle = angle;
+          }
+        }
+        if ((type === 'shape' || type === 'text') && Number.isFinite(d.fillOpacity))
+          item.fillOpacity = d.fillOpacity / 255;
+        if (type === 'shape') {
+          const fill = d.adjustment?.[0];
+          if (['solidColorLayer', 'solidColor', 'gradientLayer'].includes(fill?._obj))
+            item.vectorFill = fill;
+          if (d.AGMStrokeStyleInfo || d.strokeStyle)
+            item.vectorStroke = d.AGMStrokeStyleInfo ?? d.strokeStyle;
+          const origins =
+            d.keyOriginType?.keyDescriptorList ??
+            d.keyOriginType ??
+            d.vectorOrigination?.keyDescriptorList;
+          if (Array.isArray(origins) && origins.length === 1 && !origins[0].keyShapeInvalidated)
+            item.shapeRadii = origins[0].keyOriginRRectRadii;
+        }
         if (d.textKey && item.width && item.height)
           board.texts.push(textInfo(d.textKey, item, doc.resolution));
         else board.layers.push(item);

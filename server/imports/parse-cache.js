@@ -1,6 +1,6 @@
 // Bump when standalone rendering or layer extraction changes. Cached blob hashes are
 // kept alive by the release whose items were built from this exact parse.
-const renderer = 4;
+const renderer = 5;
 
 export function deliveryDigest(parsed, sourceHash, digest) {
   const boards = parsed.artboards.map(({ preview, slices, ...fields }) => ({
@@ -40,7 +40,14 @@ function legacyParse(s, pid, hash, name, digest) {
         (i) =>
           i.kind === 'archive' ||
           (i.kind === 'board' && !i.reviewMarkedOnly && i.layers?.length) ||
-          i.layers?.some((layer) => layer.hidden || /^-[hs]-/i.test(layer.name))
+          i.layers?.some(
+            (layer) =>
+              layer.hidden ||
+              /^-[hs]-/i.test(layer.name) ||
+              layer.type === 'shape' ||
+              layer.type === 'text' ||
+              layer.styleDetails
+          )
       )
     )
       continue;
@@ -135,7 +142,7 @@ export function standaloneCache(s, digest) {
         renderer
       );
       if (row) return JSON.parse(row.parsed);
-      if (renderer === 4) {
+      if (renderer === 5) {
         const legacy = legacyParse(s, pid, hash, name, digest);
         if (legacy) {
           const saved = s.run(

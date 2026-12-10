@@ -6,6 +6,8 @@ import { prepareFrames, publishedName } from './psd-markers.js';
 import { profileChunk } from './psd-color.js';
 import { psdComposite } from './psd-composite.js';
 import { psbInput } from './psb-input.js';
+import { shapeMetadata } from './layers.js';
+import { psdTextMetadata } from './text-metadata.js';
 
 initializeCanvas(
   () => {
@@ -14,7 +16,7 @@ initializeCanvas(
   (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) })
 );
 
-function boardLayers(nodes, board) {
+function boardLayers(nodes, board, globalAngle) {
   const layers = [];
   let syntheticId = -1;
   function walk(nodes, parent, depth = 0) {
@@ -62,32 +64,35 @@ function boardLayers(nodes, board) {
       if (l.mask || l.realMask)
         item.pixelMask = (l.realMask ?? l.mask).disabled ? '已停用' : '已启用';
       if (l.vectorMask) item.vectorMask = l.vectorMask.disable ? '已停用' : '已启用';
+      if ((l.vectorFill || l.text) && Number.isFinite(l.fillOpacity))
+        item.fillOpacity = l.fillOpacity;
+      if (item.type === 'shape') {
+        const origins = l.vectorOrigination?.keyDescriptorList;
+        const origin = origins?.length === 1 && origins[0];
+        Object.assign(
+          item,
+          shapeMetadata({
+            vectorFill: l.vectorFill,
+            vectorStroke: l.vectorStroke,
+            shapeRadii: origin && !origin.keyShapeInvalidated && origin.keyOriginRRectRadii
+          })
+        );
+      }
       if (l.effects) {
         item.styleDetails = l.effects;
+        if (
+          Object.values(l.effects)
+            .flat()
+            .some((fx) => fx?.useGlobalLight)
+        )
+          item.globalAngle = globalAngle;
         item.effects = Object.keys(l.effects)
           .filter((k) => !['disabled', 'scale'].includes(k))
           .join('、');
       }
       if (l.adjustment) item.adjustment = l.adjustment.type;
       if (l.sliceWarning) item.sliceWarning = l.sliceWarning;
-      if (l.text) {
-        const style = l.text.style || {},
-          color = style.fillColor;
-        Object.assign(item, {
-          type: 'text',
-          alignment: l.text.paragraphStyle?.justification,
-          text: l.text.text || '',
-          font: style.font?.name,
-          fontSize: style.fontSize,
-          color:
-            color && 'r' in color
-              ? '#' +
-                [color.r, color.g, color.b]
-                  .map((v) => Math.round(v).toString(16).padStart(2, '0'))
-                  .join('')
-              : undefined
-        });
-      }
+      if (l.text) Object.assign(item, psdTextMetadata(l.text));
       if (l.sliceHelper || parent?.helper) item.helper = true;
       if (!item.helper) layers.push(item);
       if (l.children) walk(l.children, item, depth + 1);
@@ -212,7 +217,7 @@ async function photoshop(bytes, name) {
       reviewMarkedOnly: true,
       preview,
       texts: [],
-      layers: boardLayers(nodes, board),
+      layers: boardLayers(nodes, board, light.angle),
       slices
     });
     advance(boardEnd - completed);

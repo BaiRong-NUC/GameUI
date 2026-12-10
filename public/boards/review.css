@@ -352,8 +352,7 @@
   font-size: 16px;
   margin: 0;
 }
-.canvas-heading span,
-.review-meta {
+.canvas-heading span {
   color: #67738a;
   font-size: 12px;
 }
@@ -581,61 +580,15 @@
   font-size: 12px;
   bottom: calc(100% + 7px);
 }
+.review-surface {
+  box-shadow: none;
+}
 .review-side {
   border-left: 1px solid var(--rule);
   padding: 0 22px 22px;
 }
 .review-side > section:not(.review-properties) {
   padding-top: 20px;
-}
-.review-platform {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  position: relative;
-  min-height: 60px;
-  border-bottom: 1px solid #eceef2;
-  font-size: 13px;
-}
-.review-platform i {
-  width: 12px;
-  height: 17px;
-  border: 1.5px solid currentColor;
-  border-radius: 3px;
-  position: relative;
-}
-.review-platform i:after {
-  content: '';
-  position: absolute;
-  bottom: 2px;
-  left: 3px;
-  right: 3px;
-  border-top: 1px solid;
-}
-.review-platform:after {
-  content: '';
-  margin-left: auto;
-  width: 6px;
-  height: 6px;
-  border: solid #7e838c;
-  border-width: 0 1.5px 1.5px 0;
-  transform: rotate(45deg);
-}
-.review-platform select {
-  position: absolute;
-  inset: 0;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
-}
-.review-platform:focus-within {
-  outline: 2px solid var(--blue);
-  outline-offset: -2px;
-}
-.review-properties > div > h3 {
-  padding-top: 24px;
-  font-weight: 500;
-  margin: 0 0 20px;
 }
 .review-side h3 {
   font-size: 14px;
@@ -649,14 +602,9 @@
 .review-composer textarea {
   width: 100%;
 }
-.review-properties > label,
 .review-scales {
   display: block;
   margin-block: 10px;
-}
-.review-meta {
-  margin: 10px 0 18px;
-  line-height: 1.7;
 }
 .review-props {
   display: grid;
@@ -680,42 +628,8 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.review-props dd.review-pair {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  padding: 0;
-  background: transparent;
-}
-.review-pair span {
-  border-radius: 4px;
-  background: #f7f8fb;
-  padding: 9px;
-}
-.review-properties header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-top: 1px solid var(--rule);
-  padding-top: 12px;
-}
-.review-properties header h3 {
-  margin: 0;
-}
-.review-properties pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  padding: 12px;
-  background: #f5f7fb;
-  border-radius: 7px;
-  color: #354e76;
-  font:
-    12px/1.7 Consolas,
-    monospace;
-}
 .review-selection,
 .review-hover,
-.review-container,
 .review-hover-line,
 .review-guide,
 .review-slice-box,
@@ -726,8 +640,7 @@
 .review-selection {
   border: 1px solid var(--red);
 }
-.review-hover,
-.review-container {
+.review-hover {
   outline: 1px solid #367cff;
   outline-offset: -1px;
 }
