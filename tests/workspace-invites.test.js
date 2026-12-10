@@ -59,6 +59,9 @@ test('工作台邀请注册与跨项目成员管理', async (t) => {
   const { user: owner } = await request(200, 'manager', '/session');
   await server.stop();
   sqlite((db) => {
+    db.exec(`ALTER TABLE users ADD COLUMN loginName TEXT;
+      CREATE UNIQUE INDEX user_login ON users(coalesce(loginName,name));
+      UPDATE users SET loginName='迁移前账号' WHERE name='项目管理'`);
     db.exec(`ALTER TABLE project_leads RENAME TO leads_multi;
       CREATE TABLE project_leads(pid INTEGER PRIMARY KEY, uid INTEGER NOT NULL,
         FOREIGN KEY(pid,uid) REFERENCES members(pid,uid) ON DELETE CASCADE);
@@ -74,6 +77,7 @@ test('工作台邀请注册与跨项目成员管理', async (t) => {
       [[a, 'owner']]
     );
     await request(200, 'manager', '/logout', {});
+    await request(401, 'anon', '/login', { name: '迁移前账号', password });
     await request(200, 'manager', '/login', { name: '项目管理', password });
     assert.deepEqual(await request(200, 'old', `/invites/${old.token}`), {
       name: '项目 A',
@@ -98,13 +102,15 @@ test('工作台邀请注册与跨项目成员管理', async (t) => {
   });
   const generate = async () => (await request(201, 'root', invites, {})).token;
   const accept = (token) => `${invites}/${token}/accept`;
-  await t.test('改名审核与原账号登录，支持纯数字和单字符密码', async () => {
+  await t.test('改名同时更新网页与插件登录，旧名可注册独立账号', async () => {
     const invite = await generate();
     const { id } = await request(201, 'artist', accept(invite), {
       name: 'artist',
       password: '123'
     });
     await request(200, 'artist', '/login', { name: 'artist', password: '123' });
+    await request(201, 'root', projectA + '/members', { uid: id, role: 'designer' });
+    const group = await request(201, 'artist', projectA + '/groups', { name: '署名测试' });
     const r = await request(201, 'artist', '/me/name-request', { name: '美术同事' });
     assert.equal((await request(200, 'artist', '/session')).user.name, 'artist');
     const inbox = '/settings/inbox';
@@ -114,15 +120,30 @@ test('工作台邀请注册与跨项目成员管理', async (t) => {
     await request(200, 'root', inbox + '/' + r.id, { status: 'approved' });
     await request(409, 'root', inbox + '/' + r.id, { status: 'approved' });
     assert.equal((await request(200, 'artist', '/session')).user.name, '美术同事');
+    await request(401, 'anon', '/login', { name: 'artist', password: '123' });
+    await request(401, 'anon', '/photoshop/login', { name: 'artist', password: '123' });
+    await request(200, 'anon', '/photoshop/login', { name: '美术同事', password: '123' });
+    const replacement = await request(201, 'reused-name', accept(await generate()), {
+      name: 'artist',
+      password: '456'
+    });
+    assert.notEqual(replacement.id, id);
+    assert.deepEqual(await request(200, 'reused-name', '/projects'), []);
+    await request(401, 'anon', '/login', { name: 'artist', password: '123' });
+    await request(200, 'reused-name', '/login', { name: 'artist', password: '456' });
+    const groups = await request(200, 'root', projectA + '/groups');
+    const owned = groups.find((g) => g.id === group.id);
+    assert.deepEqual([owned.creatorId, owned.creatorName], [id, '美术同事']);
     await request(409, 'root', '/me/name-request', { name: 'artist' });
     await request(200, 'root', '/me/name-request', { name: '工作台负责人' });
     assert.deepEqual(await request(200, 'root', inbox), []);
-    await request(200, 'root', '/login', { name: '旧库管理员', password });
+    await request(401, 'anon', '/login', { name: '旧库管理员', password });
+    await request(200, 'root', '/login', { name: '工作台负责人', password });
     assert.equal((await request(200, 'root', '/session')).user.name, '工作台负责人');
     await request(200, 'root', '/me/name-request', { name: '旧库管理员' });
     for (const password of ['1', 'a'.repeat(200)]) {
       await request(200, 'root', `/settings/members/${id}/password`, { password }, 'PUT');
-      await request(200, 'artist', '/login', { name: 'artist', password });
+      await request(200, 'artist', '/login', { name: '美术同事', password });
     }
   });
   const token = await generate();

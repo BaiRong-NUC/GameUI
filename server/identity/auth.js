@@ -110,7 +110,7 @@ export function installAuth(app, s) {
     if (++bucket.count > 25) reject(429, '尝试过于频繁，请稍后再试');
     attempts.set(key, bucket);
     const user = s.one(
-      'SELECT * FROM users WHERE coalesce(loginName,name)=? AND removed=0',
+      'SELECT * FROM users WHERE name=? AND removed=0',
       text(req.body.name, '账号')
     );
     if (!user || !validPassword(req.body.password, user.hash)) reject(401, '账号或密码有误');
@@ -126,7 +126,7 @@ export function installAuth(app, s) {
   });
   function registerAccount(data, existingMessage) {
     const name = text(data?.name, '账号');
-    const existing = s.one('SELECT removed FROM users WHERE name=? OR loginName=?', name, name);
+    const existing = s.one('SELECT removed FROM users WHERE name=?', name);
     if (existing)
       reject(409, existing.removed ? '该账号名已停用，请使用其他名称' : existingMessage);
     return s.insert('INSERT INTO users(name,hash) VALUES(?,?)', name, passwordHash(data.password));

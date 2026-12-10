@@ -2,9 +2,11 @@ import { reject, text } from '../infra/storage.js';
 
 export function installNameRequests(app, s) {
   s.transaction(() => {
-    if (!s.all('PRAGMA table_info(users)').some((column) => column.name === 'loginName'))
-      s.run('ALTER TABLE users ADD COLUMN loginName TEXT');
-    s.run('CREATE UNIQUE INDEX IF NOT EXISTS user_login ON users(coalesce(loginName,name))');
+    // Older releases kept the original login as an alias after a display-name change.
+    if (s.all('PRAGMA table_info(users)').some((column) => column.name === 'loginName')) {
+      s.run('DROP INDEX IF EXISTS user_login');
+      s.run('ALTER TABLE users DROP COLUMN loginName');
+    }
     s.run(`CREATE TABLE IF NOT EXISTS name_requests(id INTEGER PRIMARY KEY, uid INTEGER NOT NULL REFERENCES users,
       original TEXT NOT NULL, requested TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
       created TEXT NOT NULL, reviewer INTEGER REFERENCES users)`);
@@ -13,11 +15,11 @@ export function installNameRequests(app, s) {
     );
   });
   function available(uid, name) {
-    if (s.one('SELECT id FROM users WHERE id<>? AND (name=? OR loginName=?)', uid, name, name))
+    if (s.one('SELECT id FROM users WHERE id<>? AND name=?', uid, name))
       reject(409, '这个名字已被使用');
   }
   function rename(uid, name) {
-    s.run('UPDATE users SET loginName=coalesce(loginName,name),name=? WHERE id=?', name, uid);
+    s.run('UPDATE users SET name=? WHERE id=?', name, uid);
   }
   app.get('/api/me/name-request', (req, res) =>
     res.json({

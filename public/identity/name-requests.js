@@ -20,7 +20,7 @@ export async function requestName(user, refresh) {
   name.maxLength = 120;
   const hint = el(
     'p',
-    user.admin ? '保存后立即生效，登录时仍使用原账号。' : '管理员同意后生效，登录时仍使用原账号。',
+    `${user.admin ? '保存' : '管理员同意'}后，请用新名字和原密码登录。旧名字可供他人注册。`,
     'rename-hint'
   );
   dialogForm(
