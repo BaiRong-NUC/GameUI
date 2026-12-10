@@ -1,4 +1,5 @@
 const paths = {
+  file: 'M4 2.5h7l4.5 4.5v10.5H4z M11 2.5V7h4.5',
   pixel: 'M3 4.5h14v11H3z M4 14l4-4 3 2 2-3 3 4 M6 7h1',
   'smart-object': 'M3 4h10l3 3v4 M3 4v12h6 M5 13l3-4 3 3 M11 12h6v6h-6z',
   group: 'M2.5 5h5l1.8 2H17v8.5H2.5z',

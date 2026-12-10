@@ -339,11 +339,8 @@ function render(selectedSlice) {
     }
     nav.append(pageTab('library', '项目库'));
     if (canManage) nav.append(pageTab('settings', '设置', state.project));
-    if (user.admin)
-      nav.append(
-        pageTab('storage', '数据大屏'),
-        button('信箱', () => nameInbox(boot))
-      );
+    if (user.admin) nav.append(pageTab('storage', '数据大屏'));
+    nav.append(button('信箱', () => nameInbox(boot, user.admin)));
     if (project) nav.append(button('返回项目', () => navigate(project.id)));
     inner.append(brand(), nav, profile());
     top.append(inner);
@@ -371,6 +368,7 @@ function render(selectedSlice) {
     crumb = el('span', '设计工作台　 /　 ' + projectLabel, 'crumb');
   const headerMeta = el('div', null, 'project-header-meta');
   headerMeta.append(projectPeople(project, user.admin ? refreshAccess : undefined));
+  headerMeta.append(button('信箱', () => nameInbox(boot, user.admin)));
   if (canManage) headerMeta.append(settingsButton());
   header.append(crumb, headerMeta);
   main.append(header);

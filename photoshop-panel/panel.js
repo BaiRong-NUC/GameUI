@@ -3,18 +3,117 @@ const { localFileSystem, formats } = require('uxp').storage;
 const { zipSync, strToU8 } = require('./fflate.js');
 const workbench = require('./workbench.js');
 const { planSlices, groupComposite } = require('./selection.js');
-const status = document.getElementById('status');
+const control = (id) => document.getElementById(id);
 let lastFullExport;
 
-function reportExport(percent, message, stage = '正在导出') {
-  const value = Math.floor(percent);
-  const bar = document.getElementById('export-progress');
-  bar.style.display = 'block';
-  bar.setAttribute('aria-valuenow', String(value));
-  document.getElementById('export-fill').style.width = `${value}%`;
-  document.getElementById('progress-stage').textContent = stage;
-  document.getElementById('progress-percent').textContent = `${value}%`;
-  status.textContent = message;
+function renderJobList(parts) {
+  const list = control('job-list');
+  while (list.firstChild) list.removeChild(list.firstChild);
+  const done = parts.filter((part) => part.job?.phase === 'done').length;
+  control('job-total').textContent = `${done} / ${parts.length}`;
+  for (const part of parts) {
+    const row = document.createElement('div');
+    row.className = 'job-row';
+    const phase = part.job?.phase || 'waiting';
+    const marker = document.createElement('span');
+    marker.className = 'job-marker ' + phase;
+    marker.textContent = phase === 'done' ? '✓' : phase === 'error' ? '!' : '';
+    const name = document.createElement('span');
+    name.textContent = name.title = part.name;
+    row.appendChild(marker);
+    row.appendChild(name);
+    list.appendChild(row);
+  }
+}
+
+function closeFeedback() {
+  workbench.stopWatchingImport();
+  control('panel-scroll').removeAttribute('data-upload-feedback');
+  control('upload-feedback').style.display = 'none';
+  control('panel-scroll').style.display = 'flex';
+  control('board-upload').focus();
+}
+
+function showSuccess(parts) {
+  control('export-progress').style.display = 'none';
+  control('upload-success').style.display = 'flex';
+  control('success-count').textContent = `${parts.length} 个画板上传成功`;
+  const feedback = control('notification-status');
+  feedback.textContent = '';
+  const view = control('view-design');
+  view.onclick = async () => {
+    try {
+      await workbench.viewDesign(parts[0]);
+    } catch (error) {
+      feedback.textContent = error.message;
+    }
+  };
+  const notify = control('notify-members');
+  notify.disabled = false;
+  notify.setAttribute('aria-disabled', 'false');
+  notify.onclick = async () => {
+    if (notify.disabled) return;
+    notify.disabled = true;
+    notify.setAttribute('aria-disabled', 'true');
+    try {
+      const { recipients } = await workbench.notifyMembers(parts);
+      feedback.textContent = recipients
+        ? `已通知 ${recipients} 位项目成员`
+        : '当前项目没有其他成员';
+    } catch (error) {
+      notify.disabled = false;
+      notify.setAttribute('aria-disabled', 'false');
+      feedback.textContent = error.message;
+    }
+  };
+  control('success-done').onclick = closeFeedback;
+}
+
+function reportExport(percent, message, stage = '正在导出', state = 'pending') {
+  const card = control('export-progress');
+  control('panel-scroll').setAttribute('data-upload-feedback', 'visible');
+  card.setAttribute('data-state', state);
+  control('progress-stage').textContent = stage;
+  const track = control('progress-track');
+  track.style.display = Number.isFinite(percent) ? 'block' : 'none';
+  if (Number.isFinite(percent)) {
+    const value = Math.max(0, Math.min(100, Math.floor(percent)));
+    track.setAttribute('aria-valuenow', String(value));
+    control('export-fill').style.width = `${value}%`;
+    control('progress-percent').textContent = `${value}%`;
+  } else {
+    track.removeAttribute('aria-valuenow');
+    control('progress-percent').textContent = '';
+  }
+  const detail = control('upload-detail');
+  detail.textContent = detail.title = message;
+  detail.style.display = message ? 'block' : 'none';
+}
+
+function reportImport(job) {
+  switch (job.phase) {
+    case 'queued':
+      return reportExport(null, '等待工作台解析', '工作台已接收');
+    case 'parsing':
+      return reportExport(job.progress, '', '工作台正在解析');
+    case 'done':
+      return reportExport(
+        null,
+        job.result?.duplicate ? '内容相同，已沿用已有版本。' : '可在工作台查看草稿。',
+        '解析完成',
+        'done'
+      );
+    case 'error':
+      return reportExport(null, job.error || '工作台未返回失败原因。', '工作台导入失败', 'error');
+    case 'review':
+      return reportExport(null, '请在工作台核对更新范围。', '等待核对');
+    case 'reconnecting':
+      return reportExport(null, '暂时无法查询解析状态，正在重试。', '工作台已接收');
+    case 'forbidden':
+      return reportExport(null, '请到工作台核对结果。升级工作台后可在插件查看。', '工作台已接收');
+    case 'unavailable':
+      return reportExport(null, '列表中未找到本次任务，请在工作台核对结果。', '工作台已接收');
+  }
 }
 
 function revisionKey(doc) {
@@ -55,6 +154,31 @@ function geometry(bounds, area) {
     width: clip(bounds.right, area.left, area.right) - left,
     height: clip(bounds.bottom, area.top, area.bottom) - top
   };
+}
+
+function readSliceGuide(frame, layer, descriptor) {
+  if (!frame || !layer.name.startsWith('-slice-')) return false;
+  const bounds = rect(descriptor.boundsNoEffects ?? descriptor.bounds);
+  const exact = layer.name === '-slice-';
+  const width = bounds.right - bounds.left,
+    height = bounds.bottom - bounds.top;
+  if (
+    !exact &&
+    (layer.layers || width <= 0 || height <= 0 || layer.name !== `-slice-${width}x${height}`)
+  )
+    return false;
+  // Siblings arrive front-to-back. Prefer the first canonical guide over a legacy sized guide.
+  if (width > 0 && height > 0 && (!frame.bounds || (exact && !frame.exact))) {
+    frame.bounds = bounds;
+    frame.exact = exact;
+  }
+  return true;
+}
+
+function sliceMark(layer) {
+  if (/^-h-./i.test(layer.name)) return 'tight';
+  if (/^-s-./i.test(layer.name) && layer.layers) return 'frame';
+  return null;
 }
 
 function textInfo(key, item, resolution) {
@@ -138,7 +262,9 @@ async function png(doc, board, entry, layer, file, overlays = [], reveal, outsid
       app.activeDocument = doc;
       const stack = outsideLayers ?? [...overlays.map((node) => node.layer), layer];
       const reference = outsideLayers?.find((part) => part.visible) ?? stack[stack.length - 1];
-      const original = rect(reference.bounds);
+      // A group's bounds can be reported as the entire document on each canvas.
+      const anchor = (part) => rect((part.layers && part.boundsNoEffects) || part.bounds);
+      const original = anchor(reference);
       // Photoshop may duplicate the entire active selection when it includes the requested layer.
       await selectLayers(stack);
       const previousIds = new Set(Array.from(temp.layers, (part) => part.id));
@@ -149,7 +275,7 @@ async function png(doc, board, entry, layer, file, overlays = [], reveal, outsid
       const copy = copies[stack.indexOf(reference)];
       if (!outsideLayers) copy.visible = true;
       if (reveal) copies[stack.indexOf(reveal)].visible = true;
-      const placed = rect(copy.bounds);
+      const placed = anchor(copy);
       const dx = original.left - left - placed.left,
         dy = original.top - top - placed.top;
       if (dx || dy) {
@@ -206,11 +332,21 @@ async function png(doc, board, entry, layer, file, overlays = [], reveal, outsid
   }
 }
 
-async function exportSelection(doc, selected, scope, file, context) {
+async function exportSelection(doc, selected, scope, file, context, options) {
   const originalSelection = Array.from(doc.activeLayers);
+  let history;
+  async function hideGuides(guides) {
+    if (!guides.length) return;
+    history = await context.hostControl.suspendHistory({
+      documentID: doc.id,
+      name: '临时隐藏切图边框'
+    });
+    for (const guide of guides) guide.visible = false;
+  }
   try {
-    return await renderSelection(doc, selected, scope, file, context);
+    return await renderSelection(doc, selected, scope, file, context, options, hideGuides);
   } finally {
+    if (history !== undefined) await context.hostControl.resumeHistory(history, false);
     app.activeDocument = doc;
     if (!context.isCancelled) {
       if (originalSelection.length) await selectLayers(originalSelection);
@@ -253,18 +389,38 @@ async function selectedStacks(layers, siblings) {
   return siblings.filter((_, index) => included.has(index));
 }
 
-async function renderSelection(doc, selected, scope, file, context) {
+async function renderSelection(doc, selected, scope, file, context, options = {}, hideGuides) {
   const boards = Array.from(doc.artboards);
   const boardIds = new Set(boards.map((b) => b.id));
   const canvas = { id: 'image', name: doc.name, layers: doc.layers, visible: true };
   const owners = new Map();
+  const guides = new Map();
+  if (scope === 'layers') {
+    const targets = new Map();
+    for (const layer of selected) {
+      let target = layer;
+      for (
+        let part = layer;
+        part && part !== doc && part.typename !== 'Document' && !boardIds.has(part.id);
+        part = part.parent
+      ) {
+        if (sliceMark(part)) {
+          target = part;
+          break;
+        }
+      }
+      targets.set(target.id, target);
+    }
+    selected = Array.from(targets.values());
+  }
   const selectedIds = new Set(selected.map((l) => l.id));
   const selections = new Map();
   if (scope === 'full') {
     for (const board of boards) owners.set(board.id, board);
     canvas.layers = Array.from(doc.layers).filter((layer) => !boardIds.has(layer.id));
     if (boards.length) canvas.name = '画板外图层';
-    if (canvas.layers.length) owners.set(canvas.id, canvas);
+    if (canvas.layers.length && (!boards.length || !options.markedOnly))
+      owners.set(canvas.id, canvas);
   } else {
     for (const layer of selected) {
       const ancestors = [];
@@ -311,6 +467,7 @@ async function renderSelection(doc, selected, scope, file, context) {
     document: doc.name,
     documentId: await documentIdentity(doc),
     scope,
+    ...(options.designScale && { designScale: options.designScale }),
     coordinateSpace: 'document-pixels-to-artboard',
     artboards: []
   };
@@ -344,7 +501,7 @@ async function renderSelection(doc, selected, scope, file, context) {
         2 + (13 * plans.length) / owners.size,
         `扫描画板 ${plans.length + 1}/${owners.size}「${owner.name}」· 已识别 ${scanned} 个图层`
       );
-    if (full) scanProgress();
+    scanProgress();
     const area =
       owner === canvas
         ? { left: 0, top: 0, right: doc.width, bottom: doc.height }
@@ -371,20 +528,26 @@ async function renderSelection(doc, selected, scope, file, context) {
       y: area.top,
       width: area.right - area.left,
       height: area.bottom - area.top,
-      ...(wholeBoard ? { preview: `previews/${owner.id}.png` } : {}),
+      ...(wholeBoard ? { preview: `previews/${owner.id}.png`, inspectMarkedOnly: true } : {}),
       layers: [],
       texts: [],
       slices: []
     };
     let order = 0;
     const dependencies = new Set();
-    async function walk(layers, parentId, depth, hidden, insideSelection) {
+    async function walk(layers, parentId, depth, hidden, insideSelection, frameOwner) {
       const nodes = [];
       for (const layer of layers) {
         if (context.isCancelled) throw Error('导出已取消');
         const d = await descriptor({ _ref: 'layer', _id: layer.id });
-        if (full && ++scanned % 20 === 0) scanProgress();
+        if (++scanned % 20 === 0) scanProgress();
+        if (readSliceGuide(frameOwner, layer, d)) {
+          (board.sliceGuides ??= []).push(layer.id);
+          if (layer.visible) guides.set(layer.id, layer);
+          continue;
+        }
         const children = layer.layers;
+        const mark = sliceMark(layer);
         const selectedBranch = insideSelection || selectedIds.has(layer.id);
         if (!selectedBranch) dependencies.add(layer.id);
         const type = children
@@ -401,27 +564,30 @@ async function renderSelection(doc, selected, scope, file, context) {
                   : 'layer';
         const item = {
           layerId: layer.id,
-          name: layer.name,
+          name: mark ? layer.name.slice(3) : layer.name,
           type,
           parentId,
           depth,
           zOrder: order++,
           ...(Number.isSafeInteger(d.itemIndex) && { stackIndex: d.itemIndex }),
           hidden: hidden || !layer.visible,
-          ...geometry(rect(d.bounds), area)
+          ...geometry(rect((children && mark && d.boundsNoEffects) || d.bounds), area)
         };
         if (d.layerEffects)
           item.styleDetails = { ...d.layerEffects, disabled: d.layerFXVisible === false };
         if (d.textKey && item.width && item.height)
           board.texts.push(textInfo(d.textKey, item, doc.resolution));
         else board.layers.push(item);
+        const frame = mark === 'frame' ? {} : null;
         const descendants =
           children && selectedBranch
-            ? await walk(children, layer.id, depth + 1, item.hidden, true)
+            ? await walk(children, layer.id, depth + 1, item.hidden, true, frame)
             : null;
+        if (frame?.bounds) Object.assign(item, geometry(frame.bounds, area));
         nodes.push({
           layer,
           item,
+          mark,
           ownHidden: !layer.visible,
           clipped: d.group === true,
           // getPixels can fingerprint a plain visible leaf. Masks, effects, clipping stacks
@@ -452,15 +618,15 @@ async function renderSelection(doc, selected, scope, file, context) {
     const tasks = [];
     if (wholeBoard) {
       const nodes = await walk(owner.layers, null, 0, !owner.visible, true);
-      tasks.push(...planSlices(nodes, selectedIds, true));
+      tasks.push(...planSlices(nodes, selectedIds, true, options.markedOnly));
     } else {
       for (const [parentId, group] of selections.get(owner.id)) {
         const stack = await selectedStacks(group.layers, Array.from(group.parent.layers));
         const nodes = await walk(stack, parentId, group.depth, group.hidden, false);
-        tasks.push(...planSlices(nodes, selectedIds, false));
+        tasks.push(...planSlices(nodes, selectedIds, false, options.markedOnly));
       }
     }
-    if (!tasks.length && scope !== 'full') continue;
+    if (!tasks.length && !wholeBoard) continue;
     if (dependencies.size) {
       for (const task of tasks) dependencies.delete(task.item.layerId);
       board.layers = board.layers.filter((item) => !dependencies.has(item.layerId));
@@ -469,28 +635,26 @@ async function renderSelection(doc, selected, scope, file, context) {
     plans.push({ owner, area, board, tasks, outsideLayers });
   }
   const count = plans.reduce((total, plan) => total + plan.tasks.length, 0);
+  if (guides.size) await hideGuides(Array.from(guides.values()));
   let rendered = 0;
   for (const [index, { owner, area, board, tasks, outsideLayers }] of plans.entries()) {
     const update = (detail, previewDone) =>
       reportExport(
         15 + (70 * (index + Number(previewDone) + rendered)) / (plans.length + count),
-        `画板 ${index + 1}/${plans.length}「${board.name}」· 全稿切图 ${rendered}/${count} · ${detail}`
+        `画板 ${index + 1}/${plans.length}${count ? ` · 切图 ${rendered}/${count}` : ''} · ${detail} · ${board.name}`
       );
     if (context.isCancelled) throw Error('导出已取消');
-    if (full) update('生成预览', false);
-    else if (board.preview) status.textContent = `正在导出画板「${owner.name}」…`;
     if (board.preview) {
+      update('生成预览', false);
       const render = () => png(doc, area, board, null, file, [], null, outsideLayers);
       files[board.preview] =
         cache && !outsideLayers
           ? await cache.render(doc, area, board, null, null, render)
           : await render();
     }
-    for (const { layer, item, overlays, reveal, cacheDescription } of tasks) {
+    for (const { layer, item, overlays, reveal, cacheDescription, mark } of tasks) {
       if (context.isCancelled) throw Error('导出已取消');
-      if (full) update(item.name, true);
-      else
-        status.textContent = `正在导出 ${board.slices.length + 1} / ${tasks.length} · ${item.name}`;
+      update(item.name, true);
       const safe = item.name.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 70) || 'slice';
       const path = `slices/${owner.id}/${safe}_${item.layerId}.png`;
       try {
@@ -507,7 +671,8 @@ async function renderSelection(doc, selected, scope, file, context) {
       board.slices.push({
         ...item,
         file: path,
-        mode: 'frame',
+        mode: mark ?? 'frame',
+        ...(mark && { marked: true }),
         center: { x: item.width / 2, y: item.height / 2 }
       });
       rendered++;
@@ -520,29 +685,48 @@ async function renderSelection(doc, selected, scope, file, context) {
     throw Error('选区没有可单独导出的像素素材，请选中画板、图层或包含底图的组。');
   files['manifest.json'] = strToU8(JSON.stringify(manifest));
   if (cache) await cache.finish();
-  if (full) {
-    reportExport(85, `已导出 ${count}/${count} 张切图，正在打包`);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  }
-  return { bytes: zipSync(files, { level: 0 }), count };
+  reportExport(85, '正在打包画板与素材');
+  if (full) await new Promise((resolve) => setTimeout(resolve, 0));
+  return { bytes: zipSync(files, { level: 0 }), count, boardCount: manifest.artboards.length };
 }
 
-async function send(scope) {
+function owningBoard(doc, layer, boards) {
+  for (
+    let parent = layer;
+    parent && parent !== doc && parent.typename !== 'Document';
+    parent = parent.parent
+  ) {
+    if (boards.has(parent.id)) return boards.get(parent.id);
+  }
+}
+
+async function transfer(doc, part, scope, totals) {
+  const { selected, options, destination } = part;
   let temp;
   const full = scope === 'full';
   try {
-    if (full) reportExport(0, '正在检查上传位置');
-    else document.getElementById('export-progress').style.display = 'none';
-    const doc = app.activeDocument;
-    if (!doc) throw Error('请先打开设计稿。');
-    const selected = scope === 'full' ? [] : Array.from(doc.activeLayers);
-    if (scope !== 'full' && !selected.length) throw Error('请选中画板、图层或组。');
-    const destination = await workbench.target(doc.name);
     const folder = await localFileSystem.getTemporaryFolder();
-    const { bytes, count } = await core.executeAsModal(
+    const { bytes, count, boardCount } = await core.executeAsModal(
       async (ctx) => {
         if (app.activeDocument?.id !== doc.id) throw Error('当前设计稿已切换，请重新发送。');
-        const key = full && revisionKey(doc);
+        if (full && options.boardIds?.length === 0 && doc.artboards.length)
+          throw Error('当前文档已包含画板，请重新选择上传范围。');
+        const targets =
+          !full && options.boardIds
+            ? require('./upload-options.js').resolveUploadBoards(doc, options)
+            : selected;
+        if (part.boardId !== undefined) {
+          const boards = new Map(Array.from(doc.artboards, (board) => [board.id, board]));
+          if (
+            boards.get(part.boardId)?.name !== part.name ||
+            targets.some((layer) => owningBoard(doc, layer, boards)?.id !== part.boardId)
+          )
+            throw Error(`「${part.name}」画板已改名或所选素材已移动，请重新选择后上传。`);
+        }
+        const revision = full && revisionKey(doc);
+        const exportKey = (state) =>
+          state && JSON.stringify([state, !!options.markedOnly, options.designScale]);
+        const key = exportKey(revision);
         if (key && key === lastFullExport?.key) {
           reportExport(2, '文档未修改，正在读取上次导出包');
           try {
@@ -550,7 +734,7 @@ async function send(scope) {
               await lastFullExport.file.read({ format: formats.binary })
             );
             if (!ctx.isCancelled && bytes.length === lastFullExport.size)
-              return { bytes, count: lastFullExport.count };
+              return { bytes, count: lastFullExport.count, boardCount: lastFullExport.boardCount };
           } catch {
             /* A reclaimed temporary file can be rendered again. */
           }
@@ -558,7 +742,7 @@ async function send(scope) {
           lastFullExport = null;
         }
         temp = await folder.createFile(`render-${Date.now()}.png`, { overwrite: true });
-        const result = await exportSelection(doc, selected, scope, temp, ctx);
+        const result = await exportSelection(doc, targets, scope, temp, ctx, options);
         if (ctx.isCancelled) throw Error('导出已取消');
         if (key) {
           // The modal owns the document until its original layer selection has been restored.
@@ -568,10 +752,11 @@ async function send(scope) {
             const file = await folder.createFile('last-full-export.zip', { overwrite: true });
             await file.write(result.bytes.buffer, { format: formats.binary });
             lastFullExport = {
-              key: revisionKey(doc),
+              key: exportKey(revisionKey(doc)),
               file,
               size: result.bytes.length,
-              count: result.count
+              count: result.count,
+              boardCount: result.boardCount
             };
           } catch (error) {
             console.warn('暂时无法缓存导出包', error);
@@ -582,33 +767,155 @@ async function send(scope) {
       },
       { commandName: scope === 'full' ? '导出全部画板和图层' : '识别选中素材', interactive: true }
     );
-    if (full) reportExport(90, `${count} 张切图`, '准备上传');
-    else status.textContent = `正在上传 ${count} 张切图…`;
-    await workbench.upload(
+    totals.boards += boardCount;
+    totals.slices += count;
+    control('upload-counts').textContent = `${totals.boards} 个画板 · ${totals.slices} 张切图`;
+    reportExport(0, count ? '' : '本次包含画板预览和图层信息。', '正在上传');
+    const jobId = await workbench.upload(
       destination,
       bytes,
       (fraction, reused, rate) => {
         const action = reused ? `增量上传 · 复用 ${reused} 张` : '正在上传';
         const speed = Number.isFinite(rate)
-          ? ` · ${rate >= 1e6 ? (rate / 1e6).toFixed(1) + ' MB/s' : Math.round(rate / 1000) + ' KB/s'}`
+          ? `传输速度 ${rate >= 1e6 ? (rate / 1e6).toFixed(1) + ' MB/s' : Math.round(rate / 1000) + ' KB/s'}`
           : '';
-        const sent = Math.floor(fraction * 100);
-        reportExport(
-          full ? 90 + 9 * fraction : sent,
-          fraction === 1 ? '交付包已发送，等待服务器确认…' : `已发送 ${sent}%${speed}`,
-          action
-        );
+        if (fraction === 1) reportExport(null, '', '等待接收确认');
+        else reportExport(fraction * 100, speed, action);
       },
       full
     );
-    const message = `已向「${destination.body.name}」发送 ${count} 张切图。解析完成后可在工作台查看草稿。`;
-    reportExport(100, message, '发送完成');
-  } catch (err) {
-    document.getElementById('export-progress').style.display = 'none';
-    status.textContent = `发送未完成：${err?.message || String(err)}`;
+    return jobId;
   } finally {
     if (temp) await temp.delete().catch((error) => console.warn('清理临时 PNG', error));
   }
 }
-document.getElementById('send').onclick = () => workbench.run(() => send('layers'));
-document.getElementById('send-all').onclick = () => workbench.run(() => send('full'));
+
+function uploadParts(doc, scope, options) {
+  const boards = Array.from(doc.artboards);
+  if (scope === 'full') {
+    // The explicit full-document command also includes artwork outside the artboards.
+    return [{ name: doc.name, selected: [], options }];
+  }
+  const selected = options.boardIds
+    ? require('./upload-options.js').resolveUploadBoards(doc, options)
+    : Array.from(doc.activeLayers);
+  if (!selected.length) throw Error('请选中画板、图层或组。');
+  if (!boards.length) return [{ name: doc.name, selected, options }];
+  const byId = new Map(boards.map((board) => [board.id, board]));
+  const groups = new Map();
+  for (const layer of selected) {
+    const board = owningBoard(doc, layer, byId);
+    if (!board) throw Error(`「${layer.name}」位于画板外，请选择画板内的素材。`);
+    if (!groups.has(board)) groups.set(board, []);
+    groups.get(board).push(layer);
+  }
+  const names = new Map();
+  for (const board of boards) {
+    const key = board.name.trim().toLowerCase();
+    names.set(key, (names.get(key) || 0) + 1);
+  }
+  return Array.from(groups, ([board, layers]) => {
+    if (names.get(board.name.trim().toLowerCase()) > 1)
+      throw Error(`源稿里有多个「${board.name}」画板，请区分名称后上传。`);
+    return {
+      boardId: board.id,
+      name: board.name,
+      selected: layers,
+      options: options.boardIds ? { ...options, boardIds: [board.id] } : options
+    };
+  });
+}
+
+function reportBoardImports(parts) {
+  renderJobList(parts);
+  if (parts.every((p) => p.job?.phase === 'done')) showSuccess(parts);
+  control('progress-back').style.display = 'flex';
+  if (parts.length === 1) return reportImport(parts[0].job);
+  const done = parts.filter((part) => part.job?.phase === 'done').length;
+  const summary = `${done}/${parts.length} 个画板解析完成`;
+  if (done === parts.length) return reportExport(null, summary, '解析完成', 'done');
+  const failed = parts.find((part) => part.job?.phase === 'error');
+  if (failed) return reportExport(null, `「${failed.name}」${failed.job.error}`, summary, 'error');
+  const unknown = parts.some((part) =>
+    ['unavailable', 'forbidden', 'review'].includes(part.job?.phase)
+  );
+  const parsing = parts.some((part) => part.job?.phase === 'parsing');
+  const percent =
+    parsing && !unknown
+      ? parts.reduce(
+          (sum, part) => sum + (part.job?.phase === 'done' ? 100 : part.job?.progress || 0),
+          0
+        ) / parts.length
+      : null;
+  return reportExport(
+    percent,
+    unknown ? `${summary}，请到工作台核对结果。` : summary,
+    parsing ? '工作台正在解析' : '工作台已接收'
+  );
+}
+
+async function send(scope, options = {}) {
+  workbench.stopWatchingImport();
+  control('panel-scroll').style.display = 'none';
+  control('upload-feedback').style.display = 'flex';
+  control('export-progress').style.display = 'flex';
+  control('upload-success').style.display = 'none';
+  control('progress-back').style.display = 'none';
+  control('progress-back').onclick = closeFeedback;
+  renderJobList([]);
+  const label = control('upload-name');
+  label.textContent = label.title = '';
+  control('upload-counts').textContent = '';
+  control('status').textContent = '';
+  let accepted = 0,
+    complete = false,
+    parts = [],
+    currentPart;
+  try {
+    reportExport(0, '正在检查上传位置');
+    const doc = app.activeDocument;
+    if (!doc) throw Error('请先打开设计稿。');
+    if (options.documentId !== undefined && doc.id !== options.documentId)
+      throw Error('当前设计稿已切换，请重新选择画板。');
+    parts = uploadParts(doc, scope, options);
+    renderJobList(parts);
+    for (const part of parts) {
+      currentPart = part;
+      if (app.activeDocument?.id !== doc.id) throw Error('当前设计稿已切换，请重新发送。');
+      part.destination = await workbench.target(part.name);
+    }
+    const totals = { boards: 0, slices: 0 };
+    for (const part of parts) {
+      currentPart = part;
+      label.textContent = label.title = part.destination.body.name;
+      const id = await transfer(doc, part, scope, totals);
+      part.jobId = id;
+      accepted++;
+      part.job = { phase: 'queued' };
+      complete = accepted === parts.length;
+      if (complete) {
+        if (parts.length > 1) label.textContent = label.title = parts.map((p) => p.name).join('、');
+        reportBoardImports(parts);
+      }
+      workbench.watchImport(id, (job) => {
+        part.job = job;
+        if (complete) reportBoardImports(parts);
+        else renderJobList(parts);
+      });
+    }
+  } catch (error) {
+    control('progress-back').style.display = 'flex';
+    const reason = error?.message || String(error);
+    if (currentPart && !currentPart.jobId) {
+      currentPart.job = { phase: 'error', error: reason };
+      renderJobList(parts);
+    }
+    reportExport(
+      null,
+      accepted ? `工作台已接收 ${accepted} 个画板。${reason}` : reason,
+      '上传未完成',
+      'error'
+    );
+  }
+}
+if (typeof module !== 'undefined') module.exports = { send };

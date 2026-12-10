@@ -45,28 +45,32 @@ const units = {
   Percent: '%',
   Angle: '°'
 };
-function valueText(value) {
+function valueText(value, measure) {
   if (typeof value === 'boolean') return value ? '开' : '关';
   if (typeof value !== 'object' || value === null) return String(value ?? '');
   if ('_enum' in value) return String(value._value);
-  if ('_unit' in value || 'units' in value)
-    return `${value._value ?? value.value}${units[value._unit ?? value.units] ?? ' ' + (value._unit ?? value.units)}`;
+  if ('_unit' in value || 'units' in value) {
+    const unit = value._unit ?? value.units;
+    const number = value._value ?? value.value;
+    if (units[unit] === ' px' && Number.isFinite(number)) return measure.length(number);
+    return `${number}${units[unit] ?? ' ' + unit}`;
+  }
   const rgb = [value.r ?? value.red, value.g ?? value.green ?? value.grain, value.b ?? value.blue];
   if (rgb.every(Number.isFinite))
     return '#' + rgb.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
   return null;
 }
-function parameters(value) {
+function parameters(value, measure) {
   const list = el('dl', null, 'effect-parameters');
   for (const [key, field] of Object.entries(value)) {
     if (['_obj', 'enabled', 'present', 'showInDialog'].includes(key)) continue;
-    const text = valueText(field);
+    const text = valueText(field, measure);
     const cell = el('dd', text);
     if (text === null) {
       const group = el('details');
       group.append(el('summary', '查看参数'));
       group.ontoggle = () => {
-        if (group.open && group.childElementCount === 1) group.append(parameters(field));
+        if (group.open && group.childElementCount === 1) group.append(parameters(field, measure));
       };
       cell.append(group);
     }
@@ -74,7 +78,7 @@ function parameters(value) {
   }
   return list;
 }
-export function effectPanel(layer) {
+export function effectPanel(layer, measure) {
   const active = [],
     inactive = [];
   const data = layer.styleDetails || {};
@@ -99,7 +103,7 @@ export function effectPanel(layer) {
     const row = el('details', null, 'effect-entry');
     row.append(el('summary', name));
     row.ontoggle = () => {
-      if (row.open && row.childElementCount === 1) row.append(parameters(value));
+      if (row.open && row.childElementCount === 1) row.append(parameters(value, measure));
     };
     return row;
   }

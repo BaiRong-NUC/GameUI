@@ -2,21 +2,22 @@
   "manifestVersion": 5,
   "id": "com.gameui.studio.delivery",
   "name": "GameUI 交付",
-  "version": "1.9.1",
+  "version": "1.11.4",
   "main": "index.html",
   "host": { "app": "PS", "minVersion": "24.4.0", "data": { "apiVersion": 2 } },
   "requiredPermissions": {
     "localFileSystem": "request",
-    "network": { "domains": "all" }
+    "network": { "domains": "all" },
+    "launchProcess": { "schemes": ["http", "https"] }
   },
   "entrypoints": [
     {
       "type": "panel",
       "id": "delivery",
       "label": { "default": "GameUI 交付" },
-      "minimumSize": { "width": 240, "height": 420 },
-      "preferredDockedSize": { "width": 320, "height": 740 },
-      "preferredFloatingSize": { "width": 340, "height": 740 }
+      "minimumSize": { "width": 380, "height": 632 },
+      "preferredDockedSize": { "width": 380, "height": 632 },
+      "preferredFloatingSize": { "width": 380, "height": 632 }
     }
   ]
 }

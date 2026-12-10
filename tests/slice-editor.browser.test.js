@@ -186,7 +186,16 @@ test('图标画布透明扩边、中心点和版本导出', async (t) => {
   );
 
   const layer = { layerId: 7, name: '背包图标', x: 0, y: 0, width: 250, height: 250 };
-  const slice = { ...layer, mode: 'frame', file: 'slices/icon.png' };
+  const slice = { ...layer, marked: true, mode: 'tight', file: 'slices/icon.png' };
+  const centerLayer = {
+    layerId: 200,
+    name: '中心标记',
+    parentId: 199,
+    x: 110,
+    y: 110,
+    width: 30,
+    height: 30
+  };
   const manifest = {
     kind: 'gameui-photoshop-delivery',
     schemaVersion: 2,
@@ -221,15 +230,16 @@ test('图标画布透明扩边、中心点和版本导出', async (t) => {
             width: 10,
             height: 10
           },
-          { layerId: 200, name: '中心标记', parentId: 199, x: 110, y: 110, width: 30, height: 30 }
+          centerLayer
         ],
-        slices: [slice]
+        slices: [slice, { ...centerLayer, mode: 'tight', marked: true, file: 'center.png' }]
       }
     ]
   };
   const pack = zipSync({
     'board.png': png,
     [slice.file]: png,
+    'center.png': await sharp(png).resize(30, 30).png().toBuffer(),
     'manifest.json': strToU8(JSON.stringify(manifest))
   });
   const imported = await post(`/projects/${project.id}/import`, {
@@ -240,7 +250,7 @@ test('图标画布透明扩边、中心点和版本导出', async (t) => {
   });
   await page.goto(`/?project=${project.id}&doc=${imported.doc}&version=${imported.id}&tab=board`);
   await page.locator('.surface img').click();
-  const active = page.getByRole('button', { name: '图层 · 中心标记', pressed: true });
+  const active = page.getByRole('button', { name: '紧贴切图 · 中心标记', pressed: true });
   await active.waitFor();
   const activeBox = await active.boundingBox();
   const list = await page.locator('.layer-list').boundingBox();
@@ -248,10 +258,7 @@ test('图标画布透明扩边、中心点和版本导出', async (t) => {
     activeBox.y >= list.y - 1 && activeBox.y + activeBox.height <= list.y + list.height + 1
   );
   await verifyGuides('.overlay .center-guides', '.selected-layer');
-  assert.equal(
-    await page.getByRole('button', { name: '折叠 标记组' }).getAttribute('aria-expanded'),
-    'true'
-  );
+  assert.equal(await page.locator('.layer-row').count(), 2);
   const viewport = await page.locator('.viewport').boundingBox();
   const cx = viewport.x + viewport.width / 2,
     cy = viewport.y + viewport.height / 2;
@@ -267,7 +274,7 @@ test('图标画布透明扩边、中心点和版本导出', async (t) => {
   assert.ok(Math.abs(located.x + located.width / 2 - cx) < 2);
   assert.ok(Math.abs(located.y + located.height / 2 - cy) < 2);
   assert.equal(await page.locator('.surface').getAttribute('data-scale'), scale);
-  await page.getByRole('button', { name: '图层 · 背包图标', exact: true }).click();
+  await page.getByRole('button', { name: '紧贴切图 · 背包图标', exact: true }).click();
   await page.getByLabel('画布宽度（px）').fill('240');
   await page.getByLabel('画布高度（px）').fill('301');
   await saveSlice();

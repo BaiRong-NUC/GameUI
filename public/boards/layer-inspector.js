@@ -3,6 +3,7 @@ import { button, el } from '../shared/ui.js';
 import { paneDivider } from './pane-divider.js';
 import { effectPanel } from './layer-effects.js';
 import { layerIcon } from './layer-icons.js';
+import { designMeasurements } from './design-measurements.js';
 
 const types = {
   text: '文字',
@@ -13,7 +14,16 @@ const types = {
   shape: '形状'
 };
 
-export function layerInspector(board, layers, selectLayer, openSlice, sliceFor, togglePreview) {
+export function layerInspector(
+  board,
+  layers,
+  selectLayer,
+  openSlice,
+  sliceFor,
+  togglePreview,
+  markedOnly = false
+) {
+  const measure = designMeasurements(board.designScale);
   const panel = el('section', null, 'layer-inspector');
   const list = el('div', null, 'layer-list');
   list.setAttribute('role', 'group');
@@ -21,19 +31,24 @@ export function layerInspector(board, layers, selectLayer, openSlice, sliceFor, 
   const details = el('section', null, 'layer-details');
   panel.append(
     el('h3', board.name),
-    el('p', `${board.width} × ${board.height} px`, 'muted'),
+    el('p', measure.boardSize(board.width, board.height), 'muted'),
     list,
     paneDivider(panel, 'height'),
     details
   );
   const buttons = layers.map((layer, index) => {
     const type = types[layer.type] || '图层';
+    const slice = sliceFor(layer);
+    const mode = slice?.marked && slice.mode;
     const label = layer.name || layer.text || '未命名';
     const item = button('', () => selectLayer(index), 'layer-row');
-    item.title = `${type} · ${label}`;
+    item.title = `${mode === 'tight' ? '紧贴切图' : mode === 'frame' ? '框选切图' : type} · ${label}`;
     item.setAttribute('aria-label', item.title);
     item.setAttribute('aria-pressed', 'false');
-    item.append(layerIcon(layer.type), el('span', label, 'layer-name'));
+    item.append(
+      layerIcon(mode === 'tight' ? 'file' : mode === 'frame' ? 'group' : layer.type),
+      el('span', label, 'layer-name')
+    );
     if (layer.clipping) item.append(el('small', '剪贴', 'muted'));
     return item;
   });
@@ -115,7 +130,14 @@ export function layerInspector(board, layers, selectLayer, openSlice, sliceFor, 
   layers.forEach((_, index) => {
     if (!rendered.has(index)) appendLayer(list, index, 0);
   });
-  if (!layers.length) list.append(el('p', '此画板暂无可检查的图层。', 'muted'));
+  if (!layers.length)
+    list.append(
+      el(
+        'p',
+        markedOnly ? '此画板没有标记切图，显示整张预览。' : '此画板暂无可检查的图层。',
+        'muted'
+      )
+    );
   let active;
   function reveal() {
     if (!buttons[active]) return;
@@ -144,7 +166,7 @@ export function layerInspector(board, layers, selectLayer, openSlice, sliceFor, 
       W: layer.width,
       H: layer.height
     })) {
-      props.append(el('dt', key), el('dd', `${value} px`));
+      props.append(el('dt', key), el('dd', measure.length(value)));
     }
     if (slice && openSlice) details.append(openSlice(slice, draw));
     else if (slice) {
@@ -179,7 +201,7 @@ export function layerInspector(board, layers, selectLayer, openSlice, sliceFor, 
       ['切图', layer.sliceWarning],
       ['文字', layer.text],
       ['字体', layer.font],
-      ['字号', layer.fontSize && `${layer.fontSize} px`],
+      ['字号', layer.fontSize && measure.font(layer.fontSize)],
       ['颜色', layer.color],
       ['路径', layer.path]
     ]) {
@@ -196,7 +218,7 @@ export function layerInspector(board, layers, selectLayer, openSlice, sliceFor, 
       extra.append(el('dt', key), cell);
     }
     if (extra.childElementCount) details.append(extra);
-    const effects = effectPanel(layer);
+    const effects = effectPanel(layer, measure);
     if (effects) details.append(effects);
     details.scrollTop = 0;
     reveal();

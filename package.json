@@ -6,8 +6,8 @@
   "scripts": {
     "package:photoshop": "node tool/package-photoshop.mjs",
     "start": "node server/main.js",
-    "test": "node --test tests/workflow.test.js tests/psd-compatibility.test.js tests/unity-layer-dedup.test.js tests/import-board-move.test.js tests/comment-delete.test.js tests/workspace-invites.test.js tests/release-removal.test.js tests/library-settings.test.js tests/photoshop-transfer.test.js",
-    "test:browser": "node --test tests/browser.test.js tests/workspace-invites.browser.test.js tests/project-navigation.test.js tests/browser-removal.test.js tests/slice-editor.browser.test.js tests/source-reuse.browser.test.js",
+    "test": "node --test tests/workflow.test.js tests/psd-compatibility.test.js tests/unity-layer-dedup.test.js tests/import-board-move.test.js tests/comment-delete.test.js tests/workspace-invites.test.js tests/release-removal.test.js tests/library-settings.test.js tests/photoshop-transfer.test.js tests/photoshop-slice-marks.test.js tests/artboard-upload.test.js",
+    "test:browser": "node --test tests/browser.test.js tests/workspace-invites.browser.test.js tests/project-navigation.test.js tests/browser-removal.test.js tests/slice-editor.browser.test.js tests/source-reuse.browser.test.js tests/artboard-upload.browser.test.js",
     "format": "prettier --write server public tests package.json",
     "format:check": "prettier --check server public tests package.json"
   },

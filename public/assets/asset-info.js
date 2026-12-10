@@ -10,6 +10,7 @@ export function sliceBoards(items) {
         key: item.board,
         name: item.boardName || `画板 ${item.board}`,
         partial: true,
+        ...(item.designScale && { designScale: item.designScale }),
         width: 1,
         height: 1
       });

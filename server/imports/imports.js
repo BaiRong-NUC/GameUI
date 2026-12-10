@@ -2,6 +2,9 @@ import { canvasPng } from '../assets/canvas.js';
 import { checkDraftAnnotations, saveDraft } from './edit-draft.js';
 import { checkPluginDestination, importGroup } from '../documents/groups.js';
 import { safePath } from '../assets/asset-path.js';
+import { applyBoardScales } from './design-scale.js';
+import { isPluginSliceMarked, pluginSliceMode } from './layers.js';
+import { fillLegacyBoardFrames } from '../releases/partial-boards.js';
 import { uploadDelivery } from './upload.js';
 import { runWorker } from '../infra/run-worker.js';
 import { sourceName } from './source-name.js';
@@ -50,6 +53,7 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical,
       (['name', 'path', 'board', 'x', 'y', 'width', 'height'].some(
         (field) => priorSlice[field] !== fields[field]
       ) ||
+        (priorSlice.mode !== undefined && priorSlice.mode !== fields.mode) ||
         !!priorSlice.hidden !== !!fields.hidden ||
         priorSlice.center?.x !== fields.center?.x ||
         priorSlice.center?.y !== fields.center?.y);
@@ -64,6 +68,7 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical,
     items.push({ ...version, kind, key, ...fields });
   }
   const archiveItem = previous.find((i) => i.kind === 'archive');
+  const replacedSlices = new Set();
   if (parsed.documentId && archiveItem && archiveItem.documentId !== parsed.documentId)
     reject(409, '交付包来自其他 Photoshop 文档');
   if (
@@ -79,6 +84,18 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical,
     let layers = [...b.texts, ...b.layers];
     if (parsed.documentId) {
       if (parsed.scope === 'layers') {
+        const guides = new Set(b.sliceGuides);
+        const parents = new Set(
+          b.slices.filter((slice) => slice.marked === true).map((slice) => slice.layerId)
+        );
+        // An older plugin may have delivered the guide and the marked group's children separately.
+        for (const layer of [...layers].sort((a, b) => a.depth - b.depth)) {
+          if (parents.has(layer.parentId)) {
+            replacedSlices.add(`${b.id}:${layer.layerId}`);
+            parents.add(layer.layerId);
+          }
+        }
+        for (const id of guides) replacedSlices.add(`${b.id}:${id}`);
         if (!b.preview && oldBoard) {
           const order = new Map(
             oldBoard.layers.map((layer, index) => [layer.layerId, layer.zOrder ?? index])
@@ -87,14 +104,23 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical,
             layer.zOrder = order.get(layer.layerId) ?? oldBoard.layers.length;
         }
         const incoming = new Set(layers.map((layer) => layer.layerId));
-        layers.push(...(oldBoard?.layers ?? []).filter((layer) => !incoming.has(layer.layerId)));
+        layers.push(
+          ...(oldBoard?.layers ?? []).filter(
+            (layer) => !incoming.has(layer.layerId) && !guides.has(layer.layerId)
+          )
+        );
       }
       layers.sort((a, b) => (a.zOrder ?? 0) - (b.zOrder ?? 0));
       // Exported groups already contain their descendants' appearance.
       const keys = new Set(b.slices.map((slice) => String(slice.layerId)));
       if (parsed.scope === 'layers')
         for (const old of previous)
-          if (old.kind === 'slice' && old.board === b.id) keys.add(old.key);
+          if (
+            old.kind === 'slice' &&
+            old.board === b.id &&
+            !replacedSlices.has(`${b.id}:${old.key}`)
+          )
+            keys.add(old.key);
       const groups = new Set();
       for (const layer of layers) {
         const key = String(layer.layerId);
@@ -107,6 +133,8 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical,
     if (b.preview)
       put('board', b.id, b.preview, {
         name: b.name,
+        ...(parsed.documentId &&
+          (b.inspectMarkedOnly || parsed.designScale) && { inspectMarkedOnly: true }),
         path: 'previews/' + b.id + '.png',
         x: b.x,
         y: b.y,
@@ -139,6 +167,8 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical,
         ...(slice.hidden === true && { hidden: true }),
         ...(parsed.documentId
           ? {
+              marked: isPluginSliceMarked(slice),
+              mode: pluginSliceMode(slice),
               center: slice.center ?? { x: slice.width / 2, y: slice.height / 2 },
               sourceBounds: slice.sourceBounds ?? {
                 x: slice.x,
@@ -190,6 +220,7 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical,
     for (const old of previous) {
       if (old.kind === 'source' || old.kind === 'archive' || ids.has(old.kind + ':' + old.key))
         continue;
+      if (old.kind === 'slice' && replacedSlices.has(`${old.board}:${old.key}`)) continue;
       if (parsed.scope === 'layers' || outsideBoards(old, selectedBoards)) {
         if (old.kind === 'slice' && paths.has(old.path.toLowerCase()))
           reject(409, '新切图路径与保留画板的切图重名');
@@ -205,6 +236,7 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical,
       if (item.kind === 'board' && oldBoards.has(item.version))
         item.packs = oldBoards.get(item.version);
   }
+  applyBoardScales(items, previous, parsed);
   return items;
 }
 export function installImports(app, s, c, access) {
@@ -342,11 +374,8 @@ export function createImporter(s, c, access) {
           },
           progress
         );
-      if (
-        req.body.format === 'plugin' &&
-        (!parsed.documentId || !['layers', 'full'].includes(parsed.scope))
-      )
-        reject(400, '直接投递需要插件导出的选区或完整文档');
+      // Only validated native manifests have a documentId. The worker checks their scope.
+      if (plugin && !parsed.documentId) reject(400, '直接投递需要 Photoshop 插件导出的交付包');
       if (parsed.documentId) parsed.zip = archive.buffer;
     }
     access(req, pid, 'upload');
@@ -357,16 +386,16 @@ export function createImporter(s, c, access) {
     } else if (req.body.intent || req.body.scope || req.body.reviewToken)
       reject(400, '独立设计文件无需选择画板范围');
     if (base && parsed.documentId) {
+      const previousItems = JSON.parse(base.items);
+      await fillLegacyBoardFrames(s, previousItems);
       const oldSlices = new Map(
-        JSON.parse(base.items)
-          .filter((i) => i.kind === 'slice')
-          .map((i) => [i.key, i])
+        previousItems.filter((i) => i.kind === 'slice').map((i) => [i.key, i])
       );
       for (const board of parsed.artboards)
         for (const slice of board.slices) {
           const old = oldSlices.get(String(slice.layerId));
           slice.sourceBounds = { x: slice.x, y: slice.y, width: slice.width, height: slice.height };
-          if (!old?.center) continue;
+          if (!old?.center || (old.mode && old.mode !== pluginSliceMode(slice))) continue;
           if (old.webCanvas || (old.webCanvas === undefined && !old.sourceBounds && old.center)) {
             const png = await canvasPng(slice.bytes, slice, old.width, old.height);
             slice.x -= Math.trunc((old.width - slice.width) / 2);

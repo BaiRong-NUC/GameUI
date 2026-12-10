@@ -145,9 +145,11 @@ export function installImportJobs(app, s, c, access, directory) {
   });
   app.get('/api/import-jobs', (req, res) => {
     const rows = s.all(
-      `SELECT id,pid,phase,name,updated,result,error FROM import_jobs WHERE uid=? AND
+      `SELECT id,pid,phase,name,updated,result,error FROM import_jobs WHERE uid=?
+      AND (?=0 OR json_extract(options,'$.format')='plugin') AND
       ((phase='error' AND error_dismissed=0 AND updated>?) OR phase IN ('uploading','queued','parsing','review') OR (phase='done' AND updated>?)) ORDER BY updated`,
       req.user.id,
+      Number(!!req.get('Authorization')),
       Date.now() - 3600000,
       Date.now() - 15000
     );

@@ -13,13 +13,14 @@ function pluginRoute(req) {
     return /^\/projects\/\d+\/groups\/\d+$/.test(req.path);
   if (req.method === 'GET')
     return (
-      ['/projects', '/session'].includes(req.path) ||
+      ['/projects', '/session', '/import-jobs'].includes(req.path) ||
       /^\/projects\/\d+\/(documents|groups)$/.test(req.path)
     );
   return (
     req.method === 'POST' &&
     (req.path === '/logout' ||
-      /^\/projects\/\d+\/groups$/.test(req.path) ||
+      req.path === '/projects' ||
+      /^\/projects\/\d+\/(groups|design-updates)$/.test(req.path) ||
       (req.body?.format === 'plugin' && /^\/projects\/\d+\/import\/jobs$/.test(req.path)))
   );
 }

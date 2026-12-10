@@ -1,601 +1,343 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <style>
-      html,
-      body {
-        height: 100%;
-        width: 100%;
-        min-width: 0;
-        overflow: hidden;
-        margin: 0;
-      }
-      body {
-        position: relative;
-        display: flex;
-        flex-direction: column;
-        color: var(--uxp-host-text-color);
-      }
-      #panel-scroll {
-        min-width: 0;
-        overflow-x: hidden;
-        flex: 1 1 0;
-        min-height: 0;
-        overflow-y: auto;
-        padding: 10px;
-      }
-      #panel-scroll > * {
-        flex-shrink: 0;
-      }
-      #export-progress {
-        margin: 14px 0 0;
-      }
-      .progress-heading,
-      .account-strip,
-      .export-actions {
-        display: flex;
-        flex-direction: row;
-        align-items: center;
-      }
-      .progress-heading {
-        justify-content: space-between;
-        margin-bottom: 6px;
-        color: #efefef;
-      }
-      #progress-percent {
-        flex-shrink: 0;
-        margin-left: 6px;
-        color: #a4caff;
-      }
-      .progress-track {
-        height: 4px;
-        border-radius: 3px;
-        background-color: #353535;
-        overflow: hidden;
-      }
-      #export-fill {
-        height: 100%;
-        width: 0%;
-        background-color: #69acff;
-      }
-      .form-row {
-        display: flex;
-        flex-direction: row;
-        align-items: center;
-        margin-bottom: 6px;
-      }
-      .form-row > label {
-        flex: 0 0 54px;
-        font-size: 12px;
-      }
-      input,
-      sp-dropdown {
-        flex: 1;
-        min-width: 0;
-        margin: 0;
-      }
-      button {
-        display: block;
-        width: 100%;
-        margin: 0 0 5px;
-        padding: 5px 8px;
-        border-radius: 6px;
-      }
-      #reload {
-        flex: 0 0 auto;
-        align-self: stretch;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        margin: 0 0 0 5px;
-        padding: 0 8px;
-      }
-      #login,
-      #send {
-        background: #474747;
-        color: white;
-      }
-      p {
-        margin: 4px 0 8px;
-        font-size: 12px;
-      }
-      .form-row button {
-        width: auto;
-        margin: 0 0 0 4px;
-      }
-      .folder-entry {
-        display: flex;
-        flex-direction: row;
-        align-items: center;
-      }
-      #project,
-      #folder-toggle {
-        flex: 1;
-        min-width: 0;
-        display: flex;
-        flex-direction: row;
-        align-items: center;
-        justify-content: space-between;
-        text-align: left;
-        overflow: hidden;
-        margin: 0;
-        background: var(--uxp-host-background-color);
-      }
-      .folder-label,
-      #folder-label,
-      #project-label,
-      #create-path {
-        min-width: 0;
-        overflow: hidden;
-        white-space: nowrap;
-        text-overflow: ellipsis;
-      }
-      #project-label,
-      #folder-label {
-        flex: 1;
-      }
-      #project-menu,
-      #folder-menu {
-        flex: 1;
-        min-height: 0;
-        flex-direction: column;
-        box-sizing: border-box;
-        overflow-y: auto;
-        padding: 6px;
-        background-color: #343434;
-        color: #ededed;
-        border: 1px solid #686868;
-        border-radius: 6px;
-      }
-      .folder-actions {
-        display: flex;
-        flex-direction: row;
-        justify-content: space-between;
-      }
-      .folder-actions button {
-        width: auto;
-        margin: 0;
-        padding: 2px 6px;
-        font-size: 11px;
-      }
-      #group-tree {
-        flex: 1;
-        min-height: 28px;
-        overflow-y: auto;
-        background: transparent;
-        border-radius: 5px;
-        margin-bottom: 6px;
-        padding: 3px;
-      }
-      .folder-entry {
-        flex-shrink: 0;
-        border-radius: 4px;
-        height: 28px;
-        flex-wrap: nowrap;
-        overflow: hidden;
-      }
-      .folder-entry.chosen {
-        background: #545454;
-        color: white;
-      }
-      .folder-entry .branch,
-      .tree-more {
-        width: 19px;
-        flex-shrink: 0;
-        text-align: center;
-        cursor: pointer;
-      }
-      .tree-document {
-        display: flex;
-        flex-direction: row;
-        align-items: center;
-        justify-content: flex-start;
-        min-width: 0;
-        text-align: left;
-        cursor: pointer;
-      }
-      .folder-choice {
-        cursor: pointer;
-      }
-      .folder-choice:hover,
-      .tree-document:hover,
-      .branch:hover,
-      .tree-more:hover {
-        background-color: #505050;
-      }
-      .folder-label {
-        font-size: 13px;
-        font-weight: bold;
-        flex-shrink: 1;
-        text-align: left;
-      }
-      .folder-icon {
-        flex-shrink: 0;
-        position: relative;
-        width: 13px;
-        height: 9px;
-        margin: 2px 5px 0 0;
-        background-color: #e3c380;
-        border-radius: 1px;
-      }
-      .folder-tab {
-        position: absolute;
-        top: -2px;
-        left: 0;
-        width: 6px;
-        height: 3px;
-        background-color: #e3c380;
-      }
-      .tree-author,
-      .folder-author,
-      .tree-empty {
-        font-size: 11px;
-        color: #c7c7c7;
-      }
-      .folder-author {
-        margin-left: 5px;
-        margin-right: auto;
-        max-width: 27%;
-        min-width: 0;
-        flex-shrink: 1;
-        overflow: hidden;
-        white-space: nowrap;
-        text-overflow: ellipsis;
-      }
-      .folder-count {
-        flex-shrink: 0;
-        margin-right: 2px;
-        padding: 1px 3px;
-        background-color: #525252;
-        border-radius: 4px;
-        font-size: 11px;
-      }
-      #group-tree,
-      .folder-children,
-      .document-info,
-      #folder-commands {
-        display: flex;
-        flex-direction: column;
-      }
-      .folder-children {
-        margin-left: 8px;
-        padding-left: 4px;
-        border-left: 1px solid #626262;
-        flex-shrink: 0;
-      }
-      .tree-document,
-      .tree-empty {
-        padding: 3px 2px 3px 8px;
-        flex-shrink: 0;
-      }
-      .document-icon {
-        margin-right: 5px;
-        color: #c7c7c7;
-      }
-      .document-info {
-        flex: 1;
-        min-width: 0;
-      }
-      .read-only {
-        opacity: 0.7;
-      }
-      #project,
-      #folder-toggle {
-        border: 1px solid #797979;
-        padding: 4px 6px;
-        border-radius: 4px;
-        min-height: 26px;
-      }
-      #group-editor {
-        flex-direction: column;
-        padding: 7px;
-        margin-bottom: 6px;
-        border-left: 2px solid #969696;
-      }
-      #group-editor .form-row {
-        margin: 0;
-      }
-      #create-path {
-        margin: 0 0 5px;
-      }
-      #project-menu,
-      #folder-menu {
-        margin: 6px;
-        padding: 8px;
-      }
-      .picker-heading {
-        display: flex;
-        flex-direction: row;
-        align-items: center;
-        justify-content: space-between;
-        margin-bottom: 6px;
-      }
-      #project-search,
-      #folder-search {
-        flex: 0 0 auto;
-        width: 100%;
-        margin-bottom: 8px;
-      }
-      .panel-action {
-        padding: 5px 8px;
-        border: 1px solid #696969;
-        border-radius: 4px;
-        background: #424242;
-        color: #ededed;
-        font-size: 12px;
-        text-align: center;
-        cursor: pointer;
-        margin: 2px;
-      }
-      .panel-action:hover,
-      .panel-action:focus {
-        background: #5b5b5b;
-      }
-      .panel-action[aria-disabled='true'] {
-        opacity: 0.45;
-      }
-      #project,
-      #folder-toggle {
-        background: #393939;
-        color: #eee;
-      }
-      #project-label,
-      #folder-label {
-        text-align: left;
-      }
-      #project-results {
-        flex: 1;
-        min-height: 0;
-        overflow-y: auto;
-      }
-      .project-option {
-        padding: 6px 8px;
-        border-radius: 4px;
-        text-align: left;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        cursor: pointer;
-      }
-      .project-option:hover,
-      .project-option:focus,
-      .project-option[aria-pressed='true'] {
-        background: #595959;
-      }
-      #panel-scroll {
-        padding: 12px;
-        background-color: #363636;
-        color: #ededed;
-        font-size: 12px;
-      }
-      .account-strip {
-        padding-bottom: 12px;
-        margin-bottom: 12px;
-        border-bottom: 1px solid #505050;
-      }
-      .account-details {
-        flex: 1;
-        min-width: 0;
-      }
-      #identity,
-      #server-address {
-        overflow: hidden;
-        white-space: nowrap;
-        text-overflow: ellipsis;
-      }
-      #identity {
-        font-size: 14px;
-        font-weight: bold;
-      }
-      #server-address,
-      #status {
-        font-size: 11px;
-        color: #c9c9c9;
-      }
-      #server-address {
-        margin-top: 2px;
-      }
-      #disconnect {
-        flex-shrink: 0;
-        margin: 0 0 0 6px;
-      }
-      .form-row {
-        margin-bottom: 8px;
-      }
-      .form-row > label {
-        color: #d0d0d0;
-      }
-      #project,
-      #folder-toggle {
-        min-height: 28px;
-        border-color: #636363;
-        background-color: #414141;
-      }
-      .export-actions {
-        margin-top: 12px;
-        align-items: stretch;
-      }
-      .export-actions .panel-action {
-        flex: 1;
-        margin: 0;
-        padding: 7px 4px;
-      }
-      #send-all {
-        margin-left: 6px;
-      }
-      #send,
-      #login {
-        background-color: #38679e;
-        color: white;
-        border: 1px solid #5181b8;
-      }
-      #send:hover,
-      #login:hover {
-        background-color: #4379b6;
-      }
-      #status {
-        margin: 7px 0 0;
-        line-height: 1.5;
-      }
-    </style>
+    <link rel="stylesheet" href="panel.css" />
   </head>
   <body>
     <div id="panel-scroll">
-      <section id="connection">
-        <div class="form-row">
-          <label for="server">服务器</label><input id="server" placeholder="IP 或网址" />
+      <div
+        id="team"
+        class="team panel-action"
+        role="button"
+        tabindex="0"
+        aria-label="工作台账号设置"
+      >
+        <span id="team-name">GameUI 工作台</span
+        ><img class="team-arrow" src="icons/down-white.png" alt="" />
+        <div id="avatar" aria-hidden="true"><span id="avatar-initial">G</span></div>
+      </div>
+      <div id="tabs" role="tablist" aria-label="交付工具">
+        <div
+          id="tab-upload"
+          class="tab panel-action active"
+          role="tab"
+          tabindex="0"
+          aria-selected="true"
+          aria-controls="upload-view"
+        >
+          <img src="icons/upload.png" alt="" /><span>上传</span>
+          <div class="underline"></div>
         </div>
-        <div class="form-row" id="history" style="display: none">
-          <label>最近使用</label
-          ><sp-dropdown id="recent"><sp-menu slot="options"></sp-menu></sp-dropdown>
+        <div
+          id="tab-slice"
+          class="tab panel-action"
+          role="tab"
+          tabindex="0"
+          aria-selected="false"
+          aria-controls="slice-marks"
+        >
+          <img src="icons/slice-inactive.png" alt="" /><span>切图</span>
+          <div class="underline"></div>
         </div>
-        <div class="form-row"><label for="account">账号</label><input id="account" /></div>
-        <div class="form-row">
-          <label for="password">密码</label><input id="password" type="password" />
-        </div>
-        <button id="login">登录工作台</button>
-      </section>
-      <section id="delivery" style="display: none">
-        <div class="account-strip">
-          <div class="account-details">
-            <div id="identity"></div>
-            <div id="server-address"></div>
-          </div>
-          <div
-            role="button"
-            tabindex="0"
-            class="panel-action"
-            id="disconnect"
-            title="切换服务器或账号"
-            aria-label="切换服务器或账号"
-          >
-            切换
-          </div>
-        </div>
-        <div class="form-row">
-          <label for="project">目标项目</label>
-          <div
-            id="project"
-            role="button"
-            tabindex="0"
-            class="panel-action"
-            aria-expanded="false"
-            aria-controls="project-menu"
-          >
-            <div id="project-label">选择项目</div>
-            <div aria-hidden="true">▾</div>
-          </div>
-          <div
-            id="reload"
-            class="panel-action"
-            role="button"
-            tabindex="0"
-            aria-label="刷新项目和文件"
-            title="刷新项目和文件"
-          >
-            刷新
-          </div>
-        </div>
-        <div id="folder-picker">
-          <div class="form-row">
-            <label for="folder-toggle">上传位置</label>
+      </div>
+      <div id="pages">
+        <div id="upload-view" class="page" role="tabpanel" aria-labelledby="tab-upload">
+          <section id="connection" class="form-page">
+            <h2>登录工作台</h2>
+            <label for="server">服务器</label><input id="server" placeholder="IP 或网址" />
+            <div id="history" class="field" style="display: none">
+              <label id="recent-caption">最近使用</label>
+              <div class="form-picker">
+                <div
+                  id="recent"
+                  class="choice panel-action"
+                  role="combobox"
+                  tabindex="0"
+                  aria-labelledby="recent-caption"
+                  aria-expanded="false"
+                  aria-controls="recent-list"
+                  aria-haspopup="listbox"
+                >
+                  <span class="choice-value"></span
+                  ><img class="choice-arrow" src="icons/down-muted.png" alt="" />
+                </div>
+                <div
+                  id="recent-list"
+                  class="choice-list"
+                  role="listbox"
+                  aria-labelledby="recent-caption"
+                  style="display: none"
+                ></div>
+              </div>
+            </div>
+            <label for="account">账号</label><input id="account" />
+            <label for="password">密码</label><input id="password" type="password" />
+            <div id="login" class="primary panel-action" role="button" tabindex="0">登录工作台</div>
+          </section>
+          <section id="delivery" style="display: none">
+            <div class="scale-row">
+              <span class="scale-label" title="来源设计稿使用的平台和倍率"
+                >设计倍率 <img class="scale-hint" src="icons/scale-hint.png" alt=""
+              /></span>
+              <div class="scale-field">
+                <div
+                  id="platform"
+                  class="choice panel-action"
+                  role="button"
+                  tabindex="0"
+                  aria-label="设计平台"
+                  aria-expanded="false"
+                >
+                  <span id="platform-label">Web</span>
+                </div>
+              </div>
+              <div class="scale-field">
+                <div
+                  id="factor"
+                  class="choice panel-action"
+                  role="button"
+                  tabindex="0"
+                  aria-label="设计倍率"
+                  aria-expanded="false"
+                >
+                  <span id="factor-label">@1x</span>
+                </div>
+              </div>
+            </div>
+            <div class="list-slot">
+              <div class="board-viewport">
+                <div id="board-list" role="group" aria-label="可上传的画板">
+                  <div id="board-items"></div>
+                </div>
+                <div
+                  id="board-scrollbar"
+                  role="scrollbar"
+                  aria-label="滚动画板列表"
+                  aria-controls="board-list"
+                  aria-orientation="vertical"
+                  aria-valuemin="0"
+                  tabindex="0"
+                  style="display: none"
+                >
+                  <div class="board-thumb"></div>
+                </div>
+              </div>
+              <div id="scale-menu" role="group" aria-label="倍率选项" style="display: none"></div>
+            </div>
+            <div class="scopes" role="radiogroup" aria-label="上传范围">
+              <div id="scope-all" class="scope panel-action" role="radio" tabindex="0">
+                <div class="radio-dot"></div>
+                <span>该页全部画板</span><span id="all-count"></span>
+              </div>
+              <div id="scope-selected" class="scope panel-action" role="radio" tabindex="0">
+                <div class="radio-dot"></div>
+                <span>选中画板</span><span id="selected-count"></span>
+              </div>
+            </div>
             <div
+              id="project"
+              class="destination panel-action"
               role="button"
               tabindex="0"
-              id="folder-toggle"
               aria-expanded="false"
-              aria-controls="folder-menu"
+              aria-controls="destination-page"
             >
-              <div id="folder-label">选择文件夹（可选）</div>
-              <div aria-hidden="true">▾</div>
+              <span class="key">项目</span><span id="project-label" class="value">请选择</span
+              ><img src="icons/next.png" alt="" />
             </div>
-          </div>
+            <div id="folder-picker">
+              <div
+                id="folder-toggle"
+                class="destination panel-action"
+                role="button"
+                tabindex="0"
+                aria-expanded="false"
+                aria-controls="destination-page"
+              >
+                <span class="key">分组</span><span id="folder-label" class="value">未分组</span
+                ><img src="icons/next.png" alt="" />
+              </div>
+            </div>
+            <div id="board-upload" class="primary panel-action" role="button" tabindex="0">
+              上传
+            </div>
+          </section>
         </div>
-        <div class="form-row">
-          <label>设计文件</label
-          ><sp-dropdown id="file"><sp-menu slot="options"></sp-menu></sp-dropdown>
-        </div>
-        <div class="form-row" id="document-name-row">
-          <label for="document-name">文件名称</label
-          ><input id="document-name" placeholder="默认使用当前 PS 文件名" />
-        </div>
-        <div class="export-actions">
-          <div role="button" tabindex="0" class="panel-action" id="send">发送选中素材</div>
-          <div
-            role="button"
-            tabindex="0"
-            class="panel-action"
-            id="send-all"
-            title="将当前文档的所有画板和图层发送到所选项目"
-          >
-            全部导出
-          </div>
-        </div>
-        <div
-          id="export-progress"
-          role="progressbar"
-          aria-label="交付进度"
-          aria-valuemin="0"
-          aria-valuemax="100"
+        <section
+          id="slice-marks"
+          class="page slice-page"
+          role="tabpanel"
+          aria-labelledby="tab-slice"
           style="display: none"
         >
-          <div class="progress-heading">
-            <strong id="progress-stage"></strong><span id="progress-percent"></span>
+          <div class="slice-intro">
+            <img class="illustration" src="icons/layer-selection.png" alt="" />
+            <div id="slice-feedback" role="status">在图层列表里选择层或组</div>
           </div>
-          <div class="progress-track"><div id="export-fill"></div></div>
-        </div>
-      </section>
-      <p id="status" role="status">在图层面板选中画板、组或图层即可发送。</p>
-    </div>
-    <div id="project-menu" style="display: none">
-      <div class="picker-heading">
-        <strong>目标项目</strong>
-        <div id="close-projects" role="button" tabindex="0" class="panel-action">返回</div>
+          <div id="slice-tight" class="primary panel-action" role="button" tabindex="0">
+            紧贴元素切图
+          </div>
+          <div class="sizes">
+            <label for="slice-width">固定尺寸</label
+            ><input id="slice-width" aria-label="框选宽度（像素）" placeholder="宽" /><span>×</span
+            ><input id="slice-height" aria-label="框选高度（像素）" placeholder="高" />
+            <div id="slice-frame" class="outline panel-action" role="button" tabindex="0">
+              框选切图
+            </div>
+          </div>
+          <div id="slice-note" style="display: none">
+            调整切片尺寸，可以点击「取消当前标记」后重新框选
+          </div>
+          <div class="help-box">
+            <div id="slice-help" class="help-row panel-action" role="button" tabindex="0">
+              <img src="icons/help.png" alt="" /><span>切图帮助</span
+              ><span class="trailing">查看</span
+              ><img class="next" src="icons/next-muted.png" alt="" />
+            </div>
+            <div
+              id="slice-areas"
+              class="help-row panel-action"
+              role="switch"
+              tabindex="0"
+              aria-checked="true"
+            >
+              <img src="icons/region.png" alt="" /><span>显示切图区域</span
+              ><img class="info" src="icons/info.png" alt="" />
+              <div class="switch on"><div></div></div>
+            </div>
+          </div>
+        </section>
+        <section id="settings-view" class="page form-page" style="display: none">
+          <div class="picker-heading">
+            <h2>设置</h2>
+            <div id="settings-back" class="text-action panel-action" role="button" tabindex="0">
+              返回
+            </div>
+          </div>
+          <div id="account-settings" style="display: none">
+            <h3 id="identity"></h3>
+            <p id="server-address"></p>
+            <div id="disconnect" class="outline panel-action" role="button" tabindex="0">
+              切换服务器或账号
+            </div>
+          </div>
+          <p id="signed-out-hint">在「上传」页登录工作台后可设置交付目标。</p>
+        </section>
+        <section id="help-view" class="page form-page" style="display: none">
+          <div class="picker-heading">
+            <h2>切图帮助</h2>
+            <div id="help-back" class="text-action panel-action" role="button" tabindex="0">
+              返回
+            </div>
+          </div>
+          <h3>紧贴元素切图</h3>
+          <p>选择图层或组，点击「紧贴元素切图」，按元素边界导出。</p>
+          <h3>框选切图</h3>
+          <p>
+            输入宽和高后点击「框选切图」。在 Photoshop
+            中移动或缩放生成的矩形即可调整切图范围，框内留白会保留透明。
+          </p>
+          <h3>取消标记</h3>
+          <p>选中已标记的图层或组，点击「取消当前标记」即可恢复图层名称。</p>
+        </section>
       </div>
-      <input id="project-search" aria-label="搜索项目" placeholder="搜索项目名称或编号" />
-      <div id="project-results" role="group" aria-label="可上传的项目"></div>
+      <div id="status" role="status"></div>
+      <div id="footer">
+        <div id="settings-open" class="foot-action panel-action" role="button" tabindex="0">
+          <img src="icons/settings.png" alt="" /><span>设置</span>
+        </div>
+      </div>
     </div>
-    <div id="folder-menu" style="display: none">
-      <div class="picker-heading">
-        <strong>上传位置</strong>
+    <div id="destination-page" class="standalone-page" style="display: none">
+      <div class="destination-tools">
         <div
+          id="picker-back"
           role="button"
           tabindex="0"
-          class="panel-action"
-          id="close-folders"
-          aria-label="完成文件夹选择"
+          class="panel-action back-icon"
+          aria-label="返回"
         >
-          完成
+          <img src="icons/picker-back.png" alt="" />
+        </div>
+        <div id="picker-add" role="button" tabindex="0" class="panel-action">
+          <img src="icons/picker-add.png" alt="" /><span id="picker-add-label"></span>
+        </div>
+        <div id="picker-search-toggle" role="button" tabindex="0" class="panel-action">
+          <img src="icons/picker-search.png" alt="" /><span>搜索</span>
         </div>
       </div>
-      <input id="folder-search" aria-label="搜索文件夹" placeholder="搜索文件夹或路径" />
-      <p>单击定位，双击选为上传位置。</p>
-      <div id="group-tree" role="group" aria-label="我的分组"></div>
-      <div class="folder-actions" id="folder-actions">
-        <div role="button" tabindex="0" class="panel-action" id="add-group">新增文件夹</div>
-        <div role="button" tabindex="0" class="panel-action" id="clear-group" style="display: none">
-          清除选择
-        </div>
+      <input id="picker-search" placeholder="搜索" aria-label="搜索" style="display: none" />
+      <div id="picker-results" role="listbox"></div>
+      <div id="picker-empty" style="display: none">
+        <img class="empty-folder" src="icons/empty-folder.png" alt="" /><span>这里空空如也</span>
       </div>
-      <div id="group-editor" style="display: none">
-        <p id="create-path"></p>
-        <div id="folder-commands">
-          <div role="button" tabindex="0" class="panel-action" id="child-group">新建子文件夹</div>
-          <div role="button" tabindex="0" class="panel-action" id="sibling-group">
-            新建同级文件夹
-          </div>
-          <div role="button" tabindex="0" class="panel-action" id="rename-group">重命名文件夹</div>
-          <div role="button" tabindex="0" class="panel-action" id="delete-group">删除文件夹</div>
-        </div>
-        <p id="delete-hint">删除后，目录内的设计文件将移到未分组。</p>
-        <div class="form-row" id="folder-form">
-          <input id="folder-name" aria-label="文件夹名称" placeholder="文件夹名称" />
-          <div role="button" tabindex="0" class="panel-action" id="create-group">创建</div>
-        </div>
-        <div role="button" tabindex="0" class="panel-action" id="cancel-group">返回目录</div>
+      <div id="picker-error" role="status"></div>
+      <div class="picker-buttons">
+        <div id="picker-cancel" class="outline panel-action" role="button" tabindex="0">取消</div>
+        <div id="picker-confirm" class="primary panel-action" role="button" tabindex="0">确认</div>
       </div>
     </div>
-    <script src="panel.js"></script>
+    <div id="create-overlay" style="display: none">
+      <div class="create-card" role="dialog" aria-modal="true" aria-labelledby="create-title">
+        <div class="create-heading">
+          <span id="create-title"></span>
+          <div id="create-close" class="panel-action" role="button" tabindex="0" aria-label="关闭">
+            ×
+          </div>
+        </div>
+        <input id="create-name" aria-label="名称" maxlength="120" />
+        <div id="create-error" role="status"></div>
+        <div class="picker-buttons">
+          <div id="create-cancel" class="outline panel-action" role="button" tabindex="0">取消</div>
+          <div id="create-confirm" class="primary panel-action" role="button" tabindex="0">
+            确认
+          </div>
+        </div>
+      </div>
+    </div>
+    <div id="upload-feedback" class="standalone-page" style="display: none">
+      <div id="export-progress" role="status">
+        <div id="progress-percent"></div>
+        <div id="progress-stage"></div>
+        <div
+          id="progress-track"
+          class="progress-track"
+          role="progressbar"
+          aria-label="当前阶段进度"
+          aria-valuemin="0"
+          aria-valuemax="100"
+        >
+          <div id="export-fill"></div>
+        </div>
+        <div class="job-heading"><span id="upload-name"></span><span id="job-total"></span></div>
+        <div id="job-list"></div>
+        <div id="upload-counts"></div>
+        <div id="upload-detail"></div>
+        <div
+          id="progress-back"
+          class="outline panel-action"
+          role="button"
+          tabindex="0"
+          style="display: none"
+        >
+          返回
+        </div>
+      </div>
+      <div id="upload-success" style="display: none">
+        <div class="success-message">
+          <img class="success-halo" src="icons/upload-success.png" alt="" />
+          <h2>上传成功</h2>
+          <span id="success-count"></span>
+        </div>
+        <div id="view-design" class="primary panel-action" role="button" tabindex="0">查看设计</div>
+        <div id="notify-members" class="outline panel-action" role="button" tabindex="0">
+          通知项目成员
+        </div>
+        <div id="notification-status" role="status"></div>
+        <div id="success-done" class="panel-action" role="button" tabindex="0">完成</div>
+      </div>
+    </div>
+    <script src="panel-init.js"></script>
   </body>
 </html>

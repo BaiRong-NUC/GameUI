@@ -206,7 +206,7 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
   await admin.getByLabel('远山的项目角色').waitFor();
   await click(admin, '返回项目');
   await admin.locator('.project-bar').waitFor();
-  assert.equal(await admin.getByRole('button', { name: '信箱', exact: true }).count(), 0);
+  assert.equal(await admin.getByRole('button', { name: '信箱', exact: true }).count(), 1);
   await member.reload();
   await chooseProject(member, '项目 A');
   await member.getByText('远山 · 研发', { exact: true }).waitFor();

@@ -1,0 +1,229 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { zipSync, strToU8 } from 'fflate';
+import sharp from 'sharp';
+import { service } from './service.js';
+import { designMeasurements } from '../public/boards/design-measurements.js';
+import { applyBoardScales, readDesignScale } from '../server/imports/design-scale.js';
+import { fillLegacyBoardFrames } from '../server/releases/partial-boards.js';
+
+test('历史插件交付从原清单恢复紧贴和框选标记，保留普通层与辅助框的未标记状态', async () => {
+  const root = path.resolve('.test-runs');
+  await fs.mkdir(root, { recursive: true });
+  const dir = await fs.mkdtemp(path.join(root, 'slice-marks-'));
+  const slices = [
+    { layerId: 1, name: '-h-按钮' },
+    { layerId: 2, name: '-s-面板', type: 'group' },
+    { layerId: 3, name: '-slice-', type: 'shape' },
+    { layerId: 4, name: '文字' },
+    { layerId: 5, name: '图标', marked: true, mode: 'tight' }
+  ];
+  const manifest = { artboards: [{ id: '10', width: 20, height: 20, slices }] };
+  const filename = path.join(dir, 'delivery.zip');
+  await fs.writeFile(filename, zipSync({ 'manifest.json': strToU8(JSON.stringify(manifest)) }));
+  const items = [
+    { kind: 'archive', documentId: 'old', id: 9, number: 2 },
+    { kind: 'board', key: '10' },
+    ...slices.map((s) => ({ kind: 'slice', key: String(s.layerId), board: '10' }))
+  ];
+  items.at(-1).marked = true;
+  await fillLegacyBoardFrames({ all: () => [{ hash: 'zip' }], blob: () => filename }, items);
+  assert.deepEqual(
+    items.slice(2).map((item) => item.marked),
+    [true, true, false, false, true]
+  );
+  assert.deepEqual(
+    items.slice(2).map((i) => i.mode),
+    ['tight', 'frame', undefined, undefined, 'tight']
+  );
+});
+
+test('设计标注按来源倍率换算，老版本使用原始像素', () => {
+  const ios = designMeasurements(readDesignScale({ platform: 'ios', factor: 2 }));
+  assert.equal(ios.boardSize(750, 1334), '375 × 667 pt · iOS 2x · 原图 750 × 1334 px');
+  assert.equal(ios.length(15), '7.5 pt');
+  const android = designMeasurements(readDesignScale({ platform: 'android', factor: 1.5 }));
+  assert.equal(android.size(12, 24), '8 × 16 dp');
+  assert.equal(android.font(24), '16 sp（默认字号）');
+  assert.equal(designMeasurements({ platform: 'web', factor: 2 }).length(9), '4.5 CSS px');
+  assert.equal(designMeasurements().boardSize(750, 1334), '750 × 1334 px');
+  assert.equal(readDesignScale(undefined), undefined);
+  for (const invalid of [
+    null,
+    2,
+    { platform: 'android', factor: 0 },
+    { platform: 'ios', factor: '2' }
+  ])
+    assert.throws(() => readDesignScale(invalid), /设计倍率/);
+});
+
+test('仅切图的画板保留倍率，补传预览时将倍率转到画板', () => {
+  const designScale = { platform: 'android', factor: 2 };
+  const original = [{ kind: 'slice', key: '22', board: '10' }];
+  applyBoardScales(original, [], { artboards: [{ id: '10' }], designScale });
+  const items = [...structuredClone(original), { kind: 'board', key: '10' }];
+  applyBoardScales(items, original, { artboards: [{ id: '10' }] });
+  assert.deepEqual(original[0].designScale, designScale);
+  assert.deepEqual(items[1].designScale, designScale);
+  assert.equal(items[0].designScale, undefined);
+});
+
+test('插件画板上传可用零切图替换所选画板，保留图层、源像素和未选画板', async (t) => {
+  const root = path.resolve('.test-runs');
+  await fs.mkdir(root, { recursive: true });
+  const server = service(await fs.mkdtemp(path.join(root, 'artboard-upload-')));
+  await server.start();
+  t.after(server.stop);
+  let cookie;
+  async function request(route, body, token) {
+    const response = await fetch(`${server.url}/api${route}`, {
+      method: body ? 'POST' : 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Origin: 'null', Authorization: `Bearer ${token}` } : { cookie: cookie ?? '' })
+      },
+      body: JSON.stringify(body)
+    });
+    if (response.headers.has('set-cookie'))
+      cookie = response.headers.get('set-cookie').split(';')[0];
+    if (!response.ok) assert.fail(await response.text());
+    return response.json();
+  }
+  await request('/setup', { name: 'artist', password: '123' });
+  const project = await request('/projects', { name: '画板' });
+  const { token } = await request('/photoshop/login', { name: 'artist', password: '123' });
+  const png = await sharp({ create: { width: 12, height: 8, channels: 4, background: '#abc' } })
+    .png()
+    .toBuffer();
+  async function upload(boards, scope, designScale, previous, manifestFields) {
+    const files = {};
+    const artboards = boards.map(([id, marked]) => {
+      const preview = `previews/${id}.png`,
+        file = `slices/${id}/icon.png`;
+      files[preview] = png;
+      if (marked) files[file] = png;
+      const layer = { layerId: Number(id) + 100, name: '图标', x: 0, y: 0, width: 12, height: 8 };
+      return {
+        id,
+        name: `画板 ${id}`,
+        width: 12,
+        height: 8,
+        preview,
+        layers: [layer],
+        slices: marked ? [{ ...layer, mode: 'frame', marked: true, file }] : []
+      };
+    });
+    files['manifest.json'] = strToU8(
+      JSON.stringify({
+        kind: 'gameui-photoshop-delivery',
+        schemaVersion: 2,
+        document: '板.psd',
+        documentId: 'artboards-fixture',
+        coordinateSpace: 'document-pixels-to-artboard',
+        scope,
+        designScale,
+        artboards,
+        ...manifestFields
+      })
+    );
+    const ticket = await request(
+      `/projects/${project.id}/import/jobs`,
+      {
+        format: 'plugin',
+        note: '更新画板',
+        ...(previous && { base: previous.id, doc: previous.doc })
+      },
+      token
+    );
+    const response = await fetch(`${server.url}/transfer/${ticket.id}/upload`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/zip', 'X-Upload-Ticket': ticket.token },
+      body: zipSync(files)
+    });
+    assert.equal(response.status, 202, await response.text());
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const job = (await request('/import-jobs')).find((j) => j.id === ticket.id);
+      if (job.phase === 'error') throw Error(job.error);
+      if (job.phase === 'done') return job.result;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.fail('等待画板投递任务超时');
+  }
+  const web = { platform: 'web', factor: 1 },
+    ios = { platform: 'ios', factor: 2 };
+  const original = await upload(
+    [
+      ['10', true],
+      ['11', true]
+    ],
+    'full',
+    web
+  );
+  await request(`/releases/${original.id}/confirm`, {});
+  const first = await request(`/releases/${original.id}`);
+  const update = await upload([['10', false]], 'selected', ios, original);
+  await t.test('插件能读取自己的投递结果，网站上传任务仅在网页中可见', async () => {
+    const ticket = await request(`/projects/${project.id}/import/jobs`, { format: 'image' });
+    const form = new FormData();
+    form.set('note', '缺少源图');
+    const failed = await fetch(`${server.url}/transfer/${ticket.id}/upload`, {
+      method: 'POST',
+      headers: { 'X-Upload-Ticket': ticket.token },
+      body: form
+    });
+    assert.equal(failed.status, 400);
+    assert.ok((await request('/import-jobs')).some((j) => j.id === ticket.id));
+    const pluginJobs = await request('/import-jobs', undefined, token);
+    assert.ok(pluginJobs.some((j) => j.phase === 'done' && j.result.id === update.id));
+    assert.ok(!pluginJobs.some((j) => j.id === ticket.id));
+    const invite = await request(`/projects/${project.id}/invites`, { role: 'designer' });
+    const member = { name: 'another-artist', password: '456' };
+    const joined = await fetch(`${server.url}/api/invites/${invite.token}/accept`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(member)
+    });
+    assert.equal(joined.status, 200);
+    const other = await request('/photoshop/login', member);
+    assert.deepEqual(await request('/import-jobs', undefined, other.token), []);
+  });
+  const row = await request(`/releases/${update.id}`);
+  const board = (release, key) =>
+    release.items.find((item) => item.kind === 'board' && item.key === key);
+  const slice = (release, key) =>
+    release.items.find((item) => item.kind === 'slice' && item.board === key);
+  assert.equal(slice(row, '10'), undefined);
+  assert.equal(slice(first, '10').marked, true);
+  assert.deepEqual(slice(row, '11'), slice(first, '11'));
+  assert.deepEqual(board(row, '11'), board(first, '11'));
+  const changed = board(row, '10');
+  assert.deepEqual(changed.designScale, ios);
+  assert.equal(changed.inspectMarkedOnly, true);
+  assert.equal(changed.width, 12);
+  assert.equal(changed.layers[0].width, 12);
+  assert.equal(changed.layers[0].sliceKey, undefined);
+  assert.equal(changed.version, board(first, '10').version);
+  const image = await fetch(`${server.url}/api/releases/${row.id}/assets/${changed.id}/file`, {
+    headers: { cookie }
+  });
+  assert.equal(image.status, 200);
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()), png);
+  assert.deepEqual(board(await request(`/releases/${original.id}`), '10').designScale, web);
+  await request(`/releases/${row.id}/confirm`, {});
+  await t.test('直投拒绝缺少文档标识、未知范围及非插件协议的清单', async () => {
+    const boards = [['10', false]];
+    await assert.rejects(
+      upload(boards, 'selected', ios, update, { documentId: undefined }),
+      /文档标识/
+    );
+    await assert.rejects(upload(boards, 'unknown', ios, update), /投递范围无效/);
+    await assert.rejects(
+      upload(boards, 'selected', ios, update, { schemaVersion: 1 }),
+      /需要 Photoshop 插件导出的交付包/
+    );
+  });
+  const legacy = await upload([['10', true]], 'layers', undefined, update);
+  assert.deepEqual(board(await request(`/releases/${legacy.id}`), '10').designScale, ios);
+});

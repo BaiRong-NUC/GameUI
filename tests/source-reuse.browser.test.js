@@ -353,7 +353,8 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
             {
               layerId: index + 30,
               name: name + '图标',
-              mode: 'frame',
+              mode: 'tight',
+              marked: true,
               file: `icon-${index}.png`,
               x: 11,
               y: 50,
@@ -400,7 +401,7 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
       await page.getByRole('button', { name: '保存标注' }).click();
       await page.getByRole('tab', { name: '评论 1' }).waitFor();
     } else {
-      await page.getByRole('button', { name: '切图 · 商城图标' }).click();
+      await page.getByRole('button', { name: '紧贴切图 · 商城图标' }).click();
       await page.locator('.slice-editor input[name="width"]').fill('4');
       await page.locator('.slice-editor input[name="x"]').fill('1');
       await page.getByRole('button', { name: '保存切图' }).click();
@@ -469,6 +470,7 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
   ];
   const slices = [layers[0], layers[3]].map((layer) => ({
     ...layer,
+    marked: true,
     mode: 'frame',
     file: `${layer.layerId}.png`
   }));
@@ -499,18 +501,11 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
     }
   });
   await page.goto(`/?project=${id}&doc=${grouped.doc}`);
-  for (const name of ['宝箱', '箱体', '备用装饰'])
-    await page.getByRole('button', { name: `展开 ${name}`, exact: true }).click();
+  await page.getByRole('button', { name: '展开 宝箱', exact: true }).click();
   const groupEye = (name) => page.getByRole('button', { name: `预览隐藏图层 ${name}` });
-  const label = (name) =>
-    page
-      .locator('.tree-row')
-      .filter({ has: page.getByText(name, { exact: true }) })
-      .locator('.layer-hidden-label');
+  assert.deepEqual(await page.locator('.layer-name').allTextContents(), ['宝箱', '备用装饰']);
   await groupEye('宝箱').click();
-  await label('金边').filter({ hasText: '随组显示' }).waitFor();
-  for (const name of ['箱体', '金边']) assert.equal(await label(name).textContent(), '随组显示');
-  assert.equal(await label('装饰图案').textContent(), '隐藏');
+  await page.locator('.layer-previews img').waitFor();
   const unityPath = await page.locator('.unity-export').getAttribute('href');
   const groupZip = unzipSync(await (await ctx.request.get(unityPath)).body());
   assert.deepEqual(
@@ -518,16 +513,19 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
     ['宝箱']
   );
   await groupEye('备用装饰').click();
-  await label('装饰图案').filter({ hasText: '随组显示' }).waitFor();
+  await page.locator('.layer-previews img').nth(1).waitFor();
   await groupEye('宝箱').click();
-  assert.equal(await label('金边').textContent(), '隐藏');
-  assert.equal(await label('装饰图案').textContent(), '随组显示');
+  assert.deepEqual(
+    await page.locator('.layer-previews img').evaluateAll((imgs) => imgs.map((img) => img.alt)),
+    ['备用装饰']
+  );
   await groupEye('备用装饰').click();
-  assert.equal(await label('装饰图案').textContent(), '隐藏');
+  assert.equal(await page.locator('.layer-previews img').count(), 0);
 
   const single = {
     layerId: 21,
     name: '加号',
+    marked: true,
     x: 0,
     y: 0,
     width: 2,

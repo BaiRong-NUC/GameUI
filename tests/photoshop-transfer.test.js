@@ -19,6 +19,36 @@ async function pluginModule(file, modules = {}) {
   return module.exports;
 }
 
+function feedbackDocument() {
+  const elements = new Map();
+  return {
+    createElement: () => ({ appendChild() {} }),
+    getElementById(id) {
+      if (!elements.has(id)) {
+        const attributes = new Map();
+        elements.set(id, {
+          style: {},
+          textContent: '',
+          value: '',
+          children: [],
+          appendChild() {},
+          focus() {},
+          getAttribute: (key) => attributes.get(key),
+          setAttribute: (key, value) => attributes.set(key, value),
+          removeAttribute: (key) => attributes.delete(key),
+          querySelector: () => ({}),
+          querySelectorAll: () => [],
+          classList: { toggle() {} },
+          addEventListener() {}
+        });
+      }
+      return elements.get(id);
+    },
+    querySelectorAll: () => [],
+    addEventListener() {}
+  };
+}
+
 test('Photoshop 选区直接投递支持无画板文档，追加时保留未选切图', async (t) => {
   const root = path.resolve('.test-runs');
   await fs.mkdir(root, { recursive: true });
@@ -87,7 +117,13 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
     ).status,
     403
   );
-  assert.equal((await pluginRequest('/projects', { name: 'unauthorized' }, token)).status, 403);
+  assert.equal(
+    (await pluginRequest('/projects', { name: 'unauthorized' }, viewer.token)).status,
+    403
+  );
+  const another = await pluginRequest('/projects', { name: '其他项目' }, token);
+  assert.equal(another.status, 201);
+  const otherProject = await another.json();
   const png = await sharp({ create: { width: 8, height: 8, channels: 4, background: '#abcdef80' } })
     .png()
     .toBuffer();
@@ -113,7 +149,13 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
       mode: 'frame'
     };
   }
-  async function deliver(slices, target = {}, scope = 'layers', withPreview = true) {
+  async function deliver(
+    slices,
+    target = {},
+    scope = 'layers',
+    withPreview = true,
+    boardFields = {}
+  ) {
     const manifest = {
       kind: 'gameui-photoshop-delivery',
       schemaVersion: 2,
@@ -121,7 +163,9 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
       documentId: 'sample',
       document: '示例.psd',
       coordinateSpace: 'document-pixels-to-artboard',
-      artboards: [{ ...board, preview: withPreview ? board.preview : undefined, slices }]
+      artboards: [
+        { ...board, ...boardFields, preview: withPreview ? board.preview : undefined, slices }
+      ]
     };
     const zip = zipSync(
       {
@@ -189,6 +233,30 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
   }
   const original = await deliver([{ ...slice(10, '主页'), hidden: true }, slice(11, '播放')]);
   const firstRow = await api(`/releases/${original.id}`);
+  const job = (await api('/import-jobs')).find((j) => j.result?.id === original.id);
+  const updatePath = `/projects/${project.id}/design-updates`;
+  const viewerInbox = async () =>
+    (
+      await fetch(server.url + '/api/me/design-updates', {
+        headers: { cookie: accepted.headers.get('set-cookie').split(';')[0] }
+      })
+    ).json();
+  assert.deepEqual(await viewerInbox(), []);
+  assert.equal(
+    (await pluginRequest(`/projects/${otherProject.id}/design-updates`, { jobs: [job.id] }, token))
+      .status,
+    409
+  );
+  assert.equal((await pluginRequest(updatePath, { jobs: [job.id] }, viewer.token)).status, 403);
+  for (let i = 0; i < 2; i++)
+    assert.deepEqual(await (await pluginRequest(updatePath, { jobs: [job.id] }, token)).json(), {
+      recipients: 1
+    });
+  const inbox = await viewerInbox();
+  assert.equal(inbox.length, 1);
+  assert.equal(inbox[0].release, original.id);
+  assert.equal(inbox[0].canView, false);
+  assert.deepEqual(await api('/me/design-updates'), []);
   const hiddenItem = firstRow.items.find((i) => i.key === '10');
   assert.equal(hiddenItem.hidden, true);
   await api(`/releases/${original.id}/assets/${hiddenItem.id}/visibility`, {
@@ -199,6 +267,7 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
   await api(`/releases/${original.id}/confirm`, {
     revision: (await api(`/releases/${original.id}`)).revision
   });
+  assert.equal((await viewerInbox())[0].canView, true);
   const update = await deliver(
     [slice(11, '开始游戏'), slice(12, '设置')],
     {
@@ -235,6 +304,46 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
     );
   }
   assert.equal((await fetch(zipUrl + '?ids=' + slices[0].id, { headers: { cookie } })).status, 404);
+  const layerInfo = (layerId, name, type, parentId, depth) => ({
+    layerId,
+    name,
+    type,
+    parentId,
+    depth,
+    x: 0,
+    y: 0,
+    width: 8,
+    height: 8
+  });
+  const group = layerInfo(31, '-s-Punch', 'group', null, 0);
+  const icon = layerInfo(32, '图标', 'layer', 31, 1);
+  const guide = layerInfo(33, '-slice-', 'shape', 31, 1);
+  const oldMarks = await deliver(
+    [slice(31, group.name), slice(32, icon.name), slice(33, guide.name), slice(34, '保留')],
+    { documentName: '标记兼容' },
+    'full',
+    true,
+    { layers: [group, icon, guide] }
+  );
+  await api(`/releases/${oldMarks.id}/confirm`, {});
+  const cleanMarks = await deliver(
+    [{ ...slice(31, 'Punch'), marked: true }],
+    { doc: oldMarks.doc, base: oldMarks.id },
+    'layers',
+    false,
+    { layers: [{ ...group, name: 'Punch' }, icon], sliceGuides: [guide.layerId] }
+  );
+  const cleaned = (await api(`/releases/${cleanMarks.id}`)).items;
+  assert.deepEqual(
+    cleaned
+      .filter((i) => i.kind === 'slice')
+      .map((i) => i.name)
+      .sort(),
+    ['Punch', '保留']
+  );
+  assert.ok(
+    !cleaned.find((i) => i.kind === 'board').layers.some((l) => l.layerId === guide.layerId)
+  );
   const groups = `/projects/${project.id}/groups`;
   const rootGroup = await (await pluginRequest(groups, { name: '界面' }, token)).json();
   const child = await (
@@ -495,6 +604,82 @@ test('PS 多选时只复制当前切图，临时画布按实际复制的图层�
   assert.equal(app.activeDocument, source);
 });
 
+test('按标记上传使用直属矢量框的尺寸，预览排除辅助层，空画板仍可更新', async () => {
+  const owner = { id: 40, name: '切图', visible: true };
+  const group = { id: 41, name: '-s-game_icon', parent: owner, visible: true };
+  const guide = { id: 42, name: '-slice-', parent: group, visible: true };
+  group.layers = [guide, { id: 43, name: '图标', parent: group, visible: true }];
+  owner.layers = [
+    group,
+    { id: 44, name: '-h-按钮', parent: owner, visible: true },
+    { id: 45, name: '-slice-', parent: owner, visible: true }
+  ];
+  const doc = { id: 100, name: '样例.psd', artboards: [owner], layers: [owner], activeLayers: [] };
+  const rect = (left, top, right, bottom) => ({ left, top, right, bottom });
+  const bounds = rect(100, 200, 900, 800);
+  const modules = {
+    photoshop: { app: { activeDocument: doc } },
+    uxp: { storage: {} },
+    './fflate.js': { zipSync, strToU8 },
+    './selection.js': await pluginModule('photoshop-panel/selection.js')
+  };
+  const context = {
+    module: {},
+    require: (key) => modules[key],
+    document: feedbackDocument()
+  };
+  runInNewContext(await fs.readFile('photoshop-panel/panel.js', 'utf8'), context);
+  context.descriptor = async (ref, prop) => {
+    if (prop === 'XMPMetadataAsUTF8') return { XMPMetadataAsUTF8: 'xmpMM:DocumentID="marked"' };
+    if (prop === 'artboard') return { artboard: { artboardRect: bounds } };
+    return { bounds, boundsNoEffects: ref._id === guide.id ? rect(150, 250, 632, 732) : bounds };
+  };
+  const host = {
+    suspendHistory: async () => 5,
+    resumeHistory: async (id, commit) => {
+      assert.equal(id, 5);
+      assert.equal(commit, false);
+      guide.visible = true;
+    }
+  };
+  context.png = async () => {
+    assert.equal(guide.visible, false);
+    return Uint8Array.of(1);
+  };
+  const options = { markedOnly: true, designScale: { platform: 'ios', factor: 2 } };
+  const exportBoard = () =>
+    context.exportSelection(doc, [owner], 'selected', {}, { hostControl: host }, options);
+  const files = unzipSync((await exportBoard()).bytes);
+  const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString());
+  const [board] = manifest.artboards;
+  assert.deepEqual(manifest.designScale, options.designScale);
+  assert.ok(files[board.preview]);
+  assert.equal(board.inspectMarkedOnly, true);
+  assert.deepEqual(
+    board.slices.map((s) => [s.name, s.mode, s.x, s.y, s.width, s.height]),
+    [
+      ['game_icon', 'frame', 50, 50, 482, 482],
+      ['按钮', 'tight', 0, 0, 800, 600]
+    ]
+  );
+  assert.deepEqual(board.sliceGuides, [42]);
+  assert.ok(!board.layers.some((layer) => layer.layerId === guide.id));
+  assert.ok(board.layers.some((layer) => layer.layerId === 45));
+  assert.equal(guide.visible, true);
+  context.png = async () => {
+    throw Error('模拟导出中断');
+  };
+  await assert.rejects(exportBoard, /模拟导出中断/);
+  assert.equal(guide.visible, true);
+  owner.layers = [owner.layers[2]];
+  context.png = async () => Uint8Array.of(1);
+  const { bytes, count, boardCount } = await exportBoard();
+  assert.equal(count, 0);
+  assert.equal(boardCount, 1);
+  const empty = unzipSync(bytes);
+  assert.deepEqual(Object.keys(empty).sort(), ['manifest.json', 'previews/40.png']);
+});
+
 test('全稿导出的进度跨画板累计，重传可复用同一历史状态的交付包', async () => {
   const { runInNewContext } = await import('node:vm');
   const boards = [1, 2].map((id) => ({
@@ -511,24 +696,10 @@ test('全稿导出的进度跨画板累计，重传可复用同一历史状态�
     activeLayers: [],
     activeHistoryState: { id: 8, docId: 5 }
   };
+  const document = feedbackDocument();
+  const el = (id) => document.getElementById(id);
   const values = [],
-    messages = [],
-    elements = new Map();
-  const document = {
-    getElementById(id) {
-      if (!elements.has(id))
-        elements.set(id, {
-          style: {},
-          setAttribute(_, value) {
-            values.push(+value);
-          },
-          set textContent(value) {
-            messages.push(value);
-          }
-        });
-      return elements.get(id);
-    }
-  };
+    messages = [];
   let cached,
     renders = 0,
     fail = true;
@@ -559,15 +730,21 @@ test('全稿导出的进度跨画板累计，重传可复用同一历史状态�
     },
     './workbench.js': {
       target: async () => ({ body: { name: doc.name } }),
+      stopWatchingImport() {},
+      watchImport(id, report) {
+        assert.equal(id, 'this-upload');
+        assert.equal(el('progress-stage').textContent, '工作台已接收');
+        report({ phase: 'done' });
+      },
       upload: async (_, bytes, report) => {
         assert.ok(bytes.length);
+        assert.equal(el('upload-counts').textContent, '2 个画板 · 2 张切图');
         report(0.5, 2, 2310000);
-        assert.deepEqual(messages.slice(-3), [
-          '增量上传 · 复用 2 张',
-          '94%',
-          '已发送 50% · 2.3 MB/s'
-        ]);
+        assert.equal(el('progress-stage').textContent, '增量上传 · 复用 2 张');
+        assert.equal(el('progress-percent').textContent, '50%');
+        assert.equal(el('upload-detail').textContent, '传输速度 2.3 MB/s');
         if (fail) throw Error('上传失败');
+        return 'this-upload';
       }
     },
     './selection.js': { planSlices: (nodes) => nodes },
@@ -575,6 +752,14 @@ test('全稿导出的进度跨画板累计，重传可复用同一历史状态�
   };
   const context = { document, require: (name) => modules[name], setTimeout };
   runInNewContext(await fs.readFile('photoshop-panel/panel.js', 'utf8'), context);
+  const report = context.reportExport;
+  context.reportExport = (...args) => {
+    report(...args);
+    if (el('progress-stage').textContent === '正在导出') {
+      values.push(Number(el('progress-track').getAttribute('aria-valuenow')));
+      messages.push(el('upload-detail').textContent);
+    }
+  };
   const bounds = { left: 0, top: 0, right: 4, bottom: 4 };
   context.descriptor = async () => ({
     bounds,
@@ -588,20 +773,391 @@ test('全稿导出的进度跨画板累计，重传可复用同一历史状态�
   await context.send('full');
   assert.equal(renders, 4);
   assert.ok(
-    messages.some((message) => message.includes('画板 2/2') && message.includes('全稿切图 1/2'))
+    messages.some((message) => message.includes('画板 2/2') && message.includes('切图 1/2'))
   );
   assert.deepEqual(
     values,
     [...values].sort((a, b) => a - b)
   );
-  assert.ok(values.at(-1) < 100);
+  assert.equal(el('progress-stage').textContent, '上传未完成');
+  assert.equal(el('upload-detail').textContent, '上传失败');
   fail = false;
   await context.send('full');
   assert.equal(renders, 4);
-  assert.equal(values.at(-1), 100);
+  assert.equal(el('progress-stage').textContent, '解析完成');
   doc.activeHistoryState.id++;
   await context.send('full');
   assert.equal(renders, 8);
+});
+
+// Exercise send, both transfer paths and the authenticated job watcher with a deterministic clock.
+async function uploadSession(jobReplies, { XMLHttpRequest, transfer, liveTargets = false } = {}) {
+  const document = feedbackDocument();
+  const el = (id) => document.getElementById(id);
+  const server = 'http://studio.test:3211';
+  const name = '首页交付_'.repeat(30) + '最终稿.psb';
+  const board = { id: 22, name: '首页' };
+  const doc = {
+    id: 1,
+    name: '源稿.psb',
+    artboards: [board],
+    activeLayers: [{ id: 31, parent: board }]
+  };
+  const timers = new Set();
+  const requests = [];
+  const notifications = new Map();
+  const intervals = new Map();
+  const projectFiles = [];
+  const storage = {
+    secureStorage: {
+      getItem: async () => Buffer.from(JSON.stringify({ server, token: 'artist' })),
+      removeItem: async () => {}
+    },
+    localFileSystem: {
+      getTemporaryFolder: async () => ({ createFile: async () => ({ delete: async () => {} }) })
+    }
+  };
+  const modules = {
+    uxp: { storage },
+    photoshop: {
+      action: {
+        addNotificationListener: (events, cb) =>
+          events.forEach((event) => notifications.set(event, cb))
+      },
+      app: { activeDocument: doc, documents: [doc] },
+      core: { executeAsModal: (fn) => fn({}) }
+    },
+    './fflate.js': {},
+    './selection.js': {},
+    './upload-options.js': await pluginModule('photoshop-panel/upload-options.js')
+  };
+  let sequence = 0;
+  const host = {
+    document,
+    module: { exports: {} },
+    require: (key) => modules[key],
+    localStorage: { getItem: (key) => (key === 'server' ? server : null), setItem() {} },
+    setInterval(fn, delay) {
+      intervals.set(delay, fn);
+    },
+    clearInterval() {},
+    setTimeout(fn) {
+      timers.add(fn);
+      return fn;
+    },
+    clearTimeout: (fn) => timers.delete(fn),
+    XMLHttpRequest,
+    async fetch(url, options) {
+      requests.push({ url, ...options });
+      if (url.endsWith('/session')) return Response.json({ user: { id: 1, name: '美术' } });
+      if (url.endsWith('/design-updates')) return Response.json({ recipients: 2 });
+      if (url.endsWith('/projects'))
+        return Response.json(liveTargets ? [{ id: 2, name: '项目', permissions: ['upload'] }] : []);
+      if (url.endsWith('/groups')) return Response.json([]);
+      if (url.endsWith('/documents')) return Response.json(projectFiles);
+      if (url.endsWith('/import/jobs'))
+        return Response.json({ id: `job-${++sequence}`, token: 'ticket' });
+      if (url.endsWith('/upload'))
+        return transfer ? transfer() : Response.json({ job: `job-${sequence}` }, { status: 202 });
+      if (url.endsWith('/import-jobs')) {
+        const reply = await jobReplies.shift()();
+        return reply instanceof Response ? reply : Response.json(reply);
+      }
+      throw Error(`未预期的请求 ${url}`);
+    }
+  };
+  runInNewContext(await fs.readFile('photoshop-panel/workbench.js', 'utf8'), host);
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  await settle();
+  const workbench = host.module.exports;
+  modules['./workbench.js'] = liveTargets
+    ? workbench
+    : { ...workbench, target: async () => ({ pid: 2, body: { name } }) };
+  const panel = { document, require: host.require };
+  runInNewContext(await fs.readFile('photoshop-panel/panel.js', 'utf8'), panel);
+  const exportedScopes = [];
+  const exportedBoards = [];
+  panel.exportSelection = async (_doc, targets, scope) => {
+    exportedScopes.push(scope);
+    exportedBoards.push(Array.from(targets, (layer) => layer.id));
+    return { bytes: Uint8Array.of(42), boardCount: liveTargets ? targets.length : 2, count: 0 };
+  };
+  return {
+    el,
+    name,
+    requests,
+    timers,
+    doc,
+    projectFiles,
+    workbench,
+    notifications,
+    pollDocument: () => intervals.get(750)(),
+    exportedBoards,
+    settle,
+    exportedScopes,
+    send: (scope = 'full', options) => workbench.run(() => panel.send(scope, options)),
+    async tick() {
+      assert.equal(timers.size, 1);
+      const [poll] = timers;
+      timers.delete(poll);
+      await poll();
+    }
+  };
+}
+
+test('成功保存自动刷新一次，上传期间的保存会补刷，复制导出和取消保存不会投递', async () => {
+  const { requests, notifications, workbench, settle, doc, pollDocument } = await uploadSession(
+    [],
+    {
+      liveTargets: true
+    }
+  );
+  const saved = notifications.get('save');
+  const before = requests.length;
+  const notify = (stage, other = {}) => saved('save', { saveStage: { _value: stage }, ...other });
+  notify('saveBegin');
+  notify('saveFailed');
+  notify('saveSucceeded', { copy: true });
+  assert.equal(requests.length, before);
+  notify('saveSucceeded');
+  await settle();
+  const routes = requests.slice(before).map((req) => new URL(req.url).pathname);
+  assert.deepEqual(routes, [
+    '/api/projects',
+    '/api/projects/2/groups',
+    '/api/projects/2/documents'
+  ]);
+  await workbench.run(async () => {
+    notify('saveSucceeded');
+    notify('saveSucceeded');
+    assert.equal(requests.length, before + 3);
+  });
+  await settle();
+  assert.equal(requests.length, before + 9);
+  doc.saved = false;
+  pollDocument();
+  doc.saved = true;
+  pollDocument();
+  pollDocument();
+  notify('saveSucceeded');
+  await settle();
+  assert.equal(requests.length, before + 12);
+  assert.ok(requests.slice(before).every((req) => req.method === 'GET'));
+});
+
+test('多个画板分别按名投递，新画板建档、已有画板追加，失败的画板单独提示', async () => {
+  const replies = [
+    () => [{ id: 'job-1', phase: 'parsing' }],
+    () => [
+      { id: 'job-1', phase: 'done' },
+      { id: 'job-2', phase: 'error', error: '画板数据无效' }
+    ]
+  ];
+  const { doc, projectFiles, send, el, exportedBoards, requests, settle, tick } =
+    await uploadSession(replies, { liveTargets: true });
+  projectFiles.push({
+    id: 7,
+    name: '首页',
+    groupId: null,
+    creatorId: 1,
+    canEdit: true,
+    releases: [{ id: 9, revision: 3, confirmed: true }]
+  });
+  doc.artboards.push({ id: 23, name: '背包' });
+  await send('selected', { documentId: doc.id, boardIds: [22, 23], markedOnly: true });
+  await settle();
+  const tickets = requests
+    .filter((req) => req.url.endsWith('/import/jobs'))
+    .map((req) => JSON.parse(req.body));
+  assert.deepEqual(exportedBoards, [[22], [23]]);
+  assert.deepEqual(
+    tickets.map(({ name, doc, base, documentName }) => [name, doc, base, documentName]),
+    [
+      ['首页', 7, 9, undefined],
+      ['背包', undefined, undefined, '背包']
+    ]
+  );
+  assert.equal(el('upload-counts').textContent, '2 个画板 · 0 张切图');
+  await tick();
+  assert.equal(el('export-progress').getAttribute('data-state'), 'error');
+  assert.match(el('upload-detail').textContent, /背包.*画板数据无效/);
+  doc.artboards[1].name = '首页';
+  await send('selected', { documentId: doc.id, boardIds: [22, 23] });
+  assert.match(el('upload-detail').textContent, /多个「首页」/);
+  assert.equal(requests.filter((req) => req.url.endsWith('/import/jobs')).length, 2);
+});
+
+test('202 仅表示已接收，零切图和长文件名在解析、核对及完成后保留', async () => {
+  const first = Promise.withResolvers();
+  const jobs = [
+    () => first.promise,
+    () => [{ id: 'job-1', phase: 'parsing', progress: 37 }],
+    () => [{ id: 'job-1', phase: 'review' }],
+    () => [{ id: 'job-1', phase: 'done', result: { doc: 1, id: 2 } }]
+  ];
+  const { send, el, tick, settle, timers, name, requests } = await uploadSession(jobs);
+  const panel = el('panel-scroll');
+  assert.equal(panel.getAttribute('data-upload-feedback'), undefined);
+  await send();
+  assert.equal(panel.getAttribute('data-upload-feedback'), 'visible');
+  assert.equal(el('progress-stage').textContent, '工作台已接收');
+  assert.equal(el('upload-counts').textContent, '2 个画板 · 0 张切图');
+  first.resolve([
+    { id: 'other', phase: 'done', name },
+    { id: 'job-1', phase: 'queued', name: 'Photoshop 交付.zip' }
+  ]);
+  await settle();
+  assert.equal(el('upload-detail').textContent, '等待工作台解析');
+  await tick();
+  assert.equal(el('progress-stage').textContent, '工作台正在解析');
+  assert.equal(el('progress-track').getAttribute('aria-valuenow'), '37');
+  await tick();
+  assert.equal(el('progress-stage').textContent, '等待核对');
+  await tick();
+  assert.equal(el('progress-stage').textContent, '解析完成');
+  assert.match(el('upload-detail').textContent, /草稿/);
+  assert.equal(el('upload-name').title, name);
+  assert.equal(el('upload-name').textContent, name);
+  assert.equal(el('upload-counts').textContent, '2 个画板 · 0 张切图');
+  assert.equal(timers.size, 0);
+  const polls = requests.filter((r) => r.url.endsWith('/api/import-jobs'));
+  assert.equal(polls.length, 4);
+  assert.ok(polls.every((r) => r.method === 'GET' && r.headers.Authorization === 'Bearer artist'));
+  assert.equal(panel.getAttribute('data-upload-feedback'), 'visible');
+  assert.equal(el('upload-success').style.display, 'flex');
+  assert.ok(!requests.some((r) => r.url.endsWith('/design-updates')));
+  await el('notify-members').onclick();
+  await el('notify-members').onclick();
+  const messages = requests.filter((r) => r.url.endsWith('/design-updates'));
+  assert.equal(messages.length, 1);
+  assert.deepEqual(JSON.parse(messages[0].body), { jobs: ['job-1'] });
+  assert.equal(el('notification-status').textContent, '已通知 2 位项目成员');
+  await el('disconnect').onclick();
+  assert.equal(panel.getAttribute('data-upload-feedback'), undefined);
+});
+
+test('重复上传按新作业 ID 跟踪，迟到的旧响应不能覆盖本次失败原因', async () => {
+  const old = Promise.withResolvers();
+  const error = '直接投递需要插件导出的选区或完整文档。';
+  const jobs = [
+    () => old.promise,
+    () => [{ id: 'job-2', phase: 'error', error }],
+    () => [{ id: 'job-3', phase: 'done', result: { duplicate: true } }]
+  ];
+  const { send, el, settle, requests, timers } = await uploadSession(jobs);
+  await send();
+  await send();
+  await settle();
+  old.resolve([{ id: 'job-1', phase: 'done' }]);
+  await settle();
+  assert.equal(el('export-progress').getAttribute('data-state'), 'error');
+  assert.equal(el('progress-stage').textContent, '工作台导入失败');
+  assert.equal(el('upload-detail').textContent, error);
+  assert.equal(el('progress-percent').textContent, '');
+  await send();
+  await settle();
+  assert.equal(el('export-progress').getAttribute('data-state'), 'done');
+  assert.match(el('upload-detail').textContent, /已沿用已有版本/);
+  assert.equal(requests.filter((r) => r.url.endsWith('/upload')).length, 3);
+  assert.equal(timers.size, 0);
+});
+
+test('断线只重查已接收的作业，结果移出列表后保留未确认提示', async () => {
+  const jobs = [
+    () => {
+      throw Error('offline');
+    },
+    () => [{ id: 'job-1', phase: 'parsing', progress: 18 }],
+    () => [],
+    () => [],
+    () => []
+  ];
+  const { send, el, tick, settle, timers, requests } = await uploadSession(jobs);
+  await send();
+  await settle();
+  assert.match(el('upload-detail').textContent, /正在重试/);
+  await tick();
+  assert.equal(el('progress-percent').textContent, '18%');
+  for (let i = 0; i < 3; i++) await tick();
+  assert.equal(el('progress-stage').textContent, '工作台已接收');
+  assert.match(el('upload-detail').textContent, /核对结果/);
+  assert.equal(timers.size, 0);
+  assert.equal(requests.filter((r) => r.url.endsWith('/upload')).length, 1);
+});
+
+test('XHR 发完字节后等待 202，服务器拒收时显示传输错误', async () => {
+  let xhr;
+  class Transfer {
+    upload = {};
+    open() {}
+    setRequestHeader() {}
+    send() {
+      xhr = this;
+      this.upload.onload();
+    }
+  }
+  const { send, el, settle, requests } = await uploadSession([], {
+    XMLHttpRequest: Transfer
+  });
+  const pending = send();
+  await settle();
+  assert.equal(el('progress-stage').textContent, '等待接收确认');
+  xhr.status = 409;
+  xhr.responseText = JSON.stringify({ error: '投递已失效，请从工作台重新发起' });
+  xhr.onload();
+  await pending;
+  assert.equal(el('progress-stage').textContent, '上传未完成');
+  assert.equal(el('upload-detail').textContent, '投递已失效，请从工作台重新发起');
+  assert.equal(requests.filter((r) => r.url.endsWith('/api/import-jobs')).length, 0);
+});
+
+test('旧工作台拒绝查询状态时，full、layers 和 selected 均按原范围上传一次', async () => {
+  const forbidden = () => Response.json({ error: '插件会话仅可用于素材投递' }, { status: 403 });
+  const { send, el, settle, requests, timers, exportedScopes } = await uploadSession([
+    forbidden,
+    () => new Response('Forbidden', { status: 403 }),
+    forbidden
+  ]);
+  const scopes = ['full', 'layers', 'selected'];
+  for (const [index, scope] of scopes.entries()) {
+    const start = requests.length;
+    await send(scope, scope === 'selected' ? { documentId: 1, boardIds: [22] } : undefined);
+    await settle();
+    assert.deepEqual(
+      requests.slice(start).map((r) => `${r.method} ${new URL(r.url).pathname}`),
+      [
+        'POST /api/projects/2/import/jobs',
+        `POST /transfer/job-${index + 1}/upload`,
+        'GET /api/import-jobs'
+      ]
+    );
+    assert.equal(el('progress-stage').textContent, '工作台已接收');
+    assert.match(el('upload-detail').textContent, /到工作台核对结果/);
+    assert.equal(timers.size, 0);
+  }
+  assert.deepEqual(exportedScopes, scopes);
+});
+
+test('速度查询和收包后的状态查询遇到 403 时停止轮询，已发起的上传可正常完成', async () => {
+  const receipt = Promise.withResolvers();
+  const forbidden = () => Response.json({ error: '插件会话仅可用于素材投递' }, { status: 403 });
+  const jobs = [forbidden, forbidden];
+  const { send, el, settle, timers, tick, requests } = await uploadSession(jobs, {
+    transfer: () => receipt.promise
+  });
+  const pending = send();
+  await settle();
+  await tick();
+  assert.equal(timers.size, 0);
+  receipt.resolve(Response.json({ job: 'job-1' }, { status: 202 }));
+  await pending;
+  await settle();
+  assert.equal(el('progress-stage').textContent, '工作台已接收');
+  assert.match(el('upload-detail').textContent, /到工作台核对结果/);
+  assert.match(el('upload-detail').textContent, /升级工作台/);
+  assert.equal(timers.size, 0);
+  assert.equal(jobs.length, 0);
+  assert.equal(requests.filter((r) => r.url.endsWith('/upload')).length, 1);
 });
 
 test('单张图层直投仅生成所选 PNG，读取剪贴依赖并跳过其他组和画板预览', async () => {
@@ -622,7 +1178,7 @@ test('单张图层直投仅生成所选 PNG，读取剪贴依赖并跳过其他�
     './selection.js': selection.exports,
     './fflate.js': { zipSync, strToU8 }
   };
-  const context = { require: (key) => modules[key], document: { getElementById: () => ({}) } };
+  const context = { require: (key) => modules[key], document: feedbackDocument() };
   runInNewContext(await fs.readFile('photoshop-panel/panel.js', 'utf8'), context);
   context.descriptor = async (ref, prop) => {
     if (prop === 'XMPMetadataAsUTF8') return { XMPMetadataAsUTF8: 'xmpMM:DocumentID="single"' };
@@ -676,7 +1232,7 @@ test('多选按画板导出切图，同一剪贴栈只渲染一次，明确选�
     './selection.js': selection.exports,
     './fflate.js': { zipSync, strToU8 }
   };
-  const context = { require: (key) => modules[key], document: { getElementById: () => ({}) } };
+  const context = { require: (key) => modules[key], document: feedbackDocument() };
   runInNewContext(await fs.readFile('photoshop-panel/panel.js', 'utf8'), context);
   context.descriptor = async (ref, prop) => {
     if (prop === 'XMPMetadataAsUTF8') return { XMPMetadataAsUTF8: 'xmpMM:DocumentID="multi"' };

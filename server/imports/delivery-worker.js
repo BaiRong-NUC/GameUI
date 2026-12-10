@@ -1,4 +1,5 @@
 import { layerMetadata } from './layers.js';
+import { readDesignScale } from './design-scale.js';
 import { readSource } from './source.js';
 import { textMetadata } from './text-metadata.js';
 import { parentPort, workerData } from 'node:worker_threads';
@@ -47,14 +48,12 @@ async function parse() {
   )
     throw Error('不是有效的 GameUI Photoshop 交付包');
   const native = m.schemaVersion === 2;
-  if (
-    native &&
-    (typeof m.documentId !== 'string' ||
-      !m.documentId.trim() ||
-      m.documentId.length > 256 ||
-      !['selected', 'layers', 'full'].includes(m.scope))
-  )
-    throw Error('插件包缺少文档标识或选区范围');
+  const designScale = native ? readDesignScale(m.designScale) : undefined;
+  if (native) {
+    if (typeof m.documentId !== 'string' || !m.documentId.trim() || m.documentId.length > 256)
+      throw Error('插件包缺少有效的文档标识');
+    if (!['selected', 'layers', 'full'].includes(m.scope)) throw Error('插件包的投递范围无效');
+  }
   if (!native && workerData.deferSource) return { needsSource: true };
   const { layers: sourceLayers, preview: sourcePreview } = await readSource(workerData.source);
   if (!native && m.scope !== undefined && !['selected', 'full'].includes(m.scope))
@@ -107,6 +106,12 @@ async function parse() {
     )
       throw Error('画板信息无效或重复');
     boardIds.add(b.id);
+    if (
+      b.sliceGuides !== undefined &&
+      (!Array.isArray(b.sliceGuides) ||
+        !b.sliceGuides.every((id) => Number.isSafeInteger(id) && id > 0))
+    )
+      throw Error('切图框图层编号无效');
     const sliceOnly =
       native && m.scope === 'layers' && b.preview === undefined && b.slices.length > 0;
     if (![b.width, b.height].every((n) => Number.isSafeInteger(n) && n > 0))
@@ -241,6 +246,8 @@ async function parse() {
     artboards.push({
       id: b.id,
       name: b.name,
+      ...(native && b.inspectMarkedOnly === true && { inspectMarkedOnly: true }),
+      ...(native && b.sliceGuides && { sliceGuides: b.sliceGuides }),
       x: b.x ?? null,
       y: b.y ?? null,
       width: b.width,
@@ -311,6 +318,7 @@ async function parse() {
     );
   return {
     documentId: native ? m.documentId : null,
+    designScale,
     document: m.document,
     sourcePreview,
     coverBoard: boardIds.has(m.coverBoard)

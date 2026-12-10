@@ -1,5 +1,6 @@
 import { createReadStream } from 'node:fs';
 import { Unzip, UnzipInflate } from 'fflate';
+import { isPluginSliceMarked, pluginSliceMode } from '../imports/layers.js';
 
 // Older selected-layer releases kept the original canvas dimensions only in the ZIP.
 // Read just its manifest. PNG entries pass through without decompression.
@@ -25,7 +26,16 @@ async function archiveFrames(file) {
           {
             width: b.width,
             height: b.height,
-            order: new Map(b.slices.map((slice, i) => [String(slice.layerId), slice.zOrder ?? i]))
+            slices: new Map(
+              b.slices.map((slice, i) => [
+                String(slice.layerId),
+                {
+                  order: slice.zOrder ?? i,
+                  marked: isPluginSliceMarked(slice),
+                  mode: pluginSliceMode(slice)
+                }
+              ])
+            )
           }
         ])
       );
@@ -45,7 +55,11 @@ async function archiveFrames(file) {
 
 export async function fillLegacyBoardFrames(s, items) {
   const boards = new Set(items.filter((i) => i.kind === 'board').map((i) => i.key));
-  let pending = items.filter((i) => i.kind === 'slice' && !i.boardWidth && !boards.has(i.board));
+  let pending = items.filter(
+    (i) =>
+      i.kind === 'slice' &&
+      (i.marked === undefined || (i.marked && !i.mode) || (!boards.has(i.board) && !i.boardWidth))
+  );
   const archive = items.find((i) => i.kind === 'archive' && i.documentId);
   if (!pending.length || !archive) return;
   for (const { hash } of s.all(
@@ -57,10 +71,16 @@ export async function fillLegacyBoardFrames(s, items) {
     pending = pending.filter((slice) => {
       const frame = frames.get(slice.board);
       if (!frame) return true;
-      slice.boardWidth ??= frame.width;
-      slice.boardHeight ??= frame.height;
-      slice.stackOrder = frame.order.get(slice.key);
-      return slice.stackOrder === undefined;
+      const archived = frame.slices.get(slice.key);
+      if (!boards.has(slice.board)) {
+        slice.boardWidth ??= frame.width;
+        slice.boardHeight ??= frame.height;
+        slice.stackOrder = archived?.order;
+      }
+      if (!archived) return true;
+      slice.marked ??= archived.marked;
+      if (slice.marked) slice.mode ??= archived.mode;
+      return false;
     });
     if (!pending.length) break;
   }

@@ -9,20 +9,21 @@ let server = '',
   token = '',
   user,
   projects = [],
-  selectedProjectId,
-  files = [];
+  selectedProjectId;
 let loading = false,
   refreshing = false,
+  pendingSaves = 0,
   generation = 0;
 let folders = [],
+  files = [],
   groupId,
-  highlightedGroup,
-  treeProject,
-  treeSignature,
-  folderAction;
-const folded = new Set();
+  picker,
+  candidate;
 const unsavedLocations = new Map();
-let displayedDocument;
+let displayedDocument, displayedDocumentId;
+let observedDocumentId,
+  documentWasSaved,
+  lastDetectedSave = 0;
 function activeDocumentKey() {
   const app = require('photoshop').app;
   const doc = app?.documents?.length ? app.activeDocument : null;
@@ -91,22 +92,29 @@ async function json(route, data, method = data ? 'POST' : 'GET') {
   } catch {
     throw Error('连接不到工作台，请检查服务器地址和网络。');
   }
-  let result;
+  if (!response.ok) {
+    if (response.status === 401 && requestToken && requestToken === token) await clearSession();
+    const result = await response.json().catch(() => null);
+    const error = Error(result?.error || `工作台请求失败（${response.status}）`);
+    error.status = response.status;
+    throw error;
+  }
   try {
-    result = await response.json();
+    return await response.json();
   } catch {
     throw Error('该地址没有返回工作台数据，请检查地址和端口。');
   }
-  if (!response.ok) {
-    if (response.status === 401 && requestToken && requestToken === token) await clearSession();
-    throw Error(result.error || `工作台请求失败（${response.status}）`);
-  }
-  return result;
 }
 
 function showAccount() {
-  control('connection').style.display = user ? 'none' : 'block';
-  control('delivery').style.display = user ? 'block' : 'none';
+  control('connection').style.display = user ? 'none' : 'flex';
+  control('delivery').style.display = user ? 'flex' : 'none';
+  control('account-settings').style.display = user ? 'block' : 'none';
+  control('signed-out-hint').style.display = user ? 'none' : 'block';
+  control('team-name').textContent = user ? `${user.name}的工作台` : 'GameUI 工作台';
+  const initial = Array.from(user?.name?.trim() || 'G')[0];
+  control('avatar-initial').textContent = initial;
+  control('avatar-initial').classList.toggle('descender', /^[gjpqy]$/.test(initial));
   if (user) {
     control('identity').textContent = user.name;
     control('server-address').textContent = server;
@@ -114,47 +122,136 @@ function showAccount() {
   }
 }
 async function clearSession() {
+  stopWatchingImport();
+  control('panel-scroll').removeAttribute('data-upload-feedback');
   token = '';
   displayedDocument = undefined;
+  displayedDocumentId = undefined;
+  pendingSaves = 0;
+  observedDocumentId = undefined;
+  documentWasSaved = undefined;
+  lastDetectedSave = 0;
   user = null;
   projects = [];
   selectedProjectId = undefined;
-  setProjectMenu(false);
-  files = [];
+  closePicker();
+  control('upload-feedback').style.display = 'none';
+  control('panel-scroll').style.display = 'flex';
   clearFolders();
-  options('file', []);
   showAccount();
   await secureStorage.removeItem(sessionKey);
 }
-function selectedValue(id) {
-  const dropdown = control(id);
-  return dropdown.querySelector('sp-menu').children[dropdown.selectedIndex]?.getAttribute('value');
-}
-function options(id, rows, preferred) {
-  const menu = control(id).querySelector('sp-menu');
-  const existing = Array.from(menu.children);
-  if (
-    rows.length &&
-    existing.length === rows.length &&
-    existing.every(
-      (entry, i) =>
-        entry.getAttribute('value') === rows[i].value && entry.textContent === rows[i].label
-    ) &&
-    selectedValue(id) === preferred
-  )
-    return;
-  while (menu.firstChild) menu.removeChild(menu.firstChild);
-  const value = rows.some((row) => row.value === preferred) ? preferred : rows[0]?.value;
-  for (const row of rows) {
-    const entry = document.createElement('sp-menu-item');
-    entry.setAttribute('value', row.value);
-    entry.textContent = row.label;
-    if (row.value === value) entry.setAttribute('selected', '');
-    menu.appendChild(entry);
+function formPicker(id, onSelect) {
+  const trigger = control(id),
+    list = control(`${id}-list`);
+  const label = trigger.querySelector('.choice-value');
+  let rows = [],
+    selected;
+  function close() {
+    list.style.display = 'none';
+    trigger.setAttribute('aria-expanded', 'false');
   }
-  if (value !== undefined) control(id).selectedIndex = rows.findIndex((row) => row.value === value);
-  control(id).disabled = !rows.length;
+  function select(row) {
+    selected = row?.value;
+    label.textContent = row?.label || '';
+    Array.from(list.children).forEach((node, i) =>
+      node.setAttribute('aria-selected', String(rows[i].value === selected))
+    );
+  }
+  function open() {
+    if (trigger.disabled || !rows.length) return;
+    list.style.display = 'block';
+    trigger.setAttribute('aria-expanded', 'true');
+    list.querySelector('[aria-selected="true"]').focus();
+  }
+  trigger.onclick = () => (list.style.display === 'none' ? open() : close());
+  trigger.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      open();
+    }
+  });
+  list.addEventListener('keydown', (event) => {
+    const entries = Array.from(list.children),
+      i = entries.indexOf(event.target);
+    if (i < 0) return;
+    switch (event.key) {
+      case 'ArrowUp':
+        entries[Math.max(0, i - 1)].focus();
+        break;
+      case 'ArrowDown':
+        entries[Math.min(entries.length - 1, i + 1)].focus();
+        break;
+      case 'Home':
+        entries[0].focus();
+        break;
+      case 'End':
+        entries[entries.length - 1].focus();
+        break;
+      case 'Enter':
+      case ' ':
+        entries[i].click();
+        break;
+      case 'Escape':
+        close();
+        trigger.focus();
+        break;
+      case 'Tab':
+        close();
+        trigger.focus();
+        return;
+      default:
+        return;
+    }
+    event.preventDefault();
+  });
+  document.addEventListener(
+    'click',
+    (event) => {
+      if (list.style.display !== 'none' && !trigger.parentNode.contains(event.target)) close();
+    },
+    true
+  );
+  return {
+    get value() {
+      return selected;
+    },
+    close,
+    setOptions(next, preferred) {
+      const row = next.find((r) => r.value === preferred) || next[0];
+      if (
+        next.length !== rows.length ||
+        next.some((r, i) => r.value !== rows[i].value || r.label !== rows[i].label)
+      ) {
+        close();
+        rows = next;
+        while (list.firstChild) list.removeChild(list.firstChild);
+        for (const item of rows) {
+          const entry = document.createElement('div');
+          entry.className = 'choice-item';
+          entry.setAttribute('role', 'option');
+          entry.setAttribute('tabindex', '-1');
+          entry.textContent = entry.title = item.label;
+          entry.onclick = () => {
+            if (trigger.disabled) return;
+            select(item);
+            close();
+            trigger.focus();
+            onSelect(item.value);
+          };
+          list.appendChild(entry);
+        }
+      }
+      select(row);
+      trigger.disabled = !rows.length;
+      trigger.setAttribute('aria-disabled', String(trigger.disabled));
+    }
+  };
 }
+const recentPicker = formPicker('recent', (address) => {
+  control('server').value = address;
+  rememberAddress();
+});
 function projectPreference() {
   return `project:${server}:${user.id}`;
 }
@@ -164,8 +261,7 @@ function recentServers(connected) {
     recent = [connected, ...recent.filter((address) => address !== connected)].slice(0, 8);
     localStorage.setItem('recentServers', JSON.stringify(recent));
   }
-  options(
-    'recent',
+  recentPicker.setOptions(
     recent.map((address) => ({ value: address, label: address })),
     control('server').value
   );
@@ -186,10 +282,6 @@ function rememberAddress() {
 }
 control('server').addEventListener('input', rememberAddress);
 control('server').addEventListener('change', rememberAddress);
-control('recent').addEventListener('change', () => {
-  control('server').value = selectedValue('recent');
-  rememberAddress();
-});
 function writable(file, project) {
   const head = file.releases[0];
   return (
@@ -205,254 +297,26 @@ function groupFiles(rows) {
   const id = Number(groupId) || null;
   return rows.filter((f) => f.groupId === id && (id !== null || f.creatorId === user.id));
 }
-function highlightFolder(id) {
-  highlightedGroup = id;
-  for (const choice of control('group-tree').querySelectorAll('.folder-choice')) {
-    const selected = choice.getAttribute('data-group') === id;
-    choice.parentNode.classList.toggle('chosen', selected);
-    choice.setAttribute('aria-pressed', String(selected));
-  }
-  const folder = folders.find((g) => String(g.id) === id);
-  const add = control('add-group');
-  add.title = `在${folder?.path || '项目根目录'}下新增文件夹`;
-  add.disabled = loading || !groupId || folder?.canCreateChild === false;
-  add.setAttribute('aria-disabled', String(add.disabled));
-  control('clear-group').style.display = folder ? 'block' : 'none';
-}
-function renderFolders() {
-  const tree = control('group-tree');
-  while (tree.firstChild) tree.removeChild(tree.firstChild);
-  const children = new Map(),
-    byId = new Map(folders.map((g) => [g.id, g]));
-  for (const folder of folders) {
-    const parent = byId.has(folder.parentId) ? folder.parentId : null;
-    if (!children.has(parent)) children.set(parent, []);
-    children.get(parent).push(folder);
-  }
-  const counts = new Map();
-  for (const file of files) {
-    if (file.groupId === null && file.creatorId !== user.id) continue;
-    let id = file.groupId ?? 0;
-    while (id != null) {
-      counts.set(id, (counts.get(id) || 0) + 1);
-      id = byId.get(id)?.parentId;
-    }
-  }
-  function part(tag, text, cls) {
-    const element = document.createElement(tag);
-    element.textContent = text;
-    element.className = cls;
-    return element;
-  }
-  function actionRow(text, cls, label, activate) {
-    const node = part('div', text, cls);
-    node.setAttribute('role', 'button');
-    node.setAttribute('tabindex', '0');
-    node.setAttribute('aria-label', label);
-    node.title = label;
-    node.onclick = () => {
-      if (!loading) activate();
-    };
-    node.onkeydown = (event) => {
-      if (event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault();
-        node.onclick();
-      }
-    };
-    return node;
-  }
-  const project = projects.find((p) => String(p.id) === selectedProjectId);
-  const documents = new Map();
-  for (const file of files) {
-    if (!documents.has(file.groupId)) documents.set(file.groupId, []);
-    documents.get(file.groupId).push(file);
-  }
-  const query = control('folder-search').value.trim().toLowerCase();
-  const matches = new Set();
-  if (query)
-    for (const folder of folders) {
-      if (!(folder.path || folder.name).toLowerCase().includes(query)) continue;
-      for (
-        let ancestor = folder;
-        ancestor && !matches.has(ancestor.id);
-        ancestor = byId.get(ancestor.parentId)
-      )
-        matches.add(ancestor.id);
-    }
-  function add(container, folder) {
-    if (query && !matches.has(folder.id)) return;
-    const id = String(folder.id),
-      open = !!query || !folded.has(id);
-    const row = part('div', '', 'folder-entry');
-    const arrow = actionRow(
-      open ? '▾' : '▸',
-      'branch',
-      `${open ? '折叠' : '展开'} ${folder.name}`,
-      () => {
-        if (open) folded.add(id);
-        else folded.delete(id);
-        renderFolders();
-      }
-    );
-    arrow.setAttribute('aria-expanded', String(open));
-    row.appendChild(arrow);
-    let lastClick = 0;
-    const choice = actionRow(
-      folder.name,
-      'folder-choice folder-label',
-      folder.path || folder.name,
-      () => {
-        const now = Date.now();
-        // Some Photoshop hosts only deliver individual click events.
-        if (highlightedGroup === id && now - lastClick < 450) chooseFolder(id);
-        else highlightFolder(id);
-        lastClick = now;
-      }
-    );
-    choice.setAttribute('data-group', id);
-    choice.addEventListener('dblclick', () => {
-      if (control('folder-menu').style.display !== 'none') chooseFolder(id);
-    });
-    choice.onkeydown = (event) => {
-      if (event.key !== 'Enter' && event.key !== ' ') return;
-      event.preventDefault();
-      if (loading) return;
-      if (event.key === 'Enter') chooseFolder(id);
-      else highlightFolder(id);
-    };
-    const icon = part('div', '', 'folder-icon');
-    icon.appendChild(part('div', '', 'folder-tab'));
-    icon.onclick = choice.onclick;
-    row.appendChild(icon);
-    row.appendChild(choice);
-    const author = part('div', folder.creatorName || user.name, 'folder-author');
-    author.onclick = choice.onclick;
-    row.appendChild(author);
-    row.appendChild(part('div', String(counts.get(folder.id) || 0), 'folder-count'));
-    row.appendChild(
-      actionRow('⋯', 'tree-more', `管理 ${folder.name}`, () => editFolder('menu', folder))
-    );
-    container.appendChild(row);
-    if (!open) return;
-    const branch = part('div', '', 'folder-children');
-    const sub = children.get(folder.id) || [],
-      docs = query ? [] : documents.get(folder.id) || [];
-    for (const child of sub) add(branch, child);
-    for (const file of docs) {
-      const enabled = writable(file, project);
-      const node = enabled
-        ? actionRow('', 'tree-document', `选择 ${file.name}`, () =>
-            chooseFolder(id, String(file.id))
-          )
-        : part('div', '', 'tree-document read-only');
-      node.appendChild(part('div', '▤', 'document-icon'));
-      const info = part('div', '', 'document-info');
-      info.appendChild(
-        part(
-          'div',
-          file.name + (file.creatorPosition ? ` #${file.creatorPosition}` : ''),
-          'folder-label'
-        )
-      );
-      info.appendChild(part('div', `创建人 · ${file.creatorName || '未知'}`, 'tree-author'));
-      node.appendChild(info);
-      branch.appendChild(node);
-    }
-    if (!query && !sub.length && !docs.length)
-      branch.appendChild(part('div', '暂无文件', 'tree-empty'));
-    container.appendChild(branch);
-  }
-  if (groupId !== undefined) for (const folder of children.get(null) || []) add(tree, folder);
-  if (query && !matches.size) tree.appendChild(part('div', '没有匹配的文件夹', 'tree-empty'));
-  const current = byId.get(Number(groupId));
-  control('folder-label').textContent = current?.path || '选择文件夹（可选）';
-  control('folder-toggle').title = current?.path || '不选择文件夹时，上传到未分组';
-  highlightFolder(byId.has(Number(highlightedGroup)) ? highlightedGroup : '0');
-}
 function clearFolders() {
   folders = [];
-  groupId = treeSignature = undefined;
-  setFolderMenu(false);
-  renderFolders();
-}
-function showNameField() {
-  control('document-name-row').style.display = selectedValue('file') === 'auto' ? 'flex' : 'none';
-}
-function listFiles(preferred) {
-  const project = projects.find((p) => String(p.id) === selectedProjectId);
-  options(
-    'file',
-    [
-      { value: 'auto', label: '按名称新建或更新' },
-      ...groupFiles(files)
-        .filter((f) => writable(f, project))
-        .map((f) => {
-          const head = f.releases[0];
-          return {
-            value: String(f.id),
-            label: `${f.name} #${f.id}${head ? ` · V${head.number}${head.confirmed ? ' 已发布' : ' 草稿'}` : ''}`
-          };
-        })
-    ],
-    preferred
-  );
-  showNameField();
-}
-async function loadFiles(preferredGroup, preferredFile) {
-  options('file', []);
-  clearFolders();
   files = [];
-  control('group-editor').style.display = 'none';
-  control('folder-name').value = '';
-  control('document-name').value = '';
-  const project = projects.find((p) => String(p.id) === selectedProjectId);
-  if (!project) {
-    return;
-  }
-  localStorage.setItem(projectPreference(), String(project.id));
-  const [groups, documents] = await Promise.all([
-    json(`/projects/${project.id}/groups`),
-    json(`/projects/${project.id}/documents`)
-  ]);
-  showFiles(project, groups, documents, preferredGroup, preferredFile);
+  groupId = undefined;
+  control('folder-label').textContent = '未分组';
 }
-function showFiles(project, groups, documents, preferredGroup, preferredFile) {
-  files = documents;
-  const context = `${projectPreference()}:${project.id}`;
+function showFiles(project, groups, preferredGroup) {
+  localStorage.setItem(projectPreference(), String(project.id));
   folders = groups.filter((g) => g.creatorId === user.id);
   const selected = folders.find((g) => String(g.id) === preferredGroup);
-  const nextId = String(selected?.id ?? 0);
-  if (treeProject !== context) folded.clear();
-  if (treeProject !== context || groupId !== nextId) {
-    editFolder(null);
-    for (let node = selected; node?.parentId; node = folders.find((g) => g.id === node.parentId))
-      folded.delete(String(node.parentId));
-  }
-  const signature = JSON.stringify([
-    context,
-    folders,
-    files.map((f) => [
-      f.id,
-      f.groupId,
-      f.name,
-      f.creatorPosition,
-      f.creatorName,
-      writable(f, project)
-    ])
-  ]);
-  if (signature !== treeSignature || groupId !== nextId) {
-    groupId = nextId;
-    treeProject = context;
-    treeSignature = signature;
-    renderFolders();
-  }
-  listFiles(preferredFile);
+  groupId = String(selected?.id ?? 0);
+  control('folder-label').textContent = selected?.path || selected?.name || '未分组';
 }
 async function refreshProjects(silent = false) {
   const stamp = generation;
   const key = activeDocumentKey();
+  const ps = require('photoshop').app;
+  const docId = ps?.documents?.length ? ps.activeDocument.id : undefined;
   const switched = key !== displayedDocument;
-  const saved = switched ? savedLocation(key) : null;
+  const saved = switched && savedLocation(key);
   const next = (await json('/projects')).filter((p) => p.permissions.includes('upload'));
   if (stamp !== generation || !user) return;
   const prior = selectedProjectId;
@@ -466,49 +330,38 @@ async function refreshProjects(silent = false) {
     : [[], []];
   if (stamp !== generation || !user) return;
   if (key !== activeDocumentKey()) return;
-  if (switched) {
-    setProjectMenu(false);
-    setFolderMenu(false);
-    control('document-name').value = '';
-  }
+  if (switched && picker) closePicker();
+  const sameDocument = docId !== undefined && docId === displayedDocumentId;
   displayedDocument = key;
-  const choicesChanged =
-    projects.length !== next.length ||
-    next.some((p, i) => p.id !== projects[i].id || p.name !== projects[i].name);
+  displayedDocumentId = docId;
   projects = next;
+  files = documents;
   showProject(project);
-  if (!project) setProjectMenu(false);
-  else if (choicesChanged && control('project-menu').style.display !== 'none')
-    renderProjectResults();
   if (project) {
     const same = prior === String(project.id);
     showFiles(
       project,
       groups,
-      documents,
-      switched
-        ? saved?.project === String(project.id)
+      switched && saved
+        ? saved.project === String(project.id)
           ? saved.group
           : undefined
-        : same
+        : same && (!switched || sameDocument)
           ? groupId
-          : undefined,
-      same && !switched ? selectedValue('file') : 'auto'
+          : undefined
     );
-    if (prior && !same) {
-      control('document-name').value = '';
-      control('group-editor').style.display = 'none';
-    }
+    if (switched && sameDocument) rememberLocation();
   } else {
-    files = [];
     clearFolders();
-    options('file', []);
   }
-  if (!silent || !project)
-    status(project ? '在图层面板选中画板、组或图层即可发送。' : '当前账号没有可上传的项目。');
+  if (!silent || !project) status(project ? '' : '当前账号没有可上传的项目。');
 }
 async function autoRefresh() {
-  if (refreshing || loading || !user || document.hidden === true) return;
+  if (refreshing || loading || picker || !user || (document.hidden === true && !pendingSaves))
+    return;
+  const fromSave = pendingSaves > 0;
+  if (fromSave) pendingSaves--;
+  const stamp = generation;
   refreshing = true;
   try {
     await refreshProjects(true);
@@ -517,36 +370,29 @@ async function autoRefresh() {
     /* Keep the current selection during a transient connection failure. */
   } finally {
     refreshing = false;
+    if (fromSave && stamp !== generation && user) pendingSaves++;
+    if (pendingSaves) void autoRefresh();
   }
 }
 function busy(value) {
+  if (value) {
+    recentPicker.close();
+  }
   for (const id of [
     'login',
     'disconnect',
-    'reload',
     'project',
-    'file',
     'folder-toggle',
-    'clear-group',
-    'add-group',
-    'create-group',
-    'document-name',
-    'send',
-    'send-all'
-  ])
-    control(id).disabled = value;
-  if (!value) {
-    control('folder-toggle').disabled = !groupId;
-    control('project').disabled = !projects.length;
-    control('add-group').disabled =
-      !groupId || folders.find((g) => String(g.id) === highlightedGroup)?.canCreateChild === false;
-    control('file').disabled =
-      control('send').disabled =
-      control('send-all').disabled =
-        !selectedValue('file') || !projects.length;
+    'picker-confirm',
+    'create-confirm'
+  ]) {
+    const node = control(id);
+    node.disabled = value || (id === 'folder-toggle' && !groupId);
+    node.setAttribute('aria-disabled', String(node.disabled));
   }
-  for (const node of document.querySelectorAll('.panel-action'))
-    node.setAttribute('aria-disabled', String(!!node.disabled));
+}
+function canUpload() {
+  return !!(user && selectedProjectId && groupId && !loading);
 }
 async function run(action) {
   if (loading) return;
@@ -560,6 +406,7 @@ async function run(action) {
   } finally {
     loading = false;
     busy(false);
+    if (pendingSaves) void autoRefresh();
   }
 }
 async function initialize() {
@@ -607,228 +454,225 @@ control('disconnect').onclick = () =>
     await clearSession();
     status('可修改服务器地址或使用其他账号登录。');
   });
-control('reload').onclick = () =>
-  run(async () => {
-    const bar = control('export-progress');
-    bar.style.display = 'none';
-    bar.setAttribute('aria-valuenow', '0');
-    control('export-fill').style.width = '0%';
-    status('正在刷新项目和文件…');
-    await refreshProjects();
-  });
-control('reload').onkeydown = (event) => {
-  if (event.key === 'Enter' || event.key === ' ') {
-    event.preventDefault();
-    control('reload').click();
-  }
-};
 function showProject(project) {
   selectedProjectId = project && String(project.id);
-  control('project-label').textContent = project ? `${project.name} #${project.id}` : '选择项目';
+  control('project-label').textContent = project ? projectLabel(project) : '请选择';
 }
-function renderProjectResults() {
-  const results = control('project-results');
-  while (results.firstChild) results.removeChild(results.firstChild);
-  const query = control('project-search').value.trim().toLowerCase();
-  for (const project of projects) {
-    const label = `${project.name} #${project.id}`;
-    if (!label.toLowerCase().includes(query)) continue;
-    const row = document.createElement('div');
-    row.textContent = label;
-    row.title = label;
-    row.className = 'project-option';
-    row.setAttribute('role', 'button');
-    row.setAttribute('tabindex', '0');
-    row.setAttribute('aria-pressed', String(String(project.id) === selectedProjectId));
-    row.onclick = () =>
-      run(async () => {
-        setProjectMenu(false);
-        if (selectedProjectId !== String(project.id)) {
-          showProject(project);
-          await loadFiles();
-          rememberLocation();
-        }
-        control('project').focus();
-      });
-    row.onkeydown = (event) => {
-      if (event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault();
-        row.click();
+function projectLabel(project) {
+  return projects.some((p) => p.id !== project.id && p.name === project.name)
+    ? `${project.name} · #${project.id}`
+    : project.name;
+}
+function pickerRows() {
+  if (picker === 'project')
+    return projects.map((p) => ({
+      id: String(p.id),
+      label: projectLabel(p),
+      title: `${p.name} #${p.id}`
+    }));
+  return [
+    { id: '0', label: '未分组' },
+    ...folders.map((g) => ({
+      id: String(g.id),
+      label: g.path || g.name,
+      title: `${g.path || g.name} · ${files.filter((f) => f.groupId === g.id).length} 个文件`
+    }))
+  ];
+}
+function renderPicker() {
+  const list = control('picker-results');
+  while (list.firstChild) list.removeChild(list.firstChild);
+  const query = control('picker-search').value.trim().toLowerCase();
+  const rows = pickerRows().filter((r) => (r.title || r.label).toLowerCase().includes(query));
+  for (const row of rows) {
+    const node = document.createElement('div');
+    node.className = 'picker-option';
+    node.setAttribute('role', 'option');
+    node.setAttribute('tabindex', '0');
+    node.setAttribute('aria-selected', String(row.id === candidate));
+    node.title = row.title || row.label;
+    const icon = document.createElement('img');
+    icon.className = 'picker-folder';
+    icon.setAttribute('src', 'icons/picker-folder.png');
+    icon.setAttribute('alt', '');
+    const name = document.createElement('span');
+    name.textContent = row.label;
+    node.appendChild(icon);
+    node.appendChild(name);
+    node.onclick = () => {
+      if (loading) return;
+      candidate = row.id;
+      for (const entry of list.children)
+        entry.setAttribute('aria-selected', String(node === entry));
+    };
+    node.onkeydown = (e) => {
+      if (['Enter', ' '].includes(e.key)) {
+        e.preventDefault();
+        node.click();
       }
     };
-    results.appendChild(row);
+    list.appendChild(node);
   }
-  if (!results.firstChild) results.textContent = '没有匹配的项目';
+  list.style.display = rows.length ? 'block' : 'none';
+  control('picker-empty').style.display = rows.length ? 'none' : 'flex';
 }
-function setProjectMenu(open) {
-  control('project-menu').style.display = open ? 'flex' : 'none';
-  control('project').setAttribute('aria-expanded', String(open));
-  if (open || control('folder-menu').style.display === 'none')
-    control('panel-scroll').style.display = open ? 'none' : 'block';
-  if (open) {
-    control('project-search').value = '';
-    renderProjectResults();
-    control('project-search').focus();
+function closePicker() {
+  const previous = picker;
+  picker = undefined;
+  control('create-overlay').style.display = 'none';
+  control('destination-page').style.display = 'none';
+  if (previous) {
+    control('panel-scroll').style.display = 'flex';
+    const trigger = control(previous === 'project' ? 'project' : 'folder-toggle');
+    trigger.setAttribute('aria-expanded', 'false');
+    trigger.focus();
+    if (pendingSaves) void autoRefresh();
   }
 }
-control('project').onclick = () => setProjectMenu(true);
-control('project-search').addEventListener('input', renderProjectResults);
-control('close-projects').onclick = () => {
-  setProjectMenu(false);
-  control('project').focus();
-};
-control('project-menu').addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') control('close-projects').click();
-});
-control('folder-search').addEventListener('input', renderFolders);
-control('close-folders').onclick = () => {
-  if (!folderAction) return chooseFolder(highlightedGroup);
-  setFolderMenu(false);
-  control('folder-toggle').focus();
-};
-function setFolderMenu(open) {
-  control('panel-scroll').style.display = open ? 'none' : 'block';
-  control('folder-menu').style.display = open ? 'flex' : 'none';
-  control('folder-toggle').setAttribute('aria-expanded', String(open));
-  if (open) {
-    highlightedGroup = groupId;
-    control('folder-search').value = '';
-    renderFolders();
-  } else editFolder(null);
+function openPicker(kind) {
+  if (loading || !user) return;
+  generation++;
+  picker = kind;
+  const project = kind === 'project';
+  candidate = project ? selectedProjectId : groupId;
+  control(project ? 'project' : 'folder-toggle').setAttribute('aria-expanded', 'true');
+  control('picker-add-label').textContent = project ? '新建项目' : '新建分组';
+  control('picker-add').style.display = !project || user.admin ? 'flex' : 'none';
+  control('picker-search').value = '';
+  control('picker-search').style.display = 'none';
+  control('picker-error').textContent = '';
+  control('panel-scroll').style.display = 'none';
+  control('destination-page').style.display = 'flex';
+  renderPicker();
+  control('picker-back').focus();
 }
-function chooseFolder(id, fileId) {
-  if (loading) return;
-  if (id !== groupId || fileId) {
-    groupId = id;
-    control('folder-name').value = '';
-    listFiles(fileId || 'auto');
-    renderFolders();
-  }
-  rememberLocation();
-  setFolderMenu(false);
-  control('folder-toggle').focus();
-}
-control('folder-toggle').onclick = () => {
-  if (!loading && groupId) setFolderMenu(control('folder-menu').style.display === 'none');
+control('project').onclick = () => openPicker('project');
+control('folder-toggle').onclick = () => openPicker('group');
+control('picker-back').onclick = control('picker-cancel').onclick = () => {
+  if (!loading) closePicker();
 };
-control('folder-toggle').onkeydown = (event) => {
-  if (event.key === 'Enter' || event.key === ' ') {
-    event.preventDefault();
-    control('folder-toggle').onclick();
-  }
-};
-control('clear-group').onclick = () => highlightFolder('0');
-control('group-tree').onclick = (event) => {
-  if (event.target === control('group-tree')) highlightFolder('0');
-};
-document.addEventListener(
-  'click',
-  (event) => {
-    if (
-      control('folder-menu').style.display !== 'none' &&
-      !control('folder-picker').contains(event.target) &&
-      !control('folder-menu').contains(event.target)
-    )
-      setFolderMenu(false);
-  },
-  true
-);
-document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && control('folder-menu').style.display !== 'none') {
-    setFolderMenu(false);
-    control('folder-toggle').focus();
-  }
-});
-control('file').addEventListener('change', showNameField);
-function editFolder(mode, folder) {
-  folderAction = mode ? { mode, folder, project: selectedProjectId } : null;
-  control('folder-search').style.display = mode ? 'none' : 'block';
-  control('group-tree').style.display = mode ? 'none' : 'flex';
-  control('folder-actions').style.display = mode ? 'none' : 'flex';
-  control('group-editor').style.display = mode ? 'flex' : 'none';
-  if (!mode) return;
-  control('create-path').textContent = folder?.path || '项目根目录';
-  const menu = mode === 'menu';
-  control('folder-commands').style.display = menu ? 'flex' : 'none';
-  control('child-group').disabled = folder?.canCreateChild === false;
-  control('rename-group').disabled = control('delete-group').disabled = folder?.canDelete === false;
-  control('folder-form').style.display = menu ? 'none' : 'flex';
-  const remove = mode === 'delete';
-  control('delete-hint').style.display = remove ? 'block' : 'none';
-  const name = control('folder-name');
-  name.style.display = remove ? 'none' : 'block';
-  name.value = mode === 'rename' ? folder.name : '';
-  name.placeholder =
-    mode === 'rename' ? '新的文件夹名称' : folder ? '子文件夹名称' : '一级文件夹名称';
-  control('create-group').textContent = remove
-    ? '确认删除'
-    : mode === 'rename'
-      ? '保存名称'
-      : '创建';
-  if (!menu && !remove) name.focus();
-}
-control('sibling-group').onclick = () =>
-  editFolder(
-    'create',
-    folders.find((g) => g.id === folderAction.folder.parentId)
-  );
-control('add-group').onclick = () =>
-  editFolder(
-    'create',
-    folders.find((g) => String(g.id) === highlightedGroup)
-  );
-for (const [id, mode] of [
-  ['child-group', 'create'],
-  ['rename-group', 'rename'],
-  ['delete-group', 'delete']
-]) {
-  control(id).onclick = () => editFolder(mode, folderAction.folder);
-}
-control('cancel-group').onclick = () => editFolder(null);
-control('create-group').onclick = () =>
+control('picker-confirm').onclick = () =>
   run(async () => {
-    if (!folderAction || folderAction.project !== selectedProjectId) return;
-    const { mode, folder, project } = folderAction;
-    const route = `/projects/${project}/groups`,
-      name = control('folder-name').value.trim();
-    if (mode !== 'delete' && !name) throw Error('请输入文件夹名称。');
-    const file = selectedValue('file');
-    if (mode === 'create') {
-      const group = await json(route, { name, parentId: folder?.id ?? null });
-      const groups = await json(route);
-      const current = projects.find((p) => String(p.id) === project);
-      for (let parent = folder; parent; parent = folders.find((g) => g.id === parent.parentId))
-        folded.delete(String(parent.id));
-      control('folder-search').value = '';
-      highlightedGroup = String(group.id);
-      editFolder(null);
-      showFiles(current, groups, files, groupId, file);
-      control('group-tree').querySelector('.chosen .folder-choice')?.focus();
-      return;
-    } else if (mode === 'rename') await json(`${route}/${folder.id}`, { name }, 'PATCH');
-    else if (mode === 'delete') await json(`${route}/${folder.id}`, undefined, 'DELETE');
-    else return;
-    const draftName = control('document-name').value;
-    await loadFiles(groupId, file);
-    rememberLocation();
-    control('document-name').value = draftName;
-    status(mode === 'rename' ? `已重命名为「${name}」。` : `已删除文件夹「${folder.name}」。`);
+    try {
+      if (displayedDocument !== activeDocumentKey()) {
+        closePicker();
+        await refreshProjects(true);
+        return;
+      }
+      if (picker === 'project') {
+        const project = projects.find((p) => String(p.id) === candidate);
+        if (!project) return;
+        if (candidate !== selectedProjectId) {
+          const [groups, documents] = await Promise.all([
+            json(`/projects/${project.id}/groups`),
+            json(`/projects/${project.id}/documents`)
+          ]);
+          if (displayedDocument !== activeDocumentKey()) {
+            closePicker();
+            await refreshProjects(true);
+            return;
+          }
+          files = documents;
+          showProject(project);
+          showFiles(project, groups);
+        }
+      } else if (picker === 'group') {
+        showFiles(
+          projects.find((p) => String(p.id) === selectedProjectId),
+          folders,
+          candidate
+        );
+      }
+      rememberLocation();
+      closePicker();
+    } catch (error) {
+      control('picker-error').textContent = error.message;
+    }
   });
+control('picker-search-toggle').onclick = () => {
+  const input = control('picker-search');
+  const open = input.style.display === 'none';
+  input.style.display = open ? 'block' : 'none';
+  if (open) input.focus();
+  else {
+    input.value = '';
+    renderPicker();
+  }
+};
+control('picker-search').addEventListener('input', renderPicker);
+control('picker-add').onclick = () => {
+  if (loading) return;
+  const title = control('picker-add-label').textContent;
+  control('create-title').textContent = title;
+  const name = control('create-name');
+  name.placeholder = title + '名称';
+  name.value = '';
+  control('create-error').textContent = '';
+  control('create-overlay').style.display = 'flex';
+  name.focus();
+};
+function closeCreator() {
+  control('create-overlay').style.display = 'none';
+  control('picker-add').focus();
+}
+control('create-close').onclick = control('create-cancel').onclick = () => {
+  if (!loading) closeCreator();
+};
+control('create-confirm').onclick = () =>
+  run(async () => {
+    const name = control('create-name').value.trim();
+    try {
+      if (!name) throw Error('请输入名称');
+      let created;
+      if (picker === 'project') {
+        created = await json('/projects', { name });
+        projects = [...projects, { ...created, name, role: 'owner', leads: [] }];
+      } else {
+        const route = `/projects/${selectedProjectId}/groups`;
+        created = await json(route, { name });
+        folders = [...folders, created];
+      }
+      candidate = String(created.id);
+      control('picker-search').value = '';
+      closeCreator();
+      renderPicker();
+    } catch (error) {
+      control('create-error').textContent = error.message;
+    }
+  });
+control('create-name').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) control('create-confirm').click();
+});
+document.addEventListener('keydown', (e) => {
+  if (picker && e.key === 'Tab' && control('create-overlay').style.display === 'flex') {
+    const controls = ['create-close', 'create-name', 'create-cancel', 'create-confirm'].map(
+      control
+    );
+    if (e.shiftKey && e.target === controls[0]) {
+      e.preventDefault();
+      controls[3].focus();
+    } else if (!e.shiftKey && e.target === controls[3]) {
+      e.preventDefault();
+      controls[0].focus();
+    }
+  }
+  if (e.key !== 'Escape' || loading || !picker) return;
+  if (control('create-overlay').style.display !== 'none') closeCreator();
+  else closePicker();
+});
 
 async function target(name) {
   if (displayedDocument !== activeDocumentKey()) await refreshProjects(true);
   if (displayedDocument !== activeDocumentKey()) throw Error('当前设计稿已切换，请重新发送。');
   const project = projects.find((p) => String(p.id) === selectedProjectId);
   if (!user || !project) throw Error('请先登录并选择目标项目。');
-  const selected = selectedValue('file');
-  if (!selected || !groupId) throw Error('请先刷新并选择目标分组。');
-  const documentName = selected === 'auto' ? control('document-name').value.trim() || name : name;
+  if (!groupId) throw Error('请选择目标分组。');
+  const documentName = name.trim();
   const latest = groupFiles(await json(`/projects/${project.id}/documents`));
   const matches = latest.filter((f) => f.name.toLowerCase() === documentName.toLowerCase());
-  if (selected === 'auto' && matches.length > 1)
-    throw Error('有多个同名文件，请在设计文件列表中选择目标。');
-  const file = selected === 'auto' ? matches[0] : latest.find((f) => String(f.id) === selected);
-  if (!file && selected !== 'auto') throw Error('目标文件已移除，请刷新项目和文件。');
+  if (matches.length > 1)
+    throw Error(`分组内有多个「${documentName}」，请在工作台区分名称后重试。`);
+  const file = matches[0];
   if (file && !writable(file, project)) throw Error('当前账号不能编辑该文件或其最新草稿。');
   const head = file?.releases[0];
   return {
@@ -918,8 +762,8 @@ async function upload(destination, bytes, onProgress, reuseImages) {
       const current = jobs.find((entry) => entry.id === job.id);
       if (active && current?.phase === 'uploading')
         onProgress(current.progress / 100, delta?.reused, current.bytesPerSecond);
-    } catch {
-      /* Speed reporting is optional when the status endpoint is unavailable. */
+    } catch (error) {
+      if (error.status === 403) active = false;
     } finally {
       if (active) timer = setTimeout(poll, 1000);
     }
@@ -935,14 +779,114 @@ async function upload(destination, bytes, onProgress, reuseImages) {
     active = false;
     clearTimeout(timer);
   });
-  if (!response.ok) throw Error((await response.json()).error || `上传失败（${response.status}）`);
+  if (response.status !== 202) {
+    const result = await response.json().catch(() => null);
+    throw Error(result?.error || `工作台未确认接收（${response.status}）`);
+  }
   return job.id;
 }
-module.exports = { target, upload, run };
+
+let importWatch;
+function stopWatchingImport() {
+  if (importWatch) clearTimeout(importWatch.timer);
+  importWatch = null;
+}
+
+function watchImport(id, onJob) {
+  const entry = { onJob, misses: 0 };
+  if (importWatch) {
+    importWatch.jobs.set(id, entry);
+    return;
+  }
+  const watch = { jobs: new Map([[id, entry]]) };
+  importWatch = watch;
+  async function poll() {
+    const pending = Array.from(watch.jobs);
+    let rows;
+    try {
+      rows = await json('/import-jobs');
+    } catch (error) {
+      if (importWatch !== watch) return;
+      const denied = error.status === 403;
+      for (const item of watch.jobs.values())
+        item.onJob({ phase: denied ? 'forbidden' : 'reconnecting' });
+      if (denied) return stopWatchingImport();
+      watch.timer = setTimeout(poll, 3000);
+      return;
+    }
+    if (importWatch !== watch) return;
+    const jobs = new Map(rows.map((job) => [job.id, job]));
+    for (const [jobId, item] of pending) {
+      const job = jobs.get(jobId);
+      if (job) {
+        item.misses = 0;
+        item.onJob(job);
+        if (job.phase === 'done' || job.phase === 'error') watch.jobs.delete(jobId);
+      } else if (++item.misses >= 3) {
+        item.onJob({ phase: 'unavailable' });
+        watch.jobs.delete(jobId);
+      }
+    }
+    if (!watch.jobs.size) return stopWatchingImport();
+    watch.timer = setTimeout(poll, 750);
+  }
+  void poll();
+}
+
+async function viewDesign(part) {
+  const { id, doc } = part.job.result;
+  const error = await require('uxp').shell.openExternal(
+    `${server}/?project=${part.destination.pid}&doc=${doc}&version=${id}`
+  );
+  if (error) throw Error(error);
+}
+function notifyMembers(parts) {
+  return json(`/projects/${parts[0].destination.pid}/design-updates`, {
+    jobs: parts.map((part) => part.jobId)
+  });
+}
+module.exports = {
+  target,
+  upload,
+  run,
+  canUpload,
+  watchImport,
+  stopWatchingImport,
+  viewDesign,
+  notifyMembers
+};
 run(initialize);
-setInterval(autoRefresh, 30000);
+function refreshAfterSave() {
+  pendingSaves++;
+  void autoRefresh();
+}
+const photoshop = require('photoshop');
+photoshop.action?.addNotificationListener(['save'], (_event, info) => {
+  if (!user || info?.copy) return;
+  const stage = info?.saveStage?._value;
+  if (stage === 'saveBegin') lastDetectedSave = 0;
+  if (stage && stage !== 'saveSucceeded') return;
+  const id = info?.documentID ?? photoshop.app.activeDocument?.id;
+  const alreadyDetected = id === observedDocumentId && Date.now() - lastDetectedSave < 1000;
+  observedDocumentId = id;
+  documentWasSaved = true;
+  lastDetectedSave = 0;
+  if (!alreadyDetected) refreshAfterSave();
+});
 document.addEventListener('visibilitychange', autoRefresh);
 
 setInterval(() => {
-  if (user && displayedDocument !== activeDocumentKey()) void autoRefresh();
+  if (!user) return;
+  const doc = photoshop.app.documents?.length ? photoshop.app.activeDocument : null;
+  // Some Photoshop saves suppress action notifications. Read the active document's dirty flag locally.
+  const saved = doc?.saved;
+  const sameDocument = doc && doc.id === observedDocumentId;
+  const detected = sameDocument && documentWasSaved === false && saved === true;
+  if (!sameDocument || !saved) lastDetectedSave = 0;
+  observedDocumentId = doc?.id;
+  documentWasSaved = saved;
+  if (detected) {
+    lastDetectedSave = Date.now();
+    refreshAfterSave();
+  } else if (displayedDocument !== activeDocumentKey()) void autoRefresh();
 }, 750);

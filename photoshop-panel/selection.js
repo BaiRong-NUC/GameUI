@@ -1,5 +1,5 @@
 ﻿// Photoshop supplies siblings from the front of the stack to the back.
-function planSlices(nodes, selectedIds, wholeBoard) {
+function planSlices(nodes, selectedIds, wholeBoard, markedOnly = false) {
   const tasks = [];
   const selectedBranches = new Set();
   function markSelection(node) {
@@ -13,7 +13,7 @@ function planSlices(nodes, selectedIds, wholeBoard) {
   if (!wholeBoard) nodes.forEach(markSelection);
   // A composite already contains its visible children. Export switched-off branches
   // separately so their pixels can also be used in the library.
-  function visit(siblings, inside, covered = false) {
+  function visit(siblings, inside, covered = false, insideMark = false) {
     let clipped = [];
     for (const node of siblings) {
       if (node.clipped) {
@@ -29,18 +29,33 @@ function planSlices(nodes, selectedIds, wholeBoard) {
       const overlays = stack.filter((part) => !(part.ownHidden ?? part.item.hidden));
       const hasPixels = node.item.width && node.item.height && node.item.type !== 'adjustment';
       const stackSelected = overlays.some((part) => selectedBranches.has(part));
-      const exportBase =
+      const automatic = !markedOnly && !insideMark;
+      const autoBase =
+        automatic &&
         available &&
-        hasPixels &&
         ((overlays.length && (selected || stackSelected)) ||
           (node.composite && selected) ||
           (!node.children && chosen));
+      const exportBase = hasPixels && ((node.mark && selected) || autoBase);
       if (exportBase) tasks.push({ ...node, overlays });
       for (const part of stack) {
+        const chosenPart = inside || selectedBranches.has(part);
+        if (part.mark && chosenPart && part.item.width && part.item.height) {
+          tasks.push({
+            ...node,
+            item: part.item,
+            mark: part.mark,
+            overlays: stack.filter((other) => other === part || overlays.includes(other)),
+            reveal: part.layer
+          });
+          continue;
+        }
         if (
+          !automatic ||
+          node.mark ||
           !(part.ownHidden ?? part.item.hidden) ||
           !hasPixels ||
-          !(inside || selectedBranches.has(part))
+          !chosenPart
         )
           continue;
         // A clipped alternative needs its base, just as it does in Photoshop.
@@ -51,7 +66,13 @@ function planSlices(nodes, selectedIds, wholeBoard) {
           reveal: part.layer
         });
       }
-      if (node.children) visit(node.children, chosen, !!exportBase || (covered && !concealed));
+      if (node.children)
+        visit(
+          node.children,
+          chosen,
+          !!exportBase || (covered && !concealed),
+          insideMark || !!node.mark
+        );
     }
   }
   visit(nodes, wholeBoard);

@@ -5,6 +5,7 @@ import { createCanvasView } from './canvas-view.js';
 import { boardComments, commentAuthorColor } from '../comments/board-comments.js';
 import { boardPacks } from '../releases/packs.js';
 import { layerInspector } from './layer-inspector.js';
+import { designMeasurements } from './design-measurements.js';
 
 import { paneDivider } from './pane-divider.js';
 
@@ -20,6 +21,7 @@ export function boardView(
   selectedSlice
 ) {
   if (!board) return () => {};
+  const measure = designMeasurements(board.designScale);
   const grid = el('div', null, 'board-grid'),
     main = el('section', null, 'canvas-card'),
     side = el('aside', null, 'inspector'),
@@ -91,28 +93,37 @@ export function boardView(
     el('span', `${boards.indexOf(board) + 1} / ${boards.length}`, 'muted')
   );
   bar.append(boardChoice, controls);
-  const slices = row.items.filter((i) => i.kind === 'slice' && i.board === board.key);
+  const boardSlices = row.items.filter((i) => i.kind === 'slice' && i.board === board.key);
+  const markedOnly =
+    board.inspectMarkedOnly || row.items.some((i) => i.kind === 'archive' && i.documentId);
   if (board.partial) {
-    slices.sort((a, b) => (a.stackOrder ?? a.id) - (b.stackOrder ?? b.id));
-    for (const slice of slices) {
+    boardSlices.sort((a, b) => (a.stackOrder ?? a.id) - (b.stackOrder ?? b.id));
+    for (const slice of boardSlices) {
       if (slice.hidden) continue;
       const img = image(assetUrl(row.id, slice.id) + `?v=${slice.version}`, slice.name);
       position(img, slice);
       previews.prepend(img);
     }
     boardChoice.after(
-      el('small', `${slices.length} 张切图 · ${board.width} × ${board.height} px`, 'muted')
+      el(
+        'small',
+        `${boardSlices.length} 张切图 · ${measure.size(board.width, board.height)}`,
+        'muted'
+      )
     );
   }
-  const boardLayers = board.layers ?? [];
+  const slices = markedOnly ? boardSlices.filter((s) => s.marked === true) : boardSlices;
+  const slicesByKey = new Map(slices.map((slice) => [slice.key, slice]));
+  const boardLayers = (board.layers ?? []).filter(
+    (layer) => !markedOnly || slicesByKey.has(layer.sliceKey ?? String(layer.layerId))
+  );
   const matched = new Set(boardLayers.map((layer) => layer.sliceKey ?? String(layer.layerId)));
-  const raster = standaloneImage(row);
+  const raster = markedOnly ? undefined : standaloneImage(row);
   const layers = [
     ...(raster?.id === board.id ? [{ ...board, type: 'slice' }] : []),
     ...slices.filter((i) => !matched.has(i.key)).map((i) => ({ ...i, type: 'slice' })),
     ...boardLayers
   ];
-  const slicesByKey = new Map(slices.map((slice) => [slice.key, slice]));
   const sliceFor = (layer) =>
     layer.kind === 'board'
       ? raster
@@ -152,8 +163,18 @@ export function boardView(
     const bounds = sliceFor(layers[index]) || layers[index];
     if (bounds.width > 0 && bounds.height > 0) view.centerOn(bounds);
   }
-  const inspector = layerInspector(board, layers, locateLayer, openSlice, sliceFor, togglePreview);
-  const layerTab = button(board.partial ? '切图检查' : '图层检查', () => showPanel(false));
+  const inspector = layerInspector(
+    board,
+    layers,
+    locateLayer,
+    openSlice,
+    sliceFor,
+    togglePreview,
+    markedOnly
+  );
+  const layerTab = button(board.partial || markedOnly ? '切图检查' : '图层检查', () =>
+    showPanel(false)
+  );
   const commentTab = button('评论', () => showPanel(true));
   const tabs = el('div', null, 'inspector-tabs');
   tabs.setAttribute('role', 'tablist');
@@ -299,7 +320,10 @@ export function boardView(
     const header = el('div', null, 'annotation-heading');
     header.append(
       el('strong', '新标注'),
-      el('small', `X ${r.x}　Y ${r.y} · ${r.width} × ${r.height} px`)
+      el(
+        'small',
+        `X ${measure.value(r.x)}　Y ${measure.value(r.y)} · ${measure.size(r.width, r.height)}`
+      )
     );
     const save = el('button', '保存标注', 'primary');
     save.type = 'submit';

@@ -1,3 +1,15 @@
+// Before the plugin wrote the marked flag, the original -h- / -s- name was exported.
+export function isPluginSliceMarked(slice) {
+  if (typeof slice.marked === 'boolean') return slice.marked;
+  return /^-h-./i.test(slice.name) || (slice.type === 'group' && /^-s-./i.test(slice.name));
+}
+
+export function pluginSliceMode(slice) {
+  if (!isPluginSliceMarked(slice)) return undefined;
+  if (slice.marked === undefined) return /^-h-/i.test(slice.name) ? 'tight' : 'frame';
+  return slice.mode;
+}
+
 export function layerMetadata(layers, width, height, native = false) {
   if (!Array.isArray(layers)) throw Error('普通图层清单无效');
   const seen = new Set();
