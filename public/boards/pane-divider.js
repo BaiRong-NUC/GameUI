@@ -1,9 +1,9 @@
 ﻿import { el } from '../shared/ui.js';
 
 // The sidebar is sized from the right edge; the layer pane from the top edge.
-export function paneDivider(container, axis) {
+export function paneDivider(container, axis, { target, storagePrefix = 'gameui.inspector' } = {}) {
   const vertical = axis === 'width';
-  const key = `gameui.inspector.${axis}`;
+  const key = `${storagePrefix}.${axis}`;
   const variable = vertical ? '--inspector-width' : '--tree-height';
   const divider = el('div', null, `pane-divider ${vertical ? 'col-divider' : 'row-divider'}`);
   divider.tabIndex = 0;
@@ -21,8 +21,7 @@ export function paneDivider(container, axis) {
     divider.setAttribute('aria-valuenow', size);
     return size;
   }
-  const pane = () =>
-    vertical ? container.querySelector('.inspector') : container.querySelector('.layer-list');
+  const pane = () => target ?? container.querySelector(vertical ? '.inspector' : '.layer-list');
   const current = () => pane().getBoundingClientRect()[axis];
   let start, initial;
   const point = (e) => (vertical ? -e.clientX : e.clientY);

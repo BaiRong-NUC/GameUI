@@ -99,6 +99,16 @@ export function projectCanvas(parent, docs, groups, openDesign, onSelection, his
     card.style.left = `${(100 * (b.x - left)) / bounds.width}%`;
     card.style.top = `${(100 * (b.y - top)) / bounds.height}%`;
   }
+  // Match the bitmap to the displayed size, including zoom and high-density screens.
+  const previews = new ResizeObserver((entries) => {
+    for (const { target: img, contentRect } of entries) {
+      const pixels = Math.max(contentRect.width, contentRect.height) * window.devicePixelRatio;
+      if (pixels > 480 && Number(img.dataset.longEdge) > 480) {
+        img.src = img.dataset.preview;
+        previews.unobserve(img);
+      } else if (!img.hasAttribute('src')) img.src = img.dataset.preview + '?thumb=1';
+    }
+  });
   for (const b of boards) {
     const release = b.doc.releases[0].id;
     const card = el('button', null, 'doc-artboard');
@@ -106,7 +116,9 @@ export function projectCanvas(parent, docs, groups, openDesign, onSelection, his
     card.setAttribute('aria-label', b.name);
     card.setAttribute('aria-pressed', 'false');
     card.title = `${b.doc.name} · ${b.name}（双击查看详情）`;
-    const thumb = image(`${assetUrl(release, b.id)}?thumb=1`, '');
+    const thumb = image(null, '');
+    thumb.dataset.preview = assetUrl(release, b.id);
+    thumb.dataset.longEdge = Math.max(b.width, b.height);
     thumb.loading = 'lazy';
     card.append(el('span', b.name), thumb);
     position(card, b);
@@ -121,6 +133,7 @@ export function projectCanvas(parent, docs, groups, openDesign, onSelection, his
       }
     };
     plane.append(card);
+    previews.observe(thumb);
   }
   function fitLayout() {
     measureBounds();
@@ -153,6 +166,7 @@ export function projectCanvas(parent, docs, groups, openDesign, onSelection, his
   return Object.assign(
     () => {
       controller.abort();
+      previews.disconnect();
       view.destroy();
     },
     {

@@ -74,6 +74,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
   let host, composerEvents;
   let overview = false;
   let selectedBoards = new Set();
+  let rangeAnchor;
   function openDrawer() {
     drawer.append(pane);
     document.body.append(drawer);
@@ -338,8 +339,35 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
       selectBoard(board.id, doc.groupId, true);
       if (drawer.open) drawer.close();
     };
-    const entry = button('', () => selectBoard(board.id, doc.groupId), 'canvas-board-link');
-    entry.ondblclick = locate;
+    const entry = button(
+      '',
+      (event) => {
+        const additive = event.ctrlKey || event.metaKey;
+        if (!event.shiftKey && !additive) {
+          rangeAnchor = board.id;
+          return selectBoard(board.id, doc.groupId);
+        }
+        const order = [...list.querySelectorAll('.canvas-board-link')].map((node) =>
+          Number(node.dataset.boardId)
+        );
+        const next = new Set(additive ? selectedBoards : []);
+        if (event.shiftKey) {
+          if (!order.includes(rangeAnchor)) rangeAnchor = board.id;
+          const start = order.indexOf(rangeAnchor),
+            end = order.indexOf(board.id);
+          for (const id of order.slice(Math.min(start, end), Math.max(start, end) + 1))
+            next.add(id);
+        } else {
+          rangeAnchor = board.id;
+          if (!next.delete(board.id)) next.add(board.id);
+        }
+        selectBoard(board.id, doc.groupId, false, [...next]);
+      },
+      'canvas-board-link'
+    );
+    entry.ondblclick = (event) => {
+      if (!event.shiftKey && !event.ctrlKey && !event.metaKey) locate();
+    };
     entry.onkeydown = (event) => {
       if (event.key === 'Enter') {
         event.preventDefault();
@@ -573,6 +601,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
     },
     setSelectedBoards(ids) {
       selectedBoards = new Set(ids);
+      if (selectedBoards.size <= 1) [rangeAnchor] = selectedBoards;
       pane.classList.toggle('has-board-selection', !!selectedBoards.size);
       for (const row of list.querySelectorAll('.canvas-board-link'))
         row.setAttribute('aria-pressed', String(selectedBoards.has(Number(row.dataset.boardId))));

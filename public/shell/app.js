@@ -354,18 +354,22 @@ function applyLocation() {
         files.setSelectedBoards([]);
         render();
       },
-      (id, group, locate) => {
-        if (cleanup.selectBoard?.(id, locate)) return;
+      (id, group, locate, ids) => {
+        if (ids && cleanup.restoreSelection && ids.every(cleanup.hasBoard))
+          return cleanup.restoreSelection(ids);
+        if (!ids && cleanup.selectBoard?.(id, locate)) return;
         // The tree also lists boards outside the currently filtered canvas.
         const content = root.querySelector('.canvas-shell .content');
         if (!content || !docs.some((d) => d.boards?.some((b) => b.id === id))) return;
         const url = new URL(location.href);
-        url.searchParams.set('group', group ?? 'none');
+        if (ids) url.searchParams.delete('group');
+        else url.searchParams.set('group', group ?? 'none');
         window.history.pushState(window.history.state, '', url);
         cleanup();
         content.replaceChildren();
         mountProjectCanvas(content);
-        cleanup.selectBoard?.(id, locate);
+        if (ids) cleanup.restoreSelection?.(ids);
+        else cleanup.selectBoard?.(id, locate);
       }
     );
   }

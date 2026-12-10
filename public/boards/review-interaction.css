@@ -13,16 +13,38 @@
 }
 
 .review-top .review-zoom {
-  min-width: 64px;
-  gap: 5px;
+  min-width: 44px;
+  font-weight: 400;
 }
-.review-zoom::after {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border: solid currentColor;
-  border-width: 0 1px 1px 0;
-  transform: translateY(-2px) rotate(45deg);
+.review-controls > hr {
+  display: none;
+}
+@media (min-width: 1200px) {
+  .review-top > strong {
+    width: calc(var(--tree-width) - 44px);
+  }
+  .review-controls {
+    position: absolute;
+    left: 55%;
+    transform: translateX(-50%);
+    gap: 18px;
+  }
+  .review-controls > button {
+    min-height: 28px;
+    padding: 4px 5px;
+    border-radius: 5px;
+  }
+  .review-controls > hr {
+    display: block;
+    height: 22px;
+    width: 1px;
+    margin: 0;
+    border: 0;
+    background: #eeeff1;
+  }
+  .review-top .review-more {
+    margin-left: auto;
+  }
 }
 .review-more {
   font-size: 18px;

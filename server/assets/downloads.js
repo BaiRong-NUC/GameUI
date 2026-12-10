@@ -94,7 +94,10 @@ export function installAssetDownloads(app, s, c) {
       configured &&
       (!['png', 'webp'].includes(format) ||
         !['web', 'ios', 'android'].includes(platform) ||
-        !['standard', 'small'].includes(compression) ||
+        !(
+          ['standard', 'small'].includes(compression) ||
+          (format === 'png' && compression === 'none')
+        ) ||
         !scales.every((n) => [1, 1.5, 2, 3, 4].includes(n)))
     )
       reject(400, '下载配置无效');
@@ -140,7 +143,7 @@ export function installAssetDownloads(app, s, c) {
           );
           const converted = openImage(c.file(item)).resize(width, height, { fit: 'fill' });
           if (format === 'png')
-            converted.png({ compressionLevel: compression === 'small' ? 9 : 6 });
+            converted.png({ compressionLevel: { none: 0, standard: 6, small: 9 }[compression] });
           else converted.webp({ lossless: true, effort: compression === 'small' ? 6 : 3 });
           zip.add(entry);
           for await (const chunk of converted) {

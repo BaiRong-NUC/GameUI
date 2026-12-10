@@ -12,7 +12,8 @@ export function createCanvasView({
   hasDraft,
   isOverview,
   onPanStart,
-  reservePointer
+  reservePointer,
+  fitMargins
 }) {
   const controller = new AbortController();
   const listen = (node, event, fn, opts = {}) =>
@@ -44,9 +45,14 @@ export function createCanvasView({
     const v = getVersion();
     if (!v) return;
     autoFit = true;
+    const coverage = fitMargins?.() ?? { width: 0.9, height: 0.86 };
     state.scale = Math.max(
       0.01,
-      Math.min(8, (viewport.clientWidth * 0.9) / v.width, (viewport.clientHeight * 0.86) / v.height)
+      Math.min(
+        8,
+        (viewport.clientWidth * coverage.width) / v.width,
+        (viewport.clientHeight * coverage.height) / v.height
+      )
     );
     state.x = (viewport.clientWidth - v.width * state.scale) / 2;
     state.y = (viewport.clientHeight - v.height * state.scale) / 2;

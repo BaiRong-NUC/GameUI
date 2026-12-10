@@ -3,6 +3,7 @@ import { actionMenu } from '../shared/action-menu.js';
 import { assetUrl } from '../assets/asset-info.js';
 import { boardComments, commentAuthorColor } from '../comments/board-comments.js';
 import { createCanvasView } from './canvas-view.js';
+import { paneDivider } from './pane-divider.js';
 import { reviewProperties } from './review-properties.js';
 import { measureRegion } from './review-measure.js';
 import { reviewSlices } from './review-slices.js';
@@ -10,12 +11,13 @@ import { pixelLoupe } from './review-loupe.js';
 import { signature } from '../identity/signature.js';
 
 const paths = {
-  history: 'M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5 M12 7v5l3 2',
-  comments: 'M4 4h16v14H9l-5 3z M8 9h8m-8 4h5',
-  mark: 'M4 4h16v14H9l-5 3z M12 7v7m-3.5-3.5h7',
+  history: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 6v6h5',
+  comments:
+    'M5 2.5h14a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2ZM7.5 7h9m-9 4h7m-7 4h4',
+  mark: 'M3 20.5V12a9 9 0 1 1 9 9H3zM8 10h8m-8 4h5',
   visibility: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
-  slices: 'm4 17 11-11 4 4L8 21H4z M13 8l4 4m-1-7 2-2 4 4-2 2',
-  loupe: 'm3 21 2-6 10-10 4 4L9 19z M12 5l7 7m-4-9 2-2 6 6-2 2'
+  slices: 'm3 16 11-11 5 5L8 21H3zM14 5l2-2a2 2 0 0 1 3 0l2 2a2 2 0 0 1 0 3l-2 2',
+  loupe: 'm3 21 1-4L14 7l3 3L7 20zM12 5l7 7m-5-5 4-4a2.2 2.2 0 0 1 3 3l-4 4'
 };
 function icon(path) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'),
@@ -42,6 +44,8 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
     side = el('aside', null, 'review-side');
   root.replaceChildren(shell);
   shell.append(top, tree, viewport, side);
+  const divider = paneDivider(shell, 'width', { target: side, storagePrefix: 'gameui.review' });
+  shell.append(divider);
   const back = button('×', () => openDesign(null));
   back.title = '返回项目画布';
   back.setAttribute('aria-label', back.title);
@@ -164,16 +168,23 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
   const surface = el('div', null, 'surface review-surface'),
     img = image(assetUrl(row.id, board.id), board.name),
     overlay = el('div', null, 'overlay'),
-    sliceBoxes = el('div', null, 'overlay'),
+    sliceBoxes = el('div', null, 'overlay review-slice-bounds'),
     pins = el('div', null, 'pins');
   shell.style.setProperty('--comment-color', commentAuthorColor(user.id));
-  surface.append(
-    img,
-    el('span', `${board.name} · 版本 ${row.number}`, 'review-board-name'),
-    overlay,
-    sliceBoxes,
-    pins
+  const caption = el('div', null, 'review-board-name');
+  const boardMenuButton = el('button', '···');
+  boardMenuButton.type = 'button';
+  boardMenuButton.setAttribute('aria-label', '画板操作');
+  const boardMenu = actionMenu(boardMenuButton, 'review-board-menu');
+  boardMenu.append(
+    button('历史版本', () => {
+      boardMenu.hidePopover();
+      setMode('history');
+    })
   );
+  caption.append(boardMenuButton, el('span', `${board.name} · 版本${row.number}`));
+  shell.append(boardMenu);
+  surface.append(img, caption, sliceBoxes, overlay, pins);
   viewport.append(surface);
   const lens = pixelLoupe(img, viewport);
   let mode = 'inspect',
@@ -186,6 +197,7 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
     board: surface,
     label: zoomLabel,
     getVersion: () => board,
+    fitMargins: () => (window.innerWidth > 900 ? { width: 0.62, height: 0.78 } : undefined),
     isDrawing: () => mode === 'mark',
     isOverview: () => true,
     onPanStart: () => hover(null)
@@ -227,7 +239,6 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
   ].sort((a, b) => area(a) - area(b) || Number(a.type === 'group') - Number(b.type === 'group'));
   const slicePanel = reviewSlices(
     row,
-    board,
     slices,
     project.permissions.includes('slice'),
     sliceBoxes,
@@ -324,6 +335,7 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
       }
       setMode(mode === key ? 'inspect' : key);
     });
+    if (key === 'comments') controls.append(el('hr'));
     controls.append(control);
     buttons.set(key, control);
   }
@@ -346,6 +358,8 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
   zoomMenu.append(el('hr'));
   const presets = [400, 200, 150, 100, 50, 25];
   const presetButtons = presets.map((pct) => zoomOption(`${pct}%`, () => view.zoom(pct / 100)));
+  zoomMenu.append(el('hr'));
+  zoomOption('适配', view.fit);
   zoomMenu.addEventListener('beforetoggle', (e) => {
     if (e.newState === 'open')
       presetButtons.forEach((b, i) =>
@@ -353,11 +367,11 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
       );
   });
   controls.append(
+    el('hr'),
     button('−', () => zoomBy(1 / 1.2)),
     zoomButton,
     zoomMenu,
-    button('+', () => zoomBy(1.2)),
-    button('适配', view.fit)
+    button('+', () => zoomBy(1.2))
   );
   function showSide(visible) {
     if (side.hidden === !visible) return;
@@ -381,7 +395,9 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
     if (!styles) properties.close?.();
     properties.panel.hidden = !styles;
     history.hidden = mode !== 'history';
-    sliceBoxes.hidden = slicePanel.hidden = mode !== 'slices';
+    slicePanel.hidden = mode !== 'slices';
+    sliceBoxes.hidden = !slices.length || (!styles && slicePanel.hidden);
+    sliceBoxes.classList.toggle('downloading', mode === 'slices');
     commentPanel.hidden = !['comments', 'mark'].includes(mode);
     composer.hidden = true;
     shell.classList.toggle('sampling', mode === 'loupe');
@@ -428,7 +444,12 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
     if (hovered) hover(null);
   };
   viewport.onclick = (e) => {
-    if (e.target.closest('.pin') || view.isPanning() || view.suppressContextMenu()) return;
+    if (
+      e.target.closest('.pin, .review-board-name') ||
+      view.isPanning() ||
+      view.suppressContextMenu()
+    )
+      return;
     const location = point(e);
     if (mode === 'mark') {
       if (!location) return;

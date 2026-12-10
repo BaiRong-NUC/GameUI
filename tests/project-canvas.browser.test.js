@@ -532,6 +532,7 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   const fill = properties.getByRole('button', { name: /选择颜色格式/ });
   await fill.click();
   const formats = properties.locator('.review-color-menu:popover-open');
+  await formats.waitFor();
   assert.equal(await formats.getByRole('button').count(), 5);
   await formats.getByRole('button', { name: /AHEX/ }).click();
   assert.match(await fill.innerText(), /#A63A1808/);
@@ -560,6 +561,7 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   assert.equal(await page.getByTitle('缩放比例').innerText(), '150%');
   await page.keyboard.press('Control+-');
   assert.equal(await page.getByTitle('缩放比例').innerText(), '125%');
+  await page.getByTitle('缩放比例').click();
   await page.getByRole('button', { name: '适配', exact: true }).click();
   await page.getByRole('button', { name: '切图下载' }).click();
   await page.getByText('当前画板没有切图').waitFor();
@@ -584,9 +586,40 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   await page.getByRole('button', { name: '历史版本' }).click();
   await page.getByRole('button', { name: /V1.*已确认/ }).waitFor();
   await page.locator('.review-tree').getByRole('button', { name: '设置' }).click();
+  const bounds = page.locator('.review-slice-box');
+  await bounds.waitFor();
+  assert.equal(await bounds.locator('b').isVisible(), false);
+  assert.equal(await bounds.evaluate((node) => getComputedStyle(node).pointerEvents), 'none');
+  const separator = page.getByRole('separator', { name: '调整检查栏宽度' });
+  const inspector = page.locator('.review-side');
+  const startWidth = (await inspector.boundingBox()).width;
+  const grip = await center(separator);
+  await page.mouse.move(grip.x, grip.y);
+  await page.mouse.down();
+  await page.mouse.move(grip.x - 150, grip.y);
+  await page.mouse.up();
+  assert.ok((await inspector.boundingBox()).width >= startWidth + 149);
+  await page.reload();
+  await separator.waitFor();
+  assert.ok((await inspector.boundingBox()).width >= startWidth + 149);
   await page.getByRole('button', { name: '切图下载' }).click();
-  await page.getByLabel('图片格式').selectOption('webp');
-  await page.getByText('@2x', { exact: true }).click();
+  assert.equal(await bounds.locator('b').isVisible(), true);
+  const download = page.getByRole('link', { name: '下载 1 个切图' });
+  const defaults = await download.getAttribute('href');
+  assert.match(defaults, /compression=none/);
+  const pngZip = await admin.request.get(defaults);
+  assert.ok(pngZip.ok());
+  assert.deepEqual(
+    Object.keys(unzipSync(await pngZip.body()))
+      .map((file) => file.split('/').at(-1))
+      .sort(),
+    ['a.png', 'a@2x.png', 'a@3x.png']
+  );
+  await bounds.click();
+  assert.equal(await page.locator('.review-slices .review-primary').getAttribute('href'), null);
+  await page.getByLabel('全选', { exact: false }).check();
+  await page.getByLabel('下载切图样式').selectOption('webp');
+  await page.getByLabel('高清视网膜 @3x').uncheck();
   const url = await page.getByRole('link', { name: '下载 1 个切图' }).getAttribute('href');
   const response = await admin.request.get(url);
   assert.ok(response.ok());
@@ -626,5 +659,23 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
     ['0px', '0px'],
     ['5px', '5px']
   ]);
+  const choices = rows.locator('.canvas-board-link');
+  await choices.nth(2).click();
+  await choices.first().click({ modifiers: ['Shift'] });
+  assert.equal(await plane.locator('[aria-pressed="true"]').count(), 3);
+  assert.equal(await rows.locator('[aria-pressed="true"]').count(), 3);
+  assert.deepEqual(await corners(rows), [
+    ['5px', '0px'],
+    ['0px', '0px'],
+    ['0px', '5px']
+  ]);
+  await choices.nth(1).click({ modifiers: ['Shift'] });
+  assert.equal(await rows.locator('[aria-pressed="true"]').count(), 2);
+  assert.notEqual(
+    await choices.nth(1).evaluate((n) => getComputedStyle(n).outlineColor),
+    'rgb(200, 239, 163)'
+  );
+  await choices.nth(1).click({ modifiers: ['Control'] });
+  assert.equal(await plane.locator('[aria-pressed="true"]').count(), 1);
   assert.deepEqual(errors, []);
 });

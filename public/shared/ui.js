@@ -112,7 +112,7 @@ export const time = (value) =>
   });
 export function image(url, alt) {
   const img = el('img');
-  img.src = url;
+  if (url != null) img.src = url;
   img.alt = alt;
   img.draggable = false;
   return img;

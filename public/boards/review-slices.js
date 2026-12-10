@@ -1,7 +1,7 @@
 import { apiUrl, el, field, image, input, link, select } from '../shared/ui.js';
 import { assetUrl } from '../assets/asset-info.js';
 
-export function reviewSlices(row, board, slices, canDownload, overlay, position) {
+export function reviewSlices(row, slices, canDownload, overlay, position) {
   const panel = el('section', null, 'review-slices');
   panel.append(el('h3', '切图'));
   if (!slices.length) {
@@ -34,9 +34,10 @@ export function reviewSlices(row, board, slices, canDownload, overlay, position)
       ['android', 'Android'],
       ['web', 'Web']
     ],
-    board.designScale?.platform || 'web'
+    localStorage.getItem('gameui.slice.platform') || 'ios'
   );
   const compression = select([
+    ['none', '不压缩'],
     ['standard', '标准无损'],
     ['small', '高压缩无损']
   ]);
@@ -44,13 +45,15 @@ export function reviewSlices(row, board, slices, canDownload, overlay, position)
   const download = link('下载', '', 'button review-primary');
   const options = el('details');
   options.open = true;
-  options.append(
-    el('summary', '下载配置'),
-    field('图片格式', format),
+  const settings = el('div', null, 'review-export-settings');
+  const compressionField = field('PNG 图片压缩', compression);
+  settings.append(
+    field('下载切图样式', format),
     field('切图使用平台', platform),
     sizes,
-    field('图片压缩', compression)
+    compressionField
   );
+  options.append(el('summary', '下载配置'), settings);
   if (canDownload) panel.append(options, download);
   else panel.append(el('p', '当前角色可预览切图', 'muted'));
   function refresh() {
@@ -80,18 +83,21 @@ export function reviewSlices(row, board, slices, canDownload, overlay, position)
         })
     );
   }
-  for (const slice of slices) {
+  for (const slice of [...slices].sort((a, b) =>
+    a.name.localeCompare(b.name, 'zh-CN', { numeric: true })
+  )) {
     const box = el('i', null, 'review-slice-box');
     position(box, slice);
     box.append(el('b', slice.name));
     overlay.append(box);
     const choice = el('label'),
       check = input('slice', 'checkbox');
+    choice.title = slice.name;
     choice.append(
       check,
       image(assetUrl(row.id, slice.id) + '?thumb=1', ''),
       el('span', slice.name),
-      el('small', `${slice.width} × ${slice.height} px`)
+      el('small', `${slice.width}px × ${slice.height}px`)
     );
     choice.querySelector('img').loading = 'lazy';
     list.append(choice);
@@ -119,20 +125,39 @@ export function reviewSlices(row, board, slices, canDownload, overlay, position)
             [3, 'xxhdpi'],
             [4, 'xxxhdpi']
           ]
-        : (platform.value === 'ios' ? [1, 2, 3] : [1, 2]).map((n) => [n, `@${n}x`]);
+        : platform.value === 'ios'
+          ? [
+              [1, '标准点 @1x'],
+              [2, '视网膜 @2x'],
+              [3, '高清视网膜 @3x']
+            ]
+          : [
+              [1, '@1x'],
+              [2, '@2x']
+            ];
     for (const [ratio, name] of variants) {
       const l = el('label'),
         c = input('scale', 'checkbox');
       c.value = ratio;
-      c.checked = ratio === 1;
+      c.checked = ratio === 1 || platform.value === 'ios';
       c.onchange = refresh;
       l.append(c, el('span', name));
       sizes.append(l);
     }
     refresh();
   }
-  platform.onchange = setSizes;
-  format.onchange = compression.onchange = refresh;
+  platform.onchange = () => {
+    localStorage.setItem('gameui.slice.platform', platform.value);
+    setSizes();
+  };
+  format.onchange = () => {
+    const png = format.value === 'png';
+    compressionField.firstChild.textContent = `${png ? 'PNG' : 'WebP'} 图片压缩`;
+    compression.options[0].hidden = !png;
+    if (!png && compression.value === 'none') compression.value = 'standard';
+    refresh();
+  };
+  compression.onchange = refresh;
   setSizes();
   return panel;
 }

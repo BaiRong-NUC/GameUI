@@ -310,6 +310,7 @@ export function canvasArrangement({
   );
   return {
     selectBoard,
+    hasBoard: (id) => byId.has(id),
     restoreSelection: (ids) => select([...ids].map((id) => byId.get(id)).filter(Boolean)),
     isSaving: () => !!pending
   };
