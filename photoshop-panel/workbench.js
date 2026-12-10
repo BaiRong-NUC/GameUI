@@ -18,9 +18,14 @@ let folders = [],
   files = [],
   groupId,
   picker,
-  candidate;
+  candidate,
+  renderedOptions;
 const unsavedLocations = new Map();
 let displayedDocument, displayedDocumentId;
+let watchKey,
+  stopSync,
+  pendingChange = false,
+  invalidDestination = false;
 let observedDocumentId,
   documentWasSaved,
   lastDetectedSave = 0;
@@ -75,12 +80,14 @@ function serverAddress(input) {
   return `${protocol || 'http'}://${host}${port ? ':' + port : protocol ? '' : ':3211'}${path || ''}`;
 }
 
-async function json(route, data, method = data ? 'POST' : 'GET') {
+async function json(route, data, method = data ? 'POST' : 'GET', signal) {
   const requestToken = token;
   let response;
   try {
     response = await fetch(server + '/api' + route, {
       method,
+      ...(signal && { signal }),
+      ...(method === 'GET' && { cache: 'no-store' }),
       redirect: 'error',
       credentials: 'omit',
       headers: {
@@ -122,6 +129,9 @@ function showAccount() {
   }
 }
 async function clearSession() {
+  stopSync?.();
+  watchKey = undefined;
+  pendingChange = invalidDestination = false;
   stopWatchingImport();
   control('panel-scroll').removeAttribute('data-upload-feedback');
   token = '';
@@ -320,6 +330,7 @@ async function refreshProjects(silent = false) {
   const next = (await json('/projects')).filter((p) => p.permissions.includes('upload'));
   if (stamp !== generation || !user) return;
   const prior = selectedProjectId;
+  const priorGroup = groupId;
   const wanted = saved?.project || prior || localStorage.getItem(projectPreference());
   const project = next.find((p) => String(p.id) === wanted) || next[0];
   const [groups, documents] = project
@@ -330,7 +341,7 @@ async function refreshProjects(silent = false) {
     : [[], []];
   if (stamp !== generation || !user) return;
   if (key !== activeDocumentKey()) return;
-  if (switched && picker) closePicker();
+  if (picker && (switched || (picker === 'group' && prior !== String(project?.id)))) closePicker();
   const sameDocument = docId !== undefined && docId === displayedDocumentId;
   displayedDocument = key;
   displayedDocumentId = docId;
@@ -350,28 +361,70 @@ async function refreshProjects(silent = false) {
           ? groupId
           : undefined
     );
-    if (switched && sameDocument) rememberLocation();
+    if ((switched && (saved || sameDocument)) || (!switched && (priorGroup !== groupId || !same)))
+      rememberLocation();
   } else {
     clearFolders();
   }
+  if (switched) invalidDestination = false;
+  if (
+    (prior && !switched && (prior !== selectedProjectId || priorGroup !== groupId)) ||
+    (switched && saved && (saved.project !== selectedProjectId || saved.group !== groupId))
+  ) {
+    invalidDestination = true;
+    status('上传位置已变更，请重新选择项目或分组。');
+  }
+  if (picker) {
+    if (candidate !== undefined && !pickerRows().some((r) => r.id === candidate)) {
+      candidate = undefined;
+      control('picker-error').textContent = '所选位置已变更，请重新选择。';
+    }
+    renderPicker();
+  }
   if (!silent || !project) status(project ? '' : '当前账号没有可上传的项目。');
+  startSync();
+  return true;
+}
+function startSync() {
+  const key = JSON.stringify([server, token, selectedProjectId]);
+  if (key === watchKey) return;
+  stopSync?.();
+  watchKey = key;
+  const pid = selectedProjectId || '';
+  const reconcile = async () => {
+    pendingChange = true;
+    await autoRefresh();
+  };
+  stopSync = require('./workspace-watch.js')(
+    (since, signal) => json(`/changes?project=${pid}&since=${since}`, undefined, 'GET', signal),
+    reconcile,
+    () => user && reconcile()
+  );
 }
 async function autoRefresh() {
-  if (refreshing || loading || picker || !user || (document.hidden === true && !pendingSaves))
-    return;
+  if (refreshing || loading || !user || (document.hidden === true && !pendingSaves)) return;
   const fromSave = pendingSaves > 0;
+  const fromChange = pendingChange;
+  pendingChange = false;
   if (fromSave) pendingSaves--;
   const stamp = generation;
   refreshing = true;
   try {
-    await refreshProjects(true);
+    if (!(await refreshProjects(true)) && fromChange && user) pendingChange = true;
     if (!loading) busy(false);
   } catch {
-    /* Keep the current selection during a transient connection failure. */
+    if (fromChange && user) {
+      setTimeout(() => {
+        if (user) {
+          pendingChange = true;
+          void autoRefresh();
+        }
+      }, 3000);
+    }
   } finally {
     refreshing = false;
     if (fromSave && stamp !== generation && user) pendingSaves++;
-    if (pendingSaves) void autoRefresh();
+    if (pendingSaves || pendingChange) void autoRefresh();
   }
 }
 function busy(value) {
@@ -406,7 +459,7 @@ async function run(action) {
   } finally {
     loading = false;
     busy(false);
-    if (pendingSaves) void autoRefresh();
+    if (pendingSaves || pendingChange) void autoRefresh();
   }
 }
 async function initialize() {
@@ -481,9 +534,13 @@ function pickerRows() {
 }
 function renderPicker() {
   const list = control('picker-results');
-  while (list.firstChild) list.removeChild(list.firstChild);
   const query = control('picker-search').value.trim().toLowerCase();
   const rows = pickerRows().filter((r) => (r.title || r.label).toLowerCase().includes(query));
+  // Leave keyboard focus and scroll position alone when a poll returns the same choices.
+  const signature = JSON.stringify([candidate, rows]);
+  if (signature === renderedOptions) return;
+  renderedOptions = signature;
+  while (list.firstChild) list.removeChild(list.firstChild);
   for (const row of rows) {
     const node = document.createElement('div');
     node.className = 'picker-option';
@@ -502,6 +559,8 @@ function renderPicker() {
     node.onclick = () => {
       if (loading) return;
       candidate = row.id;
+      control('picker-error').textContent = '';
+      renderedOptions = JSON.stringify([candidate, rows]);
       for (const entry of list.children)
         entry.setAttribute('aria-selected', String(node === entry));
     };
@@ -531,8 +590,16 @@ function closePicker() {
 }
 function openPicker(kind) {
   if (loading || !user) return;
-  generation++;
+  return run(async () => {
+    const prior = selectedProjectId;
+    if (!(await refreshProjects(true))) return;
+    if (!user || (kind === 'group' && (!groupId || selectedProjectId !== prior))) return;
+    displayPicker(kind);
+  });
+}
+function displayPicker(kind) {
   picker = kind;
+  renderedOptions = undefined;
   const project = kind === 'project';
   candidate = project ? selectedProjectId : groupId;
   control(project ? 'project' : 'folder-toggle').setAttribute('aria-expanded', 'true');
@@ -554,9 +621,11 @@ control('picker-back').onclick = control('picker-cancel').onclick = () => {
 control('picker-confirm').onclick = () =>
   run(async () => {
     try {
-      if (displayedDocument !== activeDocumentKey()) {
-        closePicker();
-        await refreshProjects(true);
+      const requested = candidate;
+      if (!(await refreshProjects(true))) return;
+      if (!picker) return;
+      if (candidate === undefined || requested !== candidate) {
+        control('picker-error').textContent = '所选位置已变更，请重新选择。';
         return;
       }
       if (picker === 'project') {
@@ -584,6 +653,9 @@ control('picker-confirm').onclick = () =>
         );
       }
       rememberLocation();
+      invalidDestination = false;
+      status('');
+      startSync();
       closePicker();
     } catch (error) {
       control('picker-error').textContent = error.message;
@@ -661,14 +733,24 @@ document.addEventListener('keydown', (e) => {
   else closePicker();
 });
 
-async function target(name) {
-  if (displayedDocument !== activeDocumentKey()) await refreshProjects(true);
+async function target(name, refresh = true) {
+  const prior = selectedProjectId,
+    priorGroup = groupId,
+    key = activeDocumentKey();
+  if (refresh) {
+    const sameDocument = key === displayedDocument;
+    if (!(await refreshProjects(true))) throw Error('上传位置已变更，请重新核对。');
+    if (key !== activeDocumentKey()) throw Error('当前设计稿已切换，请重新发送。');
+    if (sameDocument && (prior !== selectedProjectId || priorGroup !== groupId))
+      throw Error('上传位置已变更，请重新选择项目和分组后上传。');
+  }
+  if (invalidDestination) throw Error('上传位置已变更，请重新选择项目或分组后上传。');
   if (displayedDocument !== activeDocumentKey()) throw Error('当前设计稿已切换，请重新发送。');
   const project = projects.find((p) => String(p.id) === selectedProjectId);
   if (!user || !project) throw Error('请先登录并选择目标项目。');
   if (!groupId) throw Error('请选择目标分组。');
   const documentName = name.trim();
-  const latest = groupFiles(await json(`/projects/${project.id}/documents`));
+  const latest = groupFiles(files);
   const matches = latest.filter((f) => f.name.toLowerCase() === documentName.toLowerCase());
   if (matches.length > 1)
     throw Error(`分组内有多个「${documentName}」，请在工作台区分名称后重试。`);

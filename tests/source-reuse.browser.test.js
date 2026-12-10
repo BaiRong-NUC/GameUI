@@ -186,9 +186,8 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
   await failedCard.getByRole('button', { name: '收起任务' }).click();
   await failedCard.waitFor({ state: 'detached' });
   const nextFailedId = await failedTransfer();
-  const jobsResponse = page.waitForResponse((r) => r.url().endsWith('/api/import-jobs'));
-  await page.reload();
-  const ids = (await (await jobsResponse).json()).map((job) => job.id);
+  await failedCard.waitFor();
+  const ids = (await (await ctx.request.get('/api/import-jobs')).json()).map((job) => job.id);
   assert.ok(!ids.includes(failedId) && ids.includes(nextFailedId));
   await failedCard.getByRole('button', { name: '收起任务' }).click();
   await failedCard.waitFor({ state: 'detached' });

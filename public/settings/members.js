@@ -44,7 +44,8 @@ export function memberSettings(
     empty.hidden = visible > 0;
   }
   search.oninput = filterAccounts;
-  let directoryRequest = 0;
+  let directoryRequest = 0,
+    accountsSignature;
   function removeAccount(account) {
     const body = actionDialog('移出工作台');
     const person = el('div', null, 'workspace-removal-person');
@@ -85,6 +86,9 @@ export function memberSettings(
         api('/projects')
       ]);
       if (ticket !== directoryRequest) return;
+      const signature = JSON.stringify([users, catalogue]);
+      if (signature === accountsSignature) return;
+      accountsSignature = signature;
       const opened = new Set(
         [...accounts.querySelectorAll('details[open]')].map((d) => d.dataset.uid)
       );
@@ -157,6 +161,7 @@ export function memberSettings(
       filterAccounts();
     } catch (error) {
       if (ticket !== directoryRequest) return;
+      accountsSignature = undefined;
       accounts.replaceChildren(
         el('p', error.message, 'error'),
         button('重新加载账号', loadAccounts)
@@ -174,6 +179,7 @@ export function memberSettings(
     loadAccounts();
   }
   const section = el('section', null, 'settings-section');
+  panel.refresh = refresh;
   const projectHead = el('header', null, 'settings-section-head');
   projectHead.append(el('h2', '项目授权'));
   section.append(projectHead);
@@ -217,14 +223,23 @@ export function memberSettings(
     bar.append(assign);
   }
   section.append(bar, roster);
-  let request = 0;
+  let request = 0,
+    rosterSignature,
+    displayedProject;
   async function loadMembers() {
     const pid = current.id,
       ticket = ++request;
-    roster.replaceChildren(el('p', '正在加载项目成员…', 'muted'));
+    if (displayedProject !== pid) {
+      displayedProject = pid;
+      rosterSignature = undefined;
+      roster.replaceChildren(el('p', '正在加载项目成员…', 'muted'));
+    }
     try {
       const data = await api(`/projects/${pid}/members`);
       if (ticket !== request) return;
+      const signature = JSON.stringify(data);
+      if (signature === rosterSignature) return;
+      rosterSignature = signature;
       roster.replaceChildren(
         memberList(
           pid,
@@ -236,11 +251,13 @@ export function memberSettings(
         )
       );
     } catch (error) {
-      if (ticket === request)
+      if (ticket === request) {
+        rosterSignature = undefined;
         roster.replaceChildren(
           el('p', error.message, 'error'),
           button('重新加载成员', loadMembers)
         );
+      }
     }
   }
   async function refresh() {

@@ -13,7 +13,7 @@ function pluginRoute(req) {
     return /^\/projects\/\d+\/groups\/\d+$/.test(req.path);
   if (req.method === 'GET')
     return (
-      ['/projects', '/session', '/import-jobs'].includes(req.path) ||
+      ['/projects', '/session', '/import-jobs', '/changes'].includes(req.path) ||
       /^\/projects\/\d+\/(documents|groups)$/.test(req.path)
     );
   return (

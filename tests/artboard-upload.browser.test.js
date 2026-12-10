@@ -1,9 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { chromium } from 'playwright-core';
 import sharp from 'sharp';
 import { readDesignScale } from '../server/imports/design-scale.js';
+import { service } from './service.js';
 
 async function browserPage(t) {
   const browser = await chromium.launch(
@@ -15,44 +19,56 @@ async function browserPage(t) {
   return browser.newPage({ viewport: { width: 380, height: 632 } });
 }
 
-test('面板的新建、搜索和选择分开生效，输入框使用浅色背景', async (t) => {
+test('面板的新建、搜索和选择分开生效，工作台删除的分组在打开、停留、确认和上传时同步', async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gameui-picker-'));
+  const studio = service(dir);
+  await studio.start();
+  t.after(async () => {
+    await studio.stop();
+    await fs.rm(dir, { recursive: true, force: true });
+  });
   const page = await browserPage(t);
+  const account = { name: '测试', password: randomUUID() };
+  const api = studio.url + '/api';
+  assert.ok((await page.request.post(api + '/setup', { data: account })).ok());
+  const login = await page.request.post(api + '/photoshop/login', { data: account });
+  const { token } = await login.json();
+  assert.ok((await page.request.post(api + '/projects', { data: { name: '原项目' } })).ok());
   const html = await fs.readFile('photoshop-panel/index.html', 'utf8');
-  await page.route('http://panel.test/**', async (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path === '/')
+  let dropNextWatch;
+  await page.route(studio.url + '/**', async (route) => {
+    const pathname = new URL(route.request().url()).pathname;
+    if (pathname === '/api/changes' && dropNextWatch) {
+      const notify = dropNextWatch;
+      dropNextWatch = undefined;
+      await route.abort('connectionreset');
+      notify();
+      return;
+    }
+    if (pathname === '/')
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
         body: html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '')
       });
-    if (path === '/panel.css' || path.startsWith('/icons/'))
-      return route.fulfill({ path: `photoshop-panel${path}` });
-    return route.abort();
+    if (pathname === '/panel.css' || pathname.startsWith('/icons/'))
+      return route.fulfill({ path: `photoshop-panel${pathname}` });
+    return route.continue();
   });
-  await page.goto('http://panel.test/');
-  await page.evaluate(() => {
-    const user = { id: 7, name: '测试', admin: true };
-    const session = new TextEncoder().encode(
-      JSON.stringify({ server: '192.168.1.128:3211', token: 'test' })
-    );
+  await page.goto(studio.url);
+  await page.addScriptTag({ path: 'public/shared/workspace-watch.js' });
+  await page.evaluate((token) => {
+    const server = location.origin;
+    localStorage.setItem('server', server);
+    const session = new TextEncoder().encode(JSON.stringify({ server, token }));
     const doc = { id: 1, name: '测试文档' };
     window.module = { exports: {} };
     window.require = (name) =>
-      name === 'uxp'
-        ? { storage: { secureStorage: { getItem: async () => session } } }
-        : { app: { documents: [doc], activeDocument: doc } };
-    window.fetch = async (url, init) => {
-      const path = new URL(url).pathname;
-      if (path === '/api/session') return Response.json({ user });
-      if (path === '/api/projects')
-        return Response.json(
-          init.method === 'POST' ? { id: 2 } : [{ id: 1, name: '原项目', permissions: ['upload'] }]
-        );
-      if (path === '/api/projects/2/groups' && init.method === 'POST')
-        return Response.json({ id: 3, creatorId: 7, name: JSON.parse(init.body).name });
-      return Response.json([]);
-    };
-  });
+      name === './workspace-watch.js'
+        ? window.watchGameUIWorkspace
+        : name === 'uxp'
+          ? { storage: { secureStorage: { getItem: async () => session } } }
+          : { app: { documents: [doc], activeDocument: doc } };
+  }, token);
   await page.addScriptTag({ path: 'photoshop-panel/workbench.js' });
   const field = page.locator('#create-name');
   const option = page.getByRole('option', { name: '新项目' });
@@ -74,9 +90,10 @@ test('面板的新建、搜索和选择分开生效，输入框使用浅色背�
   await page.locator('#picker-search').fill('新项目');
   await option.click();
   await page.locator('#picker-confirm').click();
-  await page.getByText('新项目', { exact: true }).filter({ visible: true }).first().waitFor();
+  await page.locator('#destination-page').waitFor({ state: 'hidden' });
   assert.equal(await page.locator('#project-label').innerText(), '新项目');
   await page.locator('#folder-toggle').click();
+  await page.getByRole('option', { name: '未分组' }).waitFor();
   assert.equal(
     await page.getByRole('option', { name: '未分组' }).getAttribute('aria-selected'),
     'true'
@@ -86,7 +103,52 @@ test('面板的新建、搜索和选择分开生效，输入框使用浅色背�
   await page.locator('#create-confirm').click();
   await page.getByRole('option', { name: '图标' }).waitFor();
   await page.locator('#picker-confirm').click();
+  await page.locator('#destination-page').waitFor({ state: 'hidden' });
   assert.equal(await page.locator('#folder-label').innerText(), '图标');
+
+  const projects = await (await page.request.get(api + '/projects')).json();
+  const groups = `${api}/projects/${projects.find((p) => p.name === '新项目').id}/groups`;
+  const [icon] = await (await page.request.get(groups)).json();
+  const remove = async (id) => assert.ok((await page.request.delete(groups + '/' + id)).ok());
+  const add = async (name) => (await page.request.post(groups, { data: { name } })).json();
+  const draft = await add('Test2');
+  await remove(icon.id);
+  await page.locator('#folder-toggle').click();
+  const optionFor = (name) => page.getByRole('option', { name, exact: true });
+  await optionFor('Test2').click();
+  assert.equal(await optionFor('图标').count(), 0);
+  assert.equal(await page.locator('#folder-label').textContent(), '未分组');
+  await page.locator('#picker-search-toggle').click();
+  await page.locator('#picker-search').fill('Test');
+  const disconnected = new Promise((resolve) => {
+    dropNextWatch = resolve;
+  });
+  const next = await add('Test3');
+  await disconnected;
+  await remove(draft.id);
+  await optionFor('Test3').waitFor({ timeout: 12000 });
+  await optionFor('Test2').waitFor({ state: 'detached', timeout: 12000 });
+  assert.equal(await page.locator('#picker-search').inputValue(), 'Test');
+  await optionFor('Test3').click();
+  await remove(next.id);
+  await page.locator('#picker-confirm').click();
+  await optionFor('Test3').waitFor({ state: 'detached' });
+  await page.locator('#destination-page').waitFor({ state: 'visible' });
+  await page.locator('#picker-cancel').click();
+  const last = await add('上传目标');
+  await page.locator('#folder-toggle').click();
+  await optionFor('上传目标').click();
+  await page.locator('#picker-confirm').click();
+  await page.locator('#destination-page').waitFor({ state: 'hidden' });
+  await remove(last.id);
+  await page.waitForFunction(
+    () => document.getElementById('folder-label').textContent === '未分组'
+  );
+  await assert.rejects(
+    page.evaluate(() => window.module.exports.target('首页')),
+    /上传位置已变更/
+  );
+  assert.equal(await page.locator('#folder-label').textContent(), '未分组');
 });
 
 test('面板从 PS 画板 ID 构造上传选项，无画板文档使用完整范围', async (t) => {

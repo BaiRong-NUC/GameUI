@@ -89,6 +89,8 @@ export function projectCanvas(parent, docs, groups, openDesign) {
     isDrawing: () => false
   });
   function position(card, b) {
+    card.dataset.x = b.x;
+    card.dataset.y = b.y;
     card.style.width = `${(100 * b.width) / bounds.width}%`;
     card.style.height = `${(100 * b.height) / bounds.height}%`;
     card.style.left = `${(100 * (b.x - left)) / bounds.width}%`;
@@ -171,5 +173,5 @@ export function projectCanvas(parent, docs, groups, openDesign) {
   // Keep controls outside the draggable viewport.
   parent.append(controls);
   view.setDocument(bounds);
-  return view.destroy;
+  return Object.assign(view.destroy, { snapshot: view.manualPosition, restore: view.restore });
 }

@@ -45,7 +45,6 @@ async function checkProjectAccess({ admin, member, click, chooseProject, shot })
   await click(admin, '移出项目');
   await removal.getByRole('button', { name: '确认移出' }).click();
   await admin.getByLabel('远山的项目角色').waitFor({ state: 'detached' });
-  await member.getByRole('button', { name: '项目 B', exact: true }).dblclick();
   await member.getByText('没有匹配的项目').waitFor();
   await click(member, '清空搜索');
   assert.deepEqual(await choices.allTextContents(), ['项目 A']);

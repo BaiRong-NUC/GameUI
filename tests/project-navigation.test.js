@@ -675,7 +675,6 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await click(page, '项目库');
   for (const id of ids.slice(0, 3))
     assert.ok((await admin.request.delete(`/api/projects/${id}/members/${member.id}`)).ok());
-  await page.getByRole('button', { name: labels[0], exact: true }).dblclick();
   await heading(page, '暂无可访问的项目');
   assert.equal(await choices.count(), 0);
   await verifyProjectLabel(rootPage, ids[0], labels[0], extra[1]);

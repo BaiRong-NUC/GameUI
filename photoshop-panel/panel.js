@@ -888,7 +888,7 @@ async function send(scope, options = {}) {
     for (const part of parts) {
       currentPart = part;
       if (app.activeDocument?.id !== doc.id) throw Error('当前设计稿已切换，请重新发送。');
-      part.destination = await workbench.target(part.name);
+      part.destination = await workbench.target(part.name, part === parts[0]);
     }
     const totals = { boards: 0, slices: 0 };
     for (const part of parts) {

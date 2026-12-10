@@ -819,6 +819,7 @@ async function uploadSession(jobReplies, { XMLHttpRequest, transfer, liveTargets
   };
   const modules = {
     uxp: { storage },
+    './workspace-watch.js': () => () => {},
     photoshop: {
       action: {
         addNotificationListener: (events, cb) =>

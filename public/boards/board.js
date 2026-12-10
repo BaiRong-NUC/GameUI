@@ -428,8 +428,13 @@ export function boardView(
     if (index >= 0) inspect(index);
   }
   refresh().catch((e) => notice(e.message));
-  return () => {
+  const destroy = () => {
     document.removeEventListener('pointerdown', outsidePress, true);
     view.destroy();
   };
+  return Object.assign(destroy, {
+    comments: refresh,
+    snapshot: view.manualPosition,
+    restore: view.restore
+  });
 }

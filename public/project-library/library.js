@@ -300,6 +300,10 @@ export function projectLibrary(user, refresh, choose, create) {
   });
   return {
     panel,
+    refreshStats() {
+      details.invalidate();
+      if (preview && panel.isConnected) details.show(preview, projectLabel(preview));
+    },
     projectLabel,
     preferences: data,
     snapshot,

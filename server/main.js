@@ -20,6 +20,7 @@ import { installDocumentGroups } from './documents/groups.js';
 import { installDocumentList } from './documents/list.js';
 import { installComments } from './comments/comments.js';
 import { legacyPublicPaths } from './infra/legacy-public.js';
+import { installWorkspaceChanges } from './infra/workspace-changes.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const directory = path.resolve(process.env.GAMEUI_DATA || path.join(root, 'data'));
@@ -53,6 +54,7 @@ installPacks(app, store, repository);
 installReleaseRemoval(app, store, repository);
 installProjectRemoval(app, store);
 installUnity(app, store, repository);
+const closeChanges = installWorkspaceChanges(app, store);
 let storageRequest;
 app.get('/api/admin/storage', async (req, res) => {
   if (!req.user.admin) reject(403, '只有工作台管理员可以查看存储数据');
@@ -93,8 +95,12 @@ const server = listener.listen(port, host, () => {
     fs.writeFileSync(process.env.GAMEUI_READY_FILE, `${boundPort}\n`);
 });
 server.requestTimeout = 0;
-process.once('SIGTERM', () => server.close());
-process.once('SIGINT', () => server.close());
+function shutdown() {
+  closeChanges();
+  server.close();
+}
+process.once('SIGTERM', shutdown);
+process.once('SIGINT', shutdown);
 server.on('error', (error) => {
   console.error(
     error.code === 'EADDRINUSE'

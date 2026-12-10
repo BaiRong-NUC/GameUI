@@ -118,6 +118,9 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
     await post(admin, `/releases/${release.id}/confirm`, { data: {} });
     return release;
   }
+  const page = await admin.newPage();
+  await page.goto('/?project=' + project.id);
+  await page.getByRole('heading', { name: '项目还没有可查看的交付' }).waitFor();
   const first = await upload('首页', false),
     second = await upload('设置', true);
   for (const release of [first, second]) {
@@ -129,17 +132,23 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
       ).ok()
     );
   }
-  const page = await admin.newPage();
   page.setDefaultTimeout(6500);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto('/?project=' + project.id);
   await page.getByRole('heading', { name: '全部画板' }).waitFor();
   await page.getByRole('button', { name: 'Test', exact: true }).click();
   await page.getByRole('heading', { name: 'Test' }).waitFor();
+  await page.locator('.doc-artboard').nth(1).waitFor();
   assert.equal(await page.locator('.doc-artboard').count(), 2);
   const card = page.locator('.doc-artboard').filter({ hasText: '首页' });
-  const position = `/api/releases/${first.id}/boards/${await card.getAttribute('data-board-id')}/position`;
+  const boardId = Number(await card.getAttribute('data-board-id'));
+  const position = `/api/releases/${first.id}/boards/${boardId}/position`;
+  const peer = await designer.newPage();
+  await peer.goto('/?project=' + project.id);
+  const peerCard = peer.locator('.doc-artboard').filter({ hasText: '首页' });
+  await peerCard.waitFor();
+  await peer.getByRole('button', { name: '+', exact: true }).click();
+  const peerScale = await peer.locator('.project-plane').getAttribute('data-scale');
   assert.equal((await viewer.request.put(position, { data: { x: 1, y: 1 } })).status(), 403);
   assert.equal((await designer.request.put(position, { data: { x: 1, y: 1 } })).status(), 200);
   const viewerId = (await (await viewer.request.get('/api/session')).json()).user.id;
@@ -156,7 +165,13 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   await page.mouse.move(cx + 35, cy + 16, { steps: 5 });
   await page.mouse.up();
   const saved = await (await moved).json();
-  await page.reload();
+  await peer.waitForFunction(({ x, y }) => {
+    const card = [...document.querySelectorAll('.doc-artboard')].find(
+      (c) => c.textContent === '首页'
+    );
+    return card?.dataset.x === String(x) && card.dataset.y === String(y);
+  }, saved);
+  assert.equal(await peer.locator('.project-plane').getAttribute('data-scale'), peerScale);
   await card.waitFor();
   const docs = await (await admin.request.get(`/api${base}/documents?canvas=1`)).json();
   assert.equal(docs.find((d) => d.id === first.doc).boards[0].x, saved.x);
@@ -184,6 +199,11 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   await page.getByRole('button', { name: '添加评论 (N)' }).click();
   await image.click();
   await page.getByLabel('评论内容').fill('核对标题边距');
+  await post(designer, `/releases/${first.id}/comments`, {
+    data: { board: boardId, x: 1, y: 1, w: 0, h: 0, body: '另一位成员的标注' }
+  });
+  await page.locator('.comment-body').getByText('另一位成员的标注').waitFor();
+  assert.equal(await page.getByLabel('评论内容').inputValue(), '核对标题边距');
   await page.getByRole('button', { name: '发送评论' }).click();
   await page.locator('.comment-body').getByText('核对标题边距').waitFor();
   await page.getByRole('button', { name: '隐藏评论' }).click();
@@ -206,5 +226,12 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
     sizes.sort((a, b) => a - b),
     [6, 12]
   );
+  await page.goto(`/?project=${project.id}&doc=${second.doc}`);
+  await page.getByRole('heading', { name: '设置', exact: true }).waitFor();
+  const removal = `/api/documents/${second.doc}`;
+  const { token } = await (await admin.request.get(removal + '/removal')).json();
+  assert.ok((await admin.request.delete(removal, { data: { token } })).ok());
+  await page.getByRole('heading', { name: '全部画板' }).waitFor();
+  assert.equal(await page.locator('.doc-artboard').count(), 1);
   assert.deepEqual(errors, []);
 });

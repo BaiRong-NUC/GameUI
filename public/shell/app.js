@@ -1,5 +1,6 @@
 import { storageDashboard } from '../project-library/storage-dashboard.js';
-import { requestName, nameInbox } from '../identity/name-requests.js';
+import '../shared/workspace-watch.js';
+import { requestName, nameInbox, refreshOpenInbox } from '../identity/name-requests.js';
 import { actionMenu } from '../shared/action-menu.js';
 import { signature } from '../identity/signature.js';
 import {
@@ -62,7 +63,104 @@ let user,
   generation = 0;
 const token = () => new URLSearchParams(location.hash.slice(1)).get('invite');
 let stopJobs;
+let liveKey,
+  stopLive,
+  retryContent,
+  pendingContent = false,
+  pointerDown = false;
+window.addEventListener(
+  'pointerdown',
+  () => {
+    pointerDown = true;
+  },
+  true
+);
+for (const name of ['pointerup', 'pointercancel', 'blur'])
+  window.addEventListener(
+    name,
+    () => {
+      pointerDown = false;
+    },
+    true
+  );
+function editing() {
+  return (
+    pointerDown ||
+    $('#dialog').open ||
+    !!document.querySelector(':popover-open, .annotation-form, .review-composer:not([hidden])') ||
+    document.activeElement?.matches(
+      'textarea,input:not([type=button]):not([type=checkbox]),[contenteditable=true]'
+    )
+  );
+}
+function scheduleContent(delay = 350) {
+  pendingContent = true;
+  clearTimeout(retryContent);
+  retryContent = setTimeout(async () => {
+    if (!pendingContent || state.page !== 'project' || document.hidden) return;
+    if (loadingDocs || editing()) return scheduleContent();
+    pendingContent = false;
+    try {
+      await loadDocs(undefined, true, true);
+    } catch {
+      if (state.page === 'project') scheduleContent(Math.min(30000, Math.max(1000, delay * 2)));
+    }
+  }, delay);
+}
+function syncWorkspace() {
+  const key =
+    navigation &&
+    !document.hidden &&
+    JSON.stringify([user.id, state.page, state.project, state.release]);
+  if (key === liveKey) return;
+  stopLive?.();
+  liveKey = key;
+  if (!key) return;
+  const scope = `project=${state.project || ''}&release=${state.release || ''}`;
+  stopLive = globalThis.watchGameUIWorkspace(
+    async (since, signal) => {
+      const res = await fetch(apiUrl(`/changes?${scope}&since=${since}`), {
+        signal,
+        cache: 'no-store'
+      });
+      if (!res.ok) throw Object.assign(Error('工作台同步失败'), { status: res.status });
+      return res.json();
+    },
+    async (next, prev) => {
+      if (next.catalog !== prev?.catalog) await refreshAccess();
+      if (liveKey !== key) return;
+      if (next.jobs !== prev?.jobs) await stopJobs?.refresh();
+      if (
+        next.inbox !== prev?.inbox ||
+        next.content !== prev?.content ||
+        next.catalog !== prev?.catalog
+      )
+        await refreshOpenInbox();
+      if (liveKey !== key) return;
+      if (next.comments !== prev?.comments) await cleanup.comments?.();
+      if (next.content !== prev?.content) {
+        if (state.page === 'project') scheduleContent();
+        if (state.page === 'library') navigation.refreshStats();
+        if (state.page === 'storage' && prev) render();
+      }
+      if (
+        prev &&
+        state.page === 'settings' &&
+        (next.directory !== prev.directory || next.catalog !== prev.catalog)
+      )
+        await settings?.refresh?.();
+    },
+    async (error) => {
+      if (error.status === 401) return openWorkspace();
+      await refreshAccess();
+      await stopJobs?.refresh();
+      if (state.page === 'project') scheduleContent();
+    }
+  );
+}
 async function boot() {
+  stopLive?.();
+  liveKey = undefined;
   stopJobs?.();
   const route = ++routeVersion;
   cleanup();
@@ -92,10 +190,8 @@ async function boot() {
   }
   if (!user) return auth({ root, session, user, boot });
   stopJobs = watchImportJobs((job, fromHere) => {
-    if (state.page === 'project' && state.project === job.pid && !$('#dialog').open)
-      void loadDocs(
-        fromHere || !state.doc || state.doc === job.result?.doc ? job.result : undefined
-      );
+    if (fromHere && state.page === 'project' && state.project === job.pid && !$('#dialog').open)
+      void loadDocs(job.result);
   });
   navigation = projectLibrary(
     user,
@@ -131,24 +227,40 @@ async function refreshAccess() {
   if (!owner) return;
   const session = await api('/session');
   if (owner !== navigation) return;
-  if (session.user?.id !== user.id) {
+  if (session.user?.id !== user.id || session.user.admin !== user.admin) {
     location.reload();
     return;
   }
   const hadSettings = !!(user.admin || managedProjects().length);
+  const settingsChoices = () =>
+    JSON.stringify(managedProjects().map((p) => [p.id, navigation.projectLabel(p)]));
+  const oldChoices = state.page === 'settings' && settingsChoices();
   const previous = projects.find((p) => p.id === state.project);
-  if (!(await loadProjects())) return;
+  const renamed = user.name !== session.user.name;
+  Object.assign(user, session.user);
+  if (!(await loadProjects()) && !renamed) return;
   const current = projects.find((p) => p.id === state.project);
   if (
     (state.project &&
       (!current ||
         previous?.role !== current.role ||
         previous?.permissions.includes('invite') !== current.permissions.includes('invite'))) ||
-    state.page === 'settings'
+    (state.page === 'settings' && oldChoices !== settingsChoices())
   )
     return applyLocation();
-  if (state.page === 'project' || hadSettings !== !!(user.admin || managedProjects().length))
-    render();
+  if (hadSettings !== !!(user.admin || managedProjects().length)) return render();
+  if (state.page === 'project' && current) {
+    root
+      .querySelector('.people-trigger')
+      ?.replaceWith(projectPeople(current, user.admin ? refreshAccess : undefined));
+    const label = navigation.projectLabel(current);
+    const title = root.querySelector('.project-rail-title');
+    if (title) title.textContent = title.title = label;
+    const crumb = root.querySelector('.project-bar .crumb');
+    if (crumb) crumb.textContent = '设计工作台　 /　 ' + label;
+    scheduleContent();
+  }
+  root.querySelector('.account-bar')?.replaceWith(profile(current));
 }
 function navigate(pid, page = pid ? 'project' : 'library') {
   const url = new URL(location.href);
@@ -170,6 +282,8 @@ function navigate(pid, page = pid ? 'project' : 'library') {
   return applyLocation();
 }
 function applyLocation() {
+  clearTimeout(retryContent);
+  pendingContent = false;
   const query = new URLSearchParams(location.search),
     raw = query.get('project');
   const project = projects.find((p) => String(p.id) === raw);
@@ -237,6 +351,7 @@ function applyLocation() {
     );
   }
   render();
+  syncWorkspace();
   if (page === 'library') navigation.restore(window.history.state?.library);
   else window.scrollTo(0, 0);
   if (page === 'project') return loadDocs();
@@ -265,42 +380,106 @@ function rememberView(doc) {
   }
   window.history.replaceState(window.history.state, '', url);
 }
-async function loadDocs(result, retryMissingRelease = true) {
+let foregroundReads = 0;
+async function loadDocs(result, retryMissingRelease = true, background = false) {
+  if (background && foregroundReads) return scheduleContent();
+  if (!background) foregroundReads++;
+  try {
+    await readDocs(result, retryMissingRelease, background);
+  } finally {
+    if (!background) foregroundReads--;
+  }
+}
+async function readDocs(result, retryMissingRelease, background) {
   const ticket = ++generation;
   try {
     const [list, groupList] = await Promise.all([
       api(
-        `/projects/${state.project}/documents${state.overview || state.board ? '?canvas=1' : ''}`
+        `/projects/${state.project}/documents${state.overview || new URLSearchParams(location.search).has('board') ? '?canvas=1' : ''}`
       ),
       api(`/projects/${state.project}/groups`)
     ]);
     if (ticket !== generation) return;
     if (result?.doc) state.overview = false;
+    const requestedDoc = result?.doc ?? state.doc;
+    const missing = background && requestedDoc && !list.some((d) => d.id === requestedDoc);
+    if (missing) {
+      if (editing()) return scheduleContent();
+      const filter = new URLSearchParams(location.search).get('group');
+      return openDesign(
+        null,
+        null,
+        null,
+        filter !== 'none' && !groupList.some((g) => String(g.id) === filter)
+      );
+    }
     const doc = state.overview
       ? null
       : (list.find((d) => d.id === (result?.doc ?? state.doc)) ?? list[0]);
+    const followsLatest = background && !new URLSearchParams(location.search).has('version');
     const release =
-      doc?.releases.find((r) => r.id === (result?.id ?? state.release)) ?? doc?.releases[0];
+      (followsLatest
+        ? undefined
+        : doc?.releases.find((r) => r.id === (result?.id ?? state.release))) ?? doc?.releases[0];
     let current = null;
     if (release) {
       try {
         current = await api('/releases/' + release.id);
       } catch (error) {
         if (ticket !== generation) return;
-        if (error.status === 404 && retryMissingRelease) return loadDocs(undefined, false);
+        if (error.status === 404 && retryMissingRelease)
+          return loadDocs(undefined, false, background);
         throw error;
       }
     }
     if (ticket !== generation) return;
+    const sameRelease = JSON.stringify(current) === JSON.stringify(row);
+    if (
+      background &&
+      !loadError &&
+      sameRelease &&
+      JSON.stringify([list, groupList]) === JSON.stringify([docs, groups])
+    )
+      return;
+    if (background && editing()) return scheduleContent();
+    const sameDocument =
+      doc && JSON.stringify(doc) === JSON.stringify(docs.find((d) => d.id === doc.id));
+    const previousBoard = row?.items.find((i) => i.id === state.board && i.kind === 'board');
     docs = list;
     groups = groupList;
+    if (background && cleanup.updateTree && sameDocument && sameRelease) {
+      cleanup.updateTree(docs, groups);
+      return;
+    }
+    if (background && sameDocument && sameRelease && root.querySelector('.file-host')) {
+      files.mount(root.querySelector('.file-host'), docs, groups, doc, false);
+      return;
+    }
     state.doc = doc?.id;
     state.release = release?.id;
     row = current;
+    if (background) {
+      const url = new URL(location.href);
+      const filter = url.searchParams.get('group');
+      if (filter && filter !== 'none' && !groups.some((g) => String(g.id) === filter))
+        url.searchParams.delete('group');
+      if (url.searchParams.has('board')) {
+        state.board =
+          current?.items.find((i) => i.kind === 'board' && i.key === previousBoard?.key)?.id ??
+          current?.items.find((i) => i.kind === 'board')?.id;
+        if (state.board) url.searchParams.set('board', state.board);
+        else url.searchParams.delete('board');
+      }
+      window.history.replaceState(window.history.state, '', url);
+    }
     rememberView(doc);
     loadError = '';
   } catch (error) {
     if (ticket !== generation) return;
+    if (background) {
+      if ([401, 403, 404].includes(error.status)) await refreshAccess();
+      throw error;
+    }
     docs = [];
     row = null;
     loadError = error.message;
@@ -310,7 +489,10 @@ async function loadDocs(result, retryMissingRelease = true) {
     return;
   }
   loadingDocs = false;
+  const position = background && cleanup.snapshot?.();
   render(result?.selectedSlice);
+  if (position) cleanup.restore?.(position);
+  syncWorkspace();
 }
 function profile(project) {
   const footer = el('footer', null, 'account-bar');
@@ -700,10 +882,6 @@ window.addEventListener(
     if (version === routeVersion) await applyLocation();
   })
 );
-const checkAccess = handle(() => {
-  if (document.visibilityState === 'visible') return refreshAccess();
-});
-window.addEventListener('focus', checkAccess);
-document.addEventListener('visibilitychange', checkAccess);
-window.setInterval(checkAccess, 30000);
+window.addEventListener('focus', syncWorkspace);
+document.addEventListener('visibilitychange', syncWorkspace);
 openWorkspace();

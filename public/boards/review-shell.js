@@ -324,8 +324,18 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
   setMode('inspect');
   view.setDocument(board);
   comments.refresh().catch((e) => notice(e.message));
-  return () => {
+  const destroy = () => {
     window.removeEventListener('keydown', key);
     view.destroy();
   };
+  return Object.assign(destroy, {
+    comments: comments.refresh,
+    snapshot: view.manualPosition,
+    restore: view.restore,
+    updateTree(nextDocs, nextGroups) {
+      docs = nextDocs;
+      groups = nextGroups;
+      drawTree();
+    }
+  });
 }

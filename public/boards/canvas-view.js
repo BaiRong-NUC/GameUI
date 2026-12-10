@@ -167,7 +167,9 @@ export function createCanvasView({
     },
     suppressContextMenu: () => Date.now() < suppressClickUntil || !!pan?.moved,
     snapshot: () => ({ ...state }),
+    manualPosition: () => (autoFit ? undefined : { ...state }),
     restore(v) {
+      autoFit = false;
       state = { ...v };
       paint();
     },

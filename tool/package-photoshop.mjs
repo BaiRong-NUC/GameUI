@@ -22,6 +22,9 @@ for (const name of await fs.readdir(new URL('photoshop-panel/icons/', root))) {
   entries[`icons/${name}`] = await fs.readFile(new URL(`photoshop-panel/icons/${name}`, root));
 }
 entries['sha256.js'] = await fs.readFile(new URL('public/vendor/sha256.js', root));
+entries['workspace-watch.js'] = await fs.readFile(
+  new URL('public/shared/workspace-watch.js', root)
+);
 entries['sha256-LICENSE.txt'] = await fs.readFile(new URL('public/vendor/sha256-LICENSE', root));
 entries['fflate.js'] = await fs.readFile(new URL('node_modules/fflate/umd/index.js', root));
 entries['fflate-LICENSE.txt'] = await fs.readFile(new URL('node_modules/fflate/LICENSE', root));

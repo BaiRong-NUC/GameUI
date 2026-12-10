@@ -40,48 +40,61 @@ export async function requestName(user, refresh) {
 }
 
 export async function nameInbox(refresh, admin) {
-  const [requests, updates] = await Promise.all([
-    admin ? api('/settings/inbox') : [],
-    api('/me/design-updates')
-  ]);
-  const body = modal(admin ? '管理员信箱' : '信箱');
-  for (const update of updates) {
-    const card = el('article', null, 'name-inbox');
-    card.append(
-      el('small', `${update.project} · ${time(update.created)}`, 'muted'),
-      el('h3', `${update.sender} 更新了「${update.title}」`)
-    );
-    if (update.canView) {
-      const link = el('a', '查看设计');
-      link.href = `?project=${update.pid}&doc=${update.doc}&version=${update.release}`;
-      card.append(link);
-    } else card.append(el('small', '交付确认后可查看设计', 'muted'));
-    body.append(card);
-  }
-  const list = el('div', null, 'name-inbox');
-  body.append(list);
-  const empty = () => list.append(el('p', '暂无待审核的改名申请', 'muted'));
-  if (!requests.length && admin) empty();
-  if (!admin && !updates.length) list.append(el('p', '暂无项目更新', 'muted'));
-  for (const r of requests) {
-    const card = el('article'),
-      actions = el('div', null, 'name-request-actions');
-    card.append(
-      el('small', `改名申请 · ${time(r.created)}`, 'muted'),
-      el('h3', `${r.original} → ${r.requested}`),
-      actions
-    );
-    async function decide(status) {
-      await api(`/settings/inbox/${r.id}`, { status });
-      card.remove();
-      if (!list.children.length) empty();
-      notice(status === 'approved' ? `已改名为 ${r.requested}` : '已拒绝申请');
-      await refresh();
+  const panel = el('section', null, 'workspace-inbox');
+  modal(admin ? '管理员信箱' : '信箱').append(panel);
+  let ticket = 0;
+  panel.refresh = async () => {
+    const request = ++ticket;
+    const [requests, updates] = await Promise.all([
+      admin ? api('/settings/inbox') : [],
+      api('/me/design-updates')
+    ]);
+    if (request !== ticket || !panel.isConnected || !panel.closest('dialog')?.open) return;
+    const body = document.createDocumentFragment();
+    for (const update of updates) {
+      const card = el('article', null, 'name-inbox');
+      card.append(
+        el('small', `${update.project} · ${time(update.created)}`, 'muted'),
+        el('h3', `${update.sender} 更新了「${update.title}」`)
+      );
+      if (update.canView) {
+        const link = el('a', '查看设计');
+        link.href = `?project=${update.pid}&doc=${update.doc}&version=${update.release}`;
+        card.append(link);
+      } else card.append(el('small', '交付确认后可查看设计', 'muted'));
+      body.append(card);
     }
-    actions.append(
-      button('拒绝', () => decide('rejected')),
-      button('同意', () => decide('approved'), 'primary')
-    );
-    list.append(card);
-  }
+    const list = el('div', null, 'name-inbox');
+    body.append(list);
+    const empty = () => list.append(el('p', '暂无待审核的改名申请', 'muted'));
+    if (!requests.length && admin) empty();
+    if (!admin && !updates.length) list.append(el('p', '暂无项目更新', 'muted'));
+    for (const r of requests) {
+      const card = el('article'),
+        actions = el('div', null, 'name-request-actions');
+      card.append(
+        el('small', `改名申请 · ${time(r.created)}`, 'muted'),
+        el('h3', `${r.original} → ${r.requested}`),
+        actions
+      );
+      async function decide(status) {
+        await api(`/settings/inbox/${r.id}`, { status });
+        card.remove();
+        if (!list.children.length) empty();
+        notice(status === 'approved' ? `已改名为 ${r.requested}` : '已拒绝申请');
+        await refresh();
+      }
+      actions.append(
+        button('拒绝', () => decide('rejected')),
+        button('同意', () => decide('approved'), 'primary')
+      );
+      list.append(card);
+    }
+    panel.replaceChildren(body);
+  };
+  return panel.refresh();
+}
+
+export function refreshOpenInbox() {
+  return document.querySelector('dialog[open] .workspace-inbox')?.refresh();
 }

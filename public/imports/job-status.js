@@ -80,6 +80,7 @@ export function watchImportJobs(onComplete) {
   let remote = [],
     active = true,
     pending = false,
+    again = false,
     timer;
 
   function review(job) {
@@ -165,7 +166,11 @@ export function watchImportJobs(onComplete) {
     };
   };
   async function update() {
-    if (!active || pending) return;
+    if (!active) return;
+    if (pending) {
+      again = true;
+      return;
+    }
     clearTimeout(timer);
     pending = true;
     try {
@@ -194,13 +199,24 @@ export function watchImportJobs(onComplete) {
       /* Retry after transient network failures. */
     } finally {
       pending = false;
-      if (active) timer = setTimeout(update, cards.size ? 600 : 5000);
+      if (active && again) timer = setTimeout(update, 0);
+      else if (
+        active &&
+        remote.some(
+          (job) =>
+            !['error', 'review'].includes(job.phase) && (job.phase !== 'done' || cards.has(job.id))
+        )
+      )
+        timer = setTimeout(update, 600);
+      again = false;
     }
   }
   update();
-  return () => {
+  const stop = () => {
     active = false;
     clearTimeout(timer);
     panel.remove();
   };
+  stop.refresh = update;
+  return stop;
 }
