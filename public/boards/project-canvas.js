@@ -1,8 +1,9 @@
-import { api, button, el, image, notice } from '../shared/ui.js';
+import { button, el, image } from '../shared/ui.js';
 import { assetUrl } from '../assets/asset-info.js';
+import { canvasArrangement } from './canvas-arrangement.js';
 import { createCanvasView } from './canvas-view.js';
 
-export function projectCanvas(parent, docs, groups, openDesign) {
+export function projectCanvas(parent, docs, groups, openDesign, onSelection) {
   const group = new URLSearchParams(location.search).get('group');
   const byId = new Map(groups.map((g) => [g.id, g]));
   function inGroup(doc) {
@@ -86,6 +87,9 @@ export function projectCanvas(parent, docs, groups, openDesign) {
     board: plane,
     label,
     getVersion: () => bounds,
+    reservePointer: (event) =>
+      event.target.closest('.board-align-tools, .canvas-heading') ||
+      (event.shiftKey && event.button === 0),
     isDrawing: () => false
   });
   function position(card, b) {
@@ -101,6 +105,7 @@ export function projectCanvas(parent, docs, groups, openDesign) {
     const card = el('button', null, 'doc-artboard');
     card.type = 'button';
     card.setAttribute('aria-label', b.name);
+    card.setAttribute('aria-pressed', 'false');
     card.title = `${b.doc.name} · ${b.name}（双击查看详情）`;
     const thumb = image(`${assetUrl(release, b.id)}?thumb=1`, '');
     thumb.loading = 'lazy';
@@ -117,50 +122,17 @@ export function projectCanvas(parent, docs, groups, openDesign) {
       }
     };
     plane.append(card);
-    if (!b.doc.canArrange) continue;
-    let drag,
-      saving = false;
-    card.onpointerdown = (e) => {
-      if (e.button !== 0 || saving || view.isPanning()) return;
-      drag = { x: b.x, y: b.y, cx: e.clientX, cy: e.clientY };
-      card.setPointerCapture(e.pointerId);
-    };
-    card.onpointermove = (e) => {
-      if (!drag) return;
-      const dx = e.clientX - drag.cx,
-        dy = e.clientY - drag.cy;
-      if (!drag.moved && Math.hypot(dx, dy) < 4) return;
-      drag.moved = true;
-      b.x = Math.round(drag.x + dx / view.getScale());
-      b.y = Math.round(drag.y + dy / view.getScale());
-      position(card, b);
-    };
-    card.onpointercancel = () => {
-      if (drag) {
-        b.x = drag.x;
-        b.y = drag.y;
-        position(card, b);
-        drag = null;
-      }
-    };
-    card.onpointerup = async () => {
-      const previous = drag;
-      drag = null;
-      if (!previous?.moved) return;
-      saving = true;
-      try {
-        await api(`/releases/${release}/boards/${b.id}/position`, { x: b.x, y: b.y }, 'PUT');
-        Object.assign(b.source, { x: b.x, y: b.y });
-      } catch (error) {
-        b.x = previous.x;
-        b.y = previous.y;
-        position(card, b);
-        notice(error.message);
-      } finally {
-        saving = false;
-      }
-    };
   }
+  const arrangement = canvasArrangement({
+    viewport,
+    plane,
+    boards,
+    cards,
+    view,
+    position,
+    origin: () => ({ x: left, y: top }),
+    onSelection
+  });
   controls.append(
     button('−', () => view.zoom(view.getScale() / 1.25)),
     label,
@@ -173,5 +145,9 @@ export function projectCanvas(parent, docs, groups, openDesign) {
   // Keep controls outside the draggable viewport.
   parent.append(controls);
   view.setDocument(bounds);
-  return Object.assign(view.destroy, { snapshot: view.manualPosition, restore: view.restore });
+  return Object.assign(view.destroy, {
+    ...arrangement,
+    snapshot: view.manualPosition,
+    restore: view.restore
+  });
 }

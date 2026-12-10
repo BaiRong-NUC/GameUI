@@ -7,6 +7,23 @@ import { chromium } from 'playwright-core';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import sharp from 'sharp';
 import { service } from './service.js';
+import { alignPositions } from '../public/boards/board-alignment.js';
+
+test('等距分布按实际画板尺寸计算，固定两端', () => {
+  const boards = [
+    { id: 1, x: 8, y: 10, width: 52, height: 20 },
+    { id: 2, x: 31, y: 22, width: 35, height: 10 },
+    { id: 3, x: 105, y: 100, width: 12, height: 17 }
+  ];
+  assert.deepEqual(
+    alignPositions(boards, 'x', 'distribute').map((b) => b.x),
+    [8, 65, 105]
+  );
+  assert.deepEqual(
+    alignPositions(boards, 'y', 'distribute').map((b) => b.y),
+    [10, 60, 100]
+  );
+});
 
 test('项目画布按组聚合与授权移动，双击检查普通文字、切图和取色', async (t) => {
   const root = path.resolve('.test-runs');
@@ -142,6 +159,67 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   assert.equal(await page.locator('.doc-artboard').count(), 2);
   const card = page.locator('.doc-artboard').filter({ hasText: '首页' });
   const boardId = Number(await card.getAttribute('data-board-id'));
+  const tree = page.getByRole('navigation', { name: '设计文件列表' });
+  const homeRow = tree.getByRole('button', { name: '选择画板 首页', exact: true });
+  await homeRow.waitFor();
+  await tree
+    .getByRole('button', { name: 'Test', exact: true })
+    .getByTitle('创建人 · 分组创建人')
+    .waitFor();
+  assert.equal(
+    await tree
+      .getByRole('button', { name: '未分组', exact: true })
+      .locator('.group-creator')
+      .count(),
+    0
+  );
+  assert.equal(await tree.locator('.file-line').count(), 0);
+  assert.equal(await tree.locator('.canvas-board-row').count(), 2);
+  assert.equal(await homeRow.locator('.board-icon').count(), 1);
+  assert.deepEqual(await homeRow.locator('.file-name, .file-creator').allTextContents(), [
+    '首页',
+    '管理员'
+  ]);
+  const center = async (element) => {
+    const { x, y, width, height } = await element.boundingBox();
+    return { x: x + width / 2, y: y + height / 2 };
+  };
+  const plane = page.locator('.project-plane');
+  const viewport = page.getByRole('region', { name: '项目画布' });
+  const route = page.url();
+  const before = await card.boundingBox();
+  await homeRow.click();
+  assert.equal(page.url(), route);
+  assert.deepEqual(await card.boundingBox(), before);
+  assert.equal(await tree.locator('.canvas-board-link[aria-pressed="true"]').count(), 1);
+  assert.equal(await card.getAttribute('aria-pressed'), 'true');
+  assert.ok(
+    Math.abs(
+      (await center(homeRow.locator('.file-name'))).y -
+        (await center(homeRow.locator('.file-creator'))).y
+    ) < 1.5
+  );
+  await page.locator('.sidebar').screenshot({ path: path.join(dir, 'sidebar.png') });
+  const scale = await plane.getAttribute('data-scale');
+  await homeRow.dblclick();
+  assert.equal(page.url(), route);
+  assert.equal(await plane.getAttribute('data-scale'), scale);
+  const located = await center(card),
+    middle = await center(viewport);
+  assert.ok(Math.abs(located.x - middle.x) < 1 && Math.abs(located.y - middle.y) < 1);
+  await page.getByRole('button', { name: '适配画布' }).click();
+  await page.locator('.doc-artboard').filter({ hasText: '设置' }).click();
+  assert.equal(
+    await tree.getByRole('button', { name: '选择画板 设置' }).getAttribute('aria-pressed'),
+    'true'
+  );
+  assert.equal(await homeRow.getAttribute('aria-pressed'), 'false');
+  await tree.getByRole('button', { name: '未分组', exact: true }).click();
+  await page.getByText('此范围还没有画板预览').waitFor();
+  await homeRow.dblclick();
+  await page.getByRole('heading', { name: 'Test' }).waitFor();
+  assert.equal(await card.getAttribute('aria-pressed'), 'true');
+  await page.getByRole('button', { name: '适配画布' }).click();
   const position = `/api/releases/${first.id}/boards/${boardId}/position`;
   const peer = await designer.newPage();
   await peer.goto('/?project=' + project.id);
@@ -149,6 +227,7 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   await peerCard.waitFor();
   await peer.getByRole('button', { name: '+', exact: true }).click();
   const peerScale = await peer.locator('.project-plane').getAttribute('data-scale');
+  await peerCard.click();
   assert.equal((await viewer.request.put(position, { data: { x: 1, y: 1 } })).status(), 403);
   assert.equal((await designer.request.put(position, { data: { x: 1, y: 1 } })).status(), 200);
   const viewerId = (await (await viewer.request.get('/api/session')).json()).user.id;
@@ -172,15 +251,82 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
     return card?.dataset.x === String(x) && card.dataset.y === String(y);
   }, saved);
   assert.equal(await peer.locator('.project-plane').getAttribute('data-scale'), peerScale);
+  assert.equal(await peerCard.getAttribute('aria-pressed'), 'true');
   await card.waitFor();
   const docs = await (await admin.request.get(`/api${base}/documents?canvas=1`)).json();
   assert.equal(docs.find((d) => d.id === first.doc).boards[0].x, saved.x);
+  const other = page.locator('.doc-artboard').filter({ hasText: '设置' });
+  const otherId = Number(await other.getAttribute('data-board-id'));
+  const batch = `/api${base}/board-positions`;
+  const invalid = await admin.request.put(batch, {
+    data: {
+      positions: [
+        { id: boardId, release: first.id, x: 9999, y: 9999 },
+        { id: otherId, release: first.id, x: 9, y: 9 }
+      ]
+    }
+  });
+  assert.equal(invalid.status(), 404);
+  const unchanged = await (await admin.request.get(`/api${base}/documents?canvas=1`)).json();
+  assert.equal(unchanged.find((d) => d.id === first.doc).boards[0].x, saved.x);
+  await page.getByRole('button', { name: '适配画布' }).click();
+  const a = await card.boundingBox(),
+    z = await other.boundingBox();
+  const leftEdge = Math.min(a.x, z.x),
+    topEdge = Math.min(a.y, z.y);
+  await page.keyboard.down('Shift');
+  await page.mouse.move(leftEdge - 7, topEdge - 7);
+  await page.mouse.down();
+  await page.mouse.move(
+    Math.max(a.x + a.width, z.x + z.width) + 3,
+    Math.max(a.y + a.height, z.y + z.height) + 3,
+    { steps: 5 }
+  );
+  await page.locator('.board-marquee:visible').waitFor();
+  assert.equal(await plane.locator('[aria-pressed="true"]').count(), 2);
+  await page.screenshot({ path: path.join(dir, 'marquee.png') });
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  const boardCoords = (card) => card.evaluate((n) => [Number(n.dataset.x), Number(n.dataset.y)]);
+  const oldA = await boardCoords(card),
+    oldZ = await boardCoords(other);
+  const source = await center(card);
+  const batchResult = page.waitForResponse(
+    (r) => r.url().endsWith(batch) && r.request().method() === 'PUT'
+  );
+  await page.mouse.move(source.x, source.y);
+  await page.mouse.down();
+  await page.mouse.move(source.x + 48, source.y + 24, { steps: 5 });
+  await page.mouse.up();
+  assert.deepEqual(await (await batchResult).json(), { updated: 2 });
+  const newA = await boardCoords(card),
+    newZ = await boardCoords(other);
+  assert.ok(newA[0] !== oldA[0] && newA[1] !== oldA[1]);
+  assert.deepEqual([newA[0] - oldA[0], newA[1] - oldA[1]], [newZ[0] - oldZ[0], newZ[1] - oldZ[1]]);
+  assert.equal(await tree.locator('.canvas-board-link[aria-pressed="true"]').count(), 2);
+  await page.getByRole('button', { name: '顶对齐', exact: true }).click();
+  await page.waitForFunction(
+    () =>
+      new Set([...document.querySelectorAll('.doc-artboard')].map((n) => n.dataset.y)).size === 1
+  );
+  await page.getByRole('button', { name: '适配画布' }).click();
+  await homeRow.click();
+  const snapStart = await center(card);
+  await page.mouse.move(snapStart.x, snapStart.y);
+  await page.mouse.down();
+  await page.mouse.move(snapStart.x + 22, snapStart.y + 3, { steps: 3 });
+  await page.locator('.board-guides i').first().waitFor();
+  assert.equal((await boardCoords(card))[1], (await boardCoords(other))[1]);
+  await page.screenshot({ path: path.join(dir, 'alignment.png') });
+  await page.mouse.up();
+  assert.equal(await page.locator('.board-guides i').count(), 0);
   await page.getByRole('button', { name: '查看全部' }).click();
   await page.getByRole('heading', { name: '全部画板' }).waitFor();
   await page.screenshot({ path: path.join(dir, 'overview.png') });
   await card.dblclick();
   const image = page.locator('.review-surface > img');
   await image.evaluate((i) => i.decode());
+  assert.equal(new URL(page.url()).searchParams.get('board'), String(boardId));
   const b = await image.boundingBox();
   await page.mouse.click(b.x + b.width / 2, b.y + b.height / 6);
   await page.locator('.review-props dd').getByText('Play', { exact: true }).first().waitFor();

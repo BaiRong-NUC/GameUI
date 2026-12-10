@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { chromium } from 'playwright-core';
 import { unzipSync, zipSync, strToU8, strFromU8 } from 'fflate';
 import { fixture } from './fixture.js';
+import { documentRows, openCanvasDocument } from './canvas-sidebar.js';
 import { service } from './service.js';
 
 test('项目库、成员管理和设计文件 · 权限、路由、分组、乱序响应与双尺寸实屏', async (t) => {
@@ -137,10 +138,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
           await p.goto('/?project=' + id);
         }
         await heading(p, '全部画板');
-        await p
-          .locator('.file-host .doc-link')
-          .filter({ hasText: documentName })
-          .waitFor({ state: 'attached' });
+        await documentRows(p, documentName).first().waitFor({ state: 'attached' });
         assert.equal(new URL(p.url()).searchParams.get('project'), String(id));
         const rail = p.locator('.project-rail-title'),
           crumb = p.locator('.project-bar .crumb');
@@ -219,10 +217,12 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await rootPage.getByRole('button', { name: labels[0], exact: true }).dblclick();
   await rootPage.locator('.account-bar .admin-badge', { hasText: '管理员' }).waitFor();
   assert.equal(await rootPage.locator('.account-bar .lead-badge').count(), 0);
-  await rootPage
-    .getByRole('button', { name: docs[0], exact: true })
-    .getByText('创建人 · 林舟')
-    .waitFor();
+  const firstDocumentRows = documentRows(rootPage, docs[0]);
+  await firstDocumentRows.first().getByTitle('创建人 · 林舟', { exact: true }).waitFor();
+  assert.deepEqual(
+    await firstDocumentRows.locator('.file-name').allTextContents(),
+    manifest.artboards.map((b) => b.name)
+  );
   await rootPage.locator('.project-header-meta .people-trigger').click();
   await rootPage.getByRole('checkbox', { name: '设 林舟 为项目管理员' }).check();
   await click(rootPage, '保存项目管理员');
@@ -344,14 +344,14 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await page.goForward();
   await heading(page, '项目库');
   await page.getByRole('button', { name: labels[0], exact: true }).dblclick();
-  await click(page, extra[1]);
+  await openCanvasDocument(page, extra[1]);
   await heading(page, extra[1]);
   const pane = page.locator('.file-pane:visible');
   await page.locator('.account-bar .lead-badge', { hasText: '项目管理员' }).waitFor();
   assert.equal(await page.locator('.account-bar .admin-badge').count(), 0);
   await pane
     .getByRole('button', { name: docs[0], exact: true })
-    .getByText('创建人 · 林舟')
+    .getByTitle('创建人 · 林舟', { exact: true })
     .waitFor();
   async function group(name) {
     await click(page, '新建分组');
@@ -699,7 +699,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   assert.equal((await ctx.request.get('/api/projects')).status(), 401);
   await rootPage.setViewportSize({ width: 1440, height: 900 });
   await rootPage.goto('/?project=' + ids[0]);
-  await click(rootPage, extra[1]);
+  await openCanvasDocument(rootPage, extra[1]);
   await rootPage.getByText('文件创建人 · 林舟（已移除）', { exact: true }).waitFor();
   for (const name of ['Aria', 'Ava', 'Orion', 'River']) {
     const registration = await browser.newContext({ baseURL: server.url });

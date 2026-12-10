@@ -11,7 +11,8 @@ export function createCanvasView({
   isDrawing,
   hasDraft,
   isOverview,
-  onPanStart
+  onPanStart,
+  reservePointer
 }) {
   const controller = new AbortController();
   const listen = (node, event, fn, opts = {}) =>
@@ -65,7 +66,7 @@ export function createCanvasView({
     viewport,
     'pointerdown',
     (e) => {
-      if (!getVersion() || ![0, 1, 2].includes(e.button)) return;
+      if (!getVersion() || ![0, 1, 2].includes(e.button) || reservePointer?.(e)) return;
       if (e.target.closest('.pin')) return;
       if (e.button === 0 && e.target.closest('.doc-artboard') && !space) return;
       const explicitPan = hand || space || e.button === 1 || e.button === 2;

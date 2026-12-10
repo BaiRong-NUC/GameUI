@@ -86,6 +86,7 @@ for (const name of ['pointerup', 'pointercancel', 'blur'])
 function editing() {
   return (
     pointerDown ||
+    cleanup.isSaving?.() ||
     $('#dialog').open ||
     !!document.querySelector(':popover-open, .annotation-form, .review-composer:not([hidden])') ||
     document.activeElement?.matches(
@@ -329,8 +330,8 @@ function applyLocation() {
     navigation.visit(pid);
     files = projectFiles(
       project,
-      async (id, boardId) => {
-        if (state.overview) return openDesign(id, boardId);
+      async (id) => {
+        if (state.overview) return openDesign(id);
         state.doc = id;
         state.release = state.board = null;
         state.tab = 'board';
@@ -346,7 +347,21 @@ function applyLocation() {
         const url = new URL(location.href);
         url.searchParams.set('group', group ?? 'none');
         window.history.pushState(window.history.state, '', url);
+        files.setSelectedBoards([]);
         render();
+      },
+      (id, group, locate) => {
+        if (cleanup.selectBoard?.(id, locate)) return;
+        // The tree also lists boards outside the currently filtered canvas.
+        const content = root.querySelector('.canvas-shell .content');
+        if (!content || !docs.some((d) => d.boards?.some((b) => b.id === id))) return;
+        const url = new URL(location.href);
+        url.searchParams.set('group', group ?? 'none');
+        window.history.pushState(window.history.state, '', url);
+        cleanup();
+        content.replaceChildren();
+        mountProjectCanvas(content);
+        cleanup.selectBoard?.(id, locate);
       }
     );
   }
@@ -525,6 +540,13 @@ function profile(project) {
 function settingsButton() {
   return button('设置', () => navigate(state.project, 'settings'));
 }
+function mountProjectCanvas(content) {
+  cleanup = projectCanvas(content, docs, groups, openDesign, files.setSelectedBoards);
+  if (files.selectedBoards.size) {
+    if (cleanup.restoreSelection) cleanup.restoreSelection(files.selectedBoards);
+    else files.setSelectedBoards([]);
+  }
+}
 function render(selectedSlice) {
   cleanup();
   cleanup = () => {};
@@ -608,7 +630,7 @@ function render(selectedSlice) {
   }
   if (!doc) {
     if (overview && docs.length) {
-      cleanup = projectCanvas(content, docs, groups, openDesign);
+      mountProjectCanvas(content);
       return;
     }
     const empty = el('section', null, 'welcome');

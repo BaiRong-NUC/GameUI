@@ -8,22 +8,51 @@ export function installDocumentList(app, s, c, access) {
   s.run(`CREATE TABLE IF NOT EXISTS board_positions (
     asset INTEGER PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE, x INTEGER NOT NULL, y INTEGER NOT NULL)`);
   const canArrange = (role, uid, doc) => role === 'owner' || uid === doc.groupCreatorId;
-  app.put('/api/releases/:id/boards/:bid/position', (req, res) => {
-    const release = c.release(req, req.params.id);
+  function movableBoards(req, releaseId, projectId) {
+    const release = c.release(req, releaseId);
     const { doc, role } = c.document(req, release.doc);
+    if (projectId !== undefined && doc.pid !== projectId) reject(404, '画板不属于此项目');
     if (!canArrange(role, req.user.id, doc)) reject(403, '仅分组创建人和管理员可以移动画板');
-    const board = release.items.find((b) => b.kind === 'board' && b.id === Number(req.params.bid));
-    if (!board) reject(404, '画板不存在');
-    const { x, y } = req.body;
+    return new Set(release.items.filter((b) => b.kind === 'board').map((b) => b.id));
+  }
+  function savePosition(allowed, id, x, y) {
+    if (!allowed.has(id)) reject(404, '画板不存在');
     if (![x, y].every((v) => Number.isSafeInteger(v) && Math.abs(v) <= 10000000))
       reject(400, '画板位置无效');
     s.run(
       'INSERT INTO board_positions(asset,x,y) VALUES(?,?,?) ON CONFLICT(asset) DO UPDATE SET x=excluded.x,y=excluded.y',
-      board.id,
+      id,
       x,
       y
     );
+  }
+  app.put('/api/releases/:id/boards/:bid/position', (req, res) => {
+    const { x, y } = req.body;
+    savePosition(movableBoards(req, req.params.id), Number(req.params.bid), x, y);
     res.json({ x, y });
+  });
+  app.put('/api/projects/:pid/board-positions', (req, res) => {
+    const pid = Number(req.params.pid);
+    access(req, pid);
+    const positions = req.body?.positions;
+    if (!Array.isArray(positions) || !positions.length) reject(400, '请选择要移动的画板');
+    s.transaction(() => {
+      const releases = new Map(),
+        seen = new Set();
+      for (const item of positions) {
+        if (
+          !Number.isSafeInteger(item?.release) ||
+          !Number.isSafeInteger(item.id) ||
+          seen.has(item.id)
+        )
+          reject(400, '画板列表无效');
+        seen.add(item.id);
+        if (!releases.has(item.release))
+          releases.set(item.release, movableBoards(req, item.release, pid));
+        savePosition(releases.get(item.release), item.id, item.x, item.y);
+      }
+    });
+    res.json({ updated: positions.length });
   });
   app.get('/api/projects/:pid/documents', (req, res) => {
     const { pid } = req.params;

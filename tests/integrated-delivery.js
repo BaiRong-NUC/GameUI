@@ -6,6 +6,7 @@ import path from 'node:path';
 import { strFromU8, unzipSync, zipSync } from 'fflate';
 import sharp from 'sharp';
 import { fixture } from './fixture.js';
+import { openCanvasDocument } from './canvas-sidebar.js';
 
 export async function checkIntegratedDelivery({ admin, member, dir, click, chooseProject, shot }) {
   await checkProjectAccess({ admin, member, click, chooseProject, shot });
@@ -98,7 +99,7 @@ async function publishFourVersions({ admin, dir, click }) {
 
 async function checkCanvas({ admin, member, click, shot }) {
   await member.reload();
-  await member.locator('.file-line .doc-link').first().click();
+  await openCanvasDocument(member);
   await member.getByText('联合验收 V4', { exact: true }).waitFor();
   const surface = member.locator('.surface');
   await surface.locator('img').evaluate((img) => img.decode());
