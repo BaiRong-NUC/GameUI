@@ -1,7 +1,8 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { openImage } from '../infra/image.js';
 import { readPsd, initializeCanvas } from 'ag-psd';
-import { psdSlices } from './psd-slices.js';
+import { previewWithoutHelpers, psdSlices } from './psd-slices.js';
+import { prepareFrames, publishedName } from './psd-markers.js';
 import { profileChunk } from './psd-color.js';
 import { psdComposite } from './psd-composite.js';
 import { psbInput } from './psb-input.js';
@@ -34,15 +35,21 @@ function boardLayers(nodes, board) {
                 ? 'shape'
                 : 'layer',
         layerId: l.id ?? syntheticId--,
-        name: l.name || '未命名',
+        name: publishedName(l),
         x,
         y,
         width,
         height
       };
+      if (l.publishedBounds) Object.assign(item, l.publishedBounds);
       if (parent) Object.assign(item, { parentId: parent.layerId, depth });
       if (l.sliceKey) item.sliceKey = l.sliceKey;
-      if (l.coveredBySlice || parent?.coveredBySlice) item.coveredBySlice = true;
+      if (
+        l.coveredBySlice ||
+        parent?.coveredBySlice ||
+        (parent?.type === 'group' && parent.sliceKey)
+      )
+        item.coveredBySlice = true;
       if (l.hidden || parent?.hidden || board.hidden || (l.clipping && base?.hidden))
         item.hidden = true;
       if (l.blendMode && !['normal', 'pass through'].includes(l.blendMode))
@@ -79,7 +86,8 @@ function boardLayers(nodes, board) {
               : undefined
         });
       }
-      layers.push(item);
+      if (l.sliceHelper || parent?.helper) item.helper = true;
+      if (!item.helper) layers.push(item);
       if (l.children) walk(l.children, item, depth + 1);
     }
   }
@@ -102,10 +110,15 @@ async function photoshop(bytes, name) {
   });
   const profile = profileChunk(psd.imageResources?.iccProfile);
   parentPort.postMessage({ progress: 10 });
-  const region = await psdComposite(psd, profile);
+  const warnings = [];
+  const light = {
+    angle: psd.imageResources?.globalAngle ?? 120,
+    altitude: psd.imageResources?.globalAltitude ?? 30
+  };
+  const dirty = prepareFrames(psd);
+  const region = await psdComposite(psd, profile, previewWithoutHelpers(psd, dirty, light));
   parentPort.postMessage({ progress: 20 });
   const boards = [];
-  const warnings = [];
   function collect(nodes, inheritedHidden = false) {
     const outside = [];
     for (const layer of nodes) {
@@ -189,17 +202,8 @@ async function photoshop(bytes, name) {
     // A document with no artboards has no implicit artboard background and no
     // neighbouring artboard can contribute pixels to its saved composition.
     const isolatedPreview = boards.length === 1 && board.id === 'image' ? preview : undefined;
-    const slices = await psdSlices(
-      nodes,
-      board,
-      warnings,
-      profile,
-      isolatedPreview,
-      {
-        angle: psd.imageResources?.globalAngle ?? 120,
-        altitude: psd.imageResources?.globalAltitude ?? 30
-      },
-      () => advance(1)
+    const slices = await psdSlices(nodes, board, warnings, profile, isolatedPreview, light, () =>
+      advance(1)
     );
     artboards.push({
       ...board,

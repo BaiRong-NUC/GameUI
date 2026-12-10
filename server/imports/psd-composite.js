@@ -53,21 +53,27 @@ function compositeBands(psd, bandHeight) {
   };
 }
 
-export async function psdComposite(psd, profile) {
+export async function psdComposite(psd, profile, cleanBand) {
   if (!psd.rawCompositeData?.length) throw Error('缺少合成图，请在 Photoshop 启用最大兼容性后保存');
   const { width, height } = psd;
   // Keep each decoded RGB band near 16 MiB, independent of the document area.
   const bandHeight = Math.max(1, Math.floor((4 * 1024 * 1024) / width));
-  const raw = (image) => openImage(image.data, { raw: { width, height: image.height, channels: 4 } });
+  const raw = (image) =>
+    openImage(image.data, { raw: { width, height: image.height, channels: 4 } });
   if (height <= bandHeight) {
-    const image = raw(getCompositeImageData(psd));
+    const decoded = getCompositeImageData(psd);
+    await cleanBand?.(decoded, 0);
+    const image = raw(decoded);
     const composite = profile ? openImage(await displayPng(image, profile)) : image;
     return (rect) => composite.clone().extract(rect);
   }
   const readBand = compositeBands(psd, bandHeight);
   const bands = [];
-  for (let top = 0; top < height; top += bandHeight)
-    bands.push(await displayPng(raw(readBand(top)), profile));
+  for (let top = 0; top < height; top += bandHeight) {
+    const decoded = readBand(top);
+    await cleanBand?.(decoded, top);
+    bands.push(await displayPng(raw(decoded), profile));
+  }
   return (rect) => {
     const first = Math.floor(rect.top / bandHeight);
     const end = Math.ceil((rect.top + rect.height) / bandHeight);
