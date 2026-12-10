@@ -11,6 +11,11 @@ export function auth({ root, session, invitation, registrationToken, user, boot,
   const illustration = el('div', null, 'auth-illustration');
   illustration.setAttribute('aria-hidden', 'true');
   poster.append(illustration);
+  if (invitation) {
+    wrap.classList.add('project-invite');
+    panel.append(el('span', '项目邀请', 'invite-kicker'));
+    poster.querySelector('h1').textContent = '设计交付工作台';
+  }
   wrap.append(poster, panel);
   root.append(wrap);
   if (registrationToken) return registerWorkspaceAccount(panel, registrationToken, user, boot);

@@ -183,6 +183,8 @@ function sliceMark(layer) {
 
 function textInfo(key, item, resolution) {
   const scale = Math.hypot(key.transform?.xy ?? 0, key.transform?.yy ?? 1);
+  const pixels = (size) =>
+    (size?._value ?? 0) * (size?._unit === 'pixelsUnit' ? 1 : resolution / 72) * scale;
   const text = key.textKey || '';
   const styles = (key.textStyleRange || [])
     .filter((run) => run.from < text.length)
@@ -194,8 +196,11 @@ function textInfo(key, item, resolution) {
         from: run.from,
         to: Math.min(run.to, text.length + 1),
         font: s.fontPostScriptName || '',
-        fontSize:
-          (size?._value ?? 0) * (size?._unit === 'pixelsUnit' ? 1 : resolution / 72) * scale,
+        fontSize: pixels(size),
+        ...(Number.isFinite(s.tracking) && { tracking: s.tracking }),
+        ...(s.autoLeading === true
+          ? { autoLeading: true }
+          : Number.isFinite(s.leading?._value) && { leading: pixels(s.leading) }),
         color:
           '#' +
           [rgb.red, rgb.grain ?? rgb.green, rgb.blue]
@@ -569,6 +574,7 @@ async function renderSelection(doc, selected, scope, file, context, options = {}
           parentId,
           depth,
           zOrder: order++,
+          ...(Number.isFinite(d.opacity) && { opacity: d.opacity / 255 }),
           ...(Number.isSafeInteger(d.itemIndex) && { stackIndex: d.itemIndex }),
           hidden: hidden || !layer.visible,
           ...geometry(rect((children && mark && d.boundsNoEffects) || d.bounds), area)

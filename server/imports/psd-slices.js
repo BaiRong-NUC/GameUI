@@ -523,6 +523,8 @@ export async function psdSlices(nodes, board, warnings, profile, isolatedPreview
         siblings[j].coveredBySlice = true;
     }
     slices.push({
+      marked,
+      ...(marked && { mode: /^-s-/i.test(layer.name) ? 'frame' : 'tight' }),
       ...(hidden && { hidden: true }),
       layerId: sliceKey,
       name,

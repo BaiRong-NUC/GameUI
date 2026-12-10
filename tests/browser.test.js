@@ -92,7 +92,7 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
   }
   await publish(files.v1, '首版画板与四张游戏切图', true);
   await publish(files.v2, '调整导航标记配色', false);
-  await dev.reload();
+  await dev.goto(artist.url());
   await dev.getByRole('tab', { name: '图层检查' }).waitFor();
   assert.equal(await dev.getByRole('button', { name: '确认交付', exact: true }).count(), 0);
   const surface = dev.locator('.surface'),

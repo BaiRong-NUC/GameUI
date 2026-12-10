@@ -18,10 +18,20 @@ export function installAssetDownloads(app, s, c) {
       if (!preview) reject(404, '该源稿没有可读取的合成预览');
       return res.type('webp').sendFile(s.blob(preview.hash), { dotfiles: 'allow' });
     }
-    if (item.kind === 'board' && capabilities[c.document(req, row.doc).role].includes('source'))
+    const thumb = req.query.thumb === '1';
+    if (
+      !thumb &&
+      item.kind === 'board' &&
+      capabilities[c.document(req, row.doc).role].includes('source')
+    )
       return res.type('png').sendFile(c.file(item), { dotfiles: 'allow' });
     const buffer = await openImage(c.file(item))
-      .resize({ width: 1680, height: 1680, fit: 'inside', withoutEnlargement: true })
+      .resize({
+        width: thumb ? 480 : 1680,
+        height: thumb ? 480 : 1680,
+        fit: 'inside',
+        withoutEnlargement: true
+      })
       .webp({ lossless: true })
       .toBuffer();
     res.type('webp').send(buffer);
@@ -71,6 +81,41 @@ export function installAssetDownloads(app, s, c) {
     }
     slices = slices.filter((item) => !item.hidden);
     if (!slices.length) reject(404, '当前范围没有可导出的可见切图');
+    const configured = req.query.format !== undefined;
+    const { format = 'png', platform = 'web', compression = 'standard' } = req.query;
+    const scales = [
+      ...new Set(
+        String(req.query.scales ?? '1')
+          .split(',')
+          .map(Number)
+      )
+    ];
+    if (
+      configured &&
+      (!['png', 'webp'].includes(format) ||
+        !['web', 'ios', 'android'].includes(platform) ||
+        !['standard', 'small'].includes(compression) ||
+        !scales.every((n) => [1, 1.5, 2, 3, 4].includes(n)))
+    )
+      reject(400, '下载配置无效');
+    function dimensions(item, scale) {
+      const factor =
+        item.designScale?.factor ||
+        row.items.find((b) => b.kind === 'board' && b.key === item.board)?.designScale?.factor ||
+        1;
+      return [item.width, item.height].map((n) => Math.max(1, Math.round((n * scale) / factor)));
+    }
+    if (configured)
+      for (const item of slices)
+        for (const scale of scales) {
+          const [w, h] = dimensions(item, scale);
+          if (
+            !Number.isSafeInteger(w * h) ||
+            w * h > 64000000 ||
+            (format === 'webp' && Math.max(w, h) > 16383)
+          )
+            reject(400, '导出尺寸过大，请选择较低倍率或 PNG');
+        }
     res.attachment('GameUI-V' + row.number + '-slices.zip');
     const zip = new Zip((error, data, last) => {
       if (error) {
@@ -81,6 +126,31 @@ export function installAssetDownloads(app, s, c) {
       if (last) res.end();
     });
     for (const item of slices) {
+      if (configured) {
+        for (const scale of scales) {
+          if (res.destroyed) return;
+          const [width, height] = dimensions(item, scale);
+          const dir =
+            platform === 'android'
+              ? `drawable-${{ 1: 'mdpi', 1.5: 'hdpi', 2: 'xhdpi', 3: 'xxhdpi', 4: 'xxxhdpi' }[scale]}`
+              : platform;
+          const base = item.path.replace(/\.[^/.]+$/, '');
+          const entry = new ZipPassThrough(
+            `${dir}/${base}${platform === 'android' || scale === 1 ? '' : '@' + scale + 'x'}.${format}`
+          );
+          const converted = openImage(c.file(item)).resize(width, height, { fit: 'fill' });
+          if (format === 'png')
+            converted.png({ compressionLevel: compression === 'small' ? 9 : 6 });
+          else converted.webp({ lossless: true, effort: compression === 'small' ? 6 : 3 });
+          zip.add(entry);
+          for await (const chunk of converted) {
+            if (res.destroyed) return;
+            entry.push(chunk);
+          }
+          entry.push(new Uint8Array(), true);
+        }
+        continue;
+      }
       const entry = new ZipPassThrough(item.path);
       zip.add(entry);
       for await (const chunk of fs.createReadStream(c.file(item))) {

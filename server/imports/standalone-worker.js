@@ -36,6 +36,7 @@ function boardLayers(nodes, board) {
                 : 'layer',
         layerId: l.id ?? syntheticId--,
         name: publishedName(l),
+        ...(Number.isFinite(l.opacity) && { opacity: l.opacity }),
         x,
         y,
         width,
@@ -74,6 +75,7 @@ function boardLayers(nodes, board) {
           color = style.fillColor;
         Object.assign(item, {
           type: 'text',
+          alignment: l.text.paragraphStyle?.justification,
           text: l.text.text || '',
           font: style.font?.name,
           fontSize: style.fontSize,
@@ -207,6 +209,7 @@ async function photoshop(bytes, name) {
     );
     artboards.push({
       ...board,
+      reviewMarkedOnly: true,
       preview,
       texts: [],
       layers: boardLayers(nodes, board),

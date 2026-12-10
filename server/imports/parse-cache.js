@@ -1,6 +1,6 @@
 // Bump when standalone rendering or layer extraction changes. Cached blob hashes are
 // kept alive by the release whose items were built from this exact parse.
-const renderer = 3;
+const renderer = 4;
 
 export function deliveryDigest(parsed, sourceHash, digest) {
   const boards = parsed.artboards.map(({ preview, slices, ...fields }) => ({
@@ -39,6 +39,7 @@ function legacyParse(s, pid, hash, name, digest) {
       items.some(
         (i) =>
           i.kind === 'archive' ||
+          (i.kind === 'board' && !i.reviewMarkedOnly && i.layers?.length) ||
           i.layers?.some((layer) => layer.hidden || /^-[hs]-/i.test(layer.name))
       )
     )
@@ -52,6 +53,8 @@ function legacyParse(s, pid, hash, name, digest) {
       const slices = items
         .filter((i) => i.kind === 'slice' && i.board === b.key)
         .map((i) => ({
+          ...(typeof i.marked === 'boolean' && { marked: i.marked }),
+          ...(i.mode && { mode: i.mode }),
           layerId: /^\d+$/.test(i.key) ? Number(i.key) : i.key,
           name: i.name,
           path: i.path,
@@ -85,6 +88,7 @@ function legacyParse(s, pid, hash, name, digest) {
         width,
         height,
         ...(b.key !== 'image' && { hidden: false }),
+        ...(b.reviewMarkedOnly && { reviewMarkedOnly: true }),
         texts: [],
         layers,
         preview: versions.get(b.version),
@@ -131,7 +135,7 @@ export function standaloneCache(s, digest) {
         renderer
       );
       if (row) return JSON.parse(row.parsed);
-      if (renderer === 3) {
+      if (renderer === 4) {
         const legacy = legacyParse(s, pid, hash, name, digest);
         if (legacy) {
           const saved = s.run(

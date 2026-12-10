@@ -3,7 +3,7 @@ import { actionMenu } from '../shared/action-menu.js';
 import { actionDialog, dialogForm } from '../shared/action-dialog.js';
 import { api, button, close, el, field, form, input, modal, notice, select } from '../shared/ui.js';
 
-export function projectFiles(project, openFile, addFile, reload) {
+export function projectFiles(project, openFile, addFile, reload, selectGroup) {
   const base = `/projects/${project.id}`;
   const canEdit = project.permissions.includes('upload');
   const showFileCreator = project.permissions.includes('invite');
@@ -69,6 +69,7 @@ export function projectFiles(project, openFile, addFile, reload) {
     ticket = 0,
     destroyed = false;
   let host, composerEvents;
+  let overview = false;
   function openDrawer() {
     drawer.append(pane);
     document.body.append(drawer);
@@ -362,11 +363,15 @@ export function projectFiles(project, openFile, addFile, reload) {
         visible.add(node.id);
     }
     const fileCounts = new Map();
+    const boardCounts = new Map();
+    const boardsByFile = new Map((sourceDocs || []).map((d) => [d.id, d.boards || []]));
     for (const [groupId, items] of filesByGroup) {
       if (!visible.has(groupId)) continue;
       let id = groupId;
+      const boardCount = items.reduce((sum, d) => sum + (boardsByFile.get(d.id)?.length || 0), 0);
       do {
         fileCounts.set(id, (fileCounts.get(id) ?? 0) + items.length);
+        boardCounts.set(id, (boardCounts.get(id) ?? 0) + boardCount);
         id = groupsById.get(id)?.parentId;
       } while (id != null);
     }
@@ -405,6 +410,24 @@ export function projectFiles(project, openFile, addFile, reload) {
       }
       toggle.append(el('small', String(count)));
       bar.append(toggle);
+      if (overview) {
+        const choice = button(
+          group.name,
+          () => {
+            if (drawer.open) drawer.close();
+            collapsed.delete(group.id);
+            selectGroup(group.id);
+          },
+          'group-canvas-choice'
+        );
+        choice.append(el('small', boardCounts.get(group.id) || 0));
+        choice.setAttribute('aria-label', group.name);
+        const selected =
+          new URLSearchParams(location.search).get('group') === String(group.id ?? 'none');
+        choice.setAttribute('aria-pressed', selected);
+        block.classList.toggle('canvas-group-selected', selected);
+        bar.insertBefore(choice, toggle.nextSibling);
+      }
       block.append(bar);
       if (group.canDelete || group.canCreateChild) {
         const manage = el('button', '···', 'file-more');
@@ -454,6 +477,13 @@ export function projectFiles(project, openFile, addFile, reload) {
             row.append(remove);
           }
           block.append(row);
+          if (overview)
+            for (const board of boardsByFile.get(d.id) || []) {
+              const entry = button(board.name, () => openFile(d.id, board.id), 'canvas-board-link');
+              entry.setAttribute('aria-label', `查看画板 ${board.name}`);
+              entry.title = `${d.name} / ${board.name}`;
+              block.append(entry);
+            }
         }
         if (!items.length && !nested.childElementCount)
           block.append(el('p', '暂无文件', 'group-empty'));
@@ -474,11 +504,13 @@ export function projectFiles(project, openFile, addFile, reload) {
   }
   return {
     trigger,
-    mount(container, docs, groupList, doc) {
+    mount(container, docs, groupList, doc, showCanvas = false) {
+      overview = showCanvas;
+      pane.classList.toggle('canvas-files', overview);
       host = container;
       if (!drawer.open) host.append(pane);
       current = doc?.id;
-      trigger.textContent = '设计文件 · ' + (doc?.name ?? '暂无文件');
+      trigger.textContent = '设计文件 · ' + (doc?.name ?? (overview ? '全部画板' : '暂无文件'));
       trigger.title = trigger.textContent;
       groups = groupList;
       if (docs && creator && !groups.some((g) => creatorKey(g) === creator)) creator = '';

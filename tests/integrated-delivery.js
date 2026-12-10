@@ -99,6 +99,7 @@ async function publishFourVersions({ admin, dir, click }) {
 
 async function checkCanvas({ admin, member, click, shot }) {
   await member.reload();
+  await member.locator('.file-line .doc-link').first().click();
   await member.getByText('联合验收 V4', { exact: true }).waitFor();
   const surface = member.locator('.surface');
   await surface.locator('img').evaluate((img) => img.decode());

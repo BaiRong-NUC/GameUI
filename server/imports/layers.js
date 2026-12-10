@@ -39,6 +39,9 @@ export function layerMetadata(layers, width, height, native = false) {
               typeof layer.styleDetails === 'object' && { styleDetails: layer.styleDetails }),
             parentId: layer.parentId,
             depth: layer.depth,
+            ...(Number.isFinite(layer.opacity) &&
+              layer.opacity >= 0 &&
+              layer.opacity <= 1 && { opacity: layer.opacity }),
             hidden: !!layer.hidden,
             zOrder: layer.zOrder
           }

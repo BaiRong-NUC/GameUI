@@ -713,6 +713,14 @@ test('没有直属框时按组的无效果边界输出；尺寸旧名须与实�
     [80, 255]
   ]);
   assert.deepEqual(
+    board.slices.map((s) => [s.marked, s.mode]),
+    [
+      [true, 'frame'],
+      [true, 'frame'],
+      [false, undefined]
+    ]
+  );
+  assert.deepEqual(
     board.layers.map((l) => l.layerId),
     [60, 61, 62, 63, 70, 72, 80]
   );

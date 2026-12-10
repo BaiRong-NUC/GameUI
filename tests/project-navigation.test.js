@@ -136,7 +136,11 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
           await p.goto('/');
           await p.goto('/?project=' + id);
         }
-        await heading(p, documentName);
+        await heading(p, '全部画板');
+        await p
+          .locator('.file-host .doc-link')
+          .filter({ hasText: documentName })
+          .waitFor({ state: 'attached' });
         assert.equal(new URL(p.url()).searchParams.get('project'), String(id));
         const rail = p.locator('.project-rail-title'),
           crumb = p.locator('.project-bar .crumb');
@@ -161,7 +165,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await click(page, '清空搜索');
   await search.fill('外传');
   await search.press('Enter');
-  await heading(page, docs[2]);
+  await heading(page, '全部画板');
   assert.equal(
     await page.locator('.account-bar .lead-badge, .account-bar .admin-badge').count(),
     0
@@ -178,7 +182,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   assert.equal(await page.getByRole('button', { name: '保存项目管理员' }).count(), 0);
   await click(page, '关闭');
   await page.reload();
-  await heading(page, docs[2]);
+  await heading(page, '全部画板');
   await click(page, '返回项目库');
   assert.equal(await search.inputValue(), '外传');
   assert.equal(await page.evaluate(() => document.activeElement.textContent), names[2]);
@@ -340,6 +344,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await page.goForward();
   await heading(page, '项目库');
   await page.getByRole('button', { name: labels[0], exact: true }).dblclick();
+  await click(page, extra[1]);
   await heading(page, extra[1]);
   const pane = page.locator('.file-pane:visible');
   await page.locator('.account-bar .lead-badge', { hasText: '项目管理员' }).waitFor();
@@ -617,7 +622,10 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   assert.ok(Math.abs((await rootPage.evaluate(() => scrollY)) - scrollBefore) < 2);
   await page.setViewportSize({ width: 1440, height: 900 });
   await click(page, '返回项目库');
-  for (const endpoint of [`/api/projects/${ids[1]}/documents`, `/api/releases/${releases[1]}`]) {
+  for (const endpoint of [
+    `/api/projects/${ids[1]}/documents?canvas=1`,
+    `/api/projects/${ids[1]}/groups`
+  ]) {
     const arrived = Promise.withResolvers(),
       resume = Promise.withResolvers();
     await page.route(
@@ -634,21 +642,18 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
     await arrived.promise;
     await click(page, '返回项目库');
     await page.getByRole('button', { name: labels[2], exact: true }).dblclick();
-    await heading(page, docs[2]);
-    const finished = page.waitForEvent(
-      'requestfinished',
-      (r) => new URL(r.url()).pathname === endpoint
-    );
+    await heading(page, '全部画板');
+    const finished = page.waitForEvent('requestfinished', (r) => r.url().endsWith(endpoint));
     resume.resolve();
     await finished;
-    await heading(page, docs[2]);
+    await heading(page, '全部画板');
     await click(page, '返回项目库');
   }
   await page.goto('/?project=' + ids[3]);
   await heading(page, '项目库');
   assert.equal(new URL(page.url()).searchParams.has('project'), false);
   await page.goto('/?project=' + ids[1]);
-  await heading(page, docs[1]);
+  await heading(page, '全部画板');
   assert.equal(await page.getByRole('button', { name: '新建分组' }).count(), 0);
   await page.reload();
   await click(page, '设置');
@@ -693,7 +698,9 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await click(rootPage, '确认移除');
   await account.waitFor({ state: 'detached' });
   assert.equal((await ctx.request.get('/api/projects')).status(), 401);
+  await rootPage.setViewportSize({ width: 1440, height: 900 });
   await rootPage.goto('/?project=' + ids[0]);
+  await click(rootPage, extra[1]);
   await rootPage.getByText('文件创建人 · 林舟（已移除）', { exact: true }).waitFor();
   for (const name of ['Aria', 'Ava', 'Orion', 'River']) {
     const registration = await browser.newContext({ baseURL: server.url });

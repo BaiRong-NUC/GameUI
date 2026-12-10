@@ -5,10 +5,7 @@ export function textMetadata(b) {
     b.strokeWidth === null || b.strokeWidth === undefined || b.strokeWidth === ''
       ? null
       : Number(b.strokeWidth);
-  if (
-    strokeWidth !== null &&
-    (!Number.isFinite(strokeWidth) || strokeWidth < 0)
-  )
+  if (strokeWidth !== null && (!Number.isFinite(strokeWidth) || strokeWidth < 0))
     throw Error('描边厚度无效');
   const strokeColor = b.strokeColor || '';
   if (strokeColor && !hex(strokeColor)) throw Error('描边颜色格式无效');
@@ -31,7 +28,11 @@ export function textMetadata(b) {
       to: s.to,
       font: String(s.font || '').slice(0, 120),
       fontSize: s.fontSize,
-      color: s.color
+      color: s.color,
+      ...(Number.isFinite(s.tracking) && { tracking: s.tracking }),
+      ...(s.autoLeading === true
+        ? { autoLeading: true }
+        : Number.isFinite(s.leading) && { leading: s.leading })
     };
   });
   return { text, strokeWidth, strokeColor, textStyles };

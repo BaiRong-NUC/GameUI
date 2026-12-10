@@ -288,6 +288,9 @@ async function parse() {
                     typeof t.styleDetails === 'object' && { styleDetails: t.styleDetails }),
                   parentId: t.parentId,
                   depth: t.depth,
+                  ...(Number.isFinite(t.opacity) &&
+                    t.opacity >= 0 &&
+                    t.opacity <= 1 && { opacity: t.opacity }),
                   hidden: !!t.hidden,
                   zOrder: t.zOrder,
                   alignment: String(t.alignment || '')

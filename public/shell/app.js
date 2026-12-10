@@ -19,6 +19,8 @@ import {
 } from '../shared/ui.js';
 import { roleName } from '../identity/roles.js';
 import { boardView } from '../boards/board.js';
+import { projectCanvas } from '../boards/project-canvas.js';
+import { reviewShell } from '../boards/review-shell.js';
 import { sliceBoards } from '../assets/asset-info.js';
 import { assetView } from '../assets/assets.js';
 import { sliceEditor } from '../assets/slice-editor.js';
@@ -150,7 +152,7 @@ async function refreshAccess() {
 }
 function navigate(pid, page = pid ? 'project' : 'library') {
   const url = new URL(location.href);
-  for (const key of ['doc', 'version', 'tab']) url.searchParams.delete(key);
+  for (const key of ['doc', 'version', 'tab', 'board', 'group']) url.searchParams.delete(key);
   if (pid) url.searchParams.set('project', pid);
   else url.searchParams.delete('project');
   if (page === 'storage') url.searchParams.set('dashboard', 'storage');
@@ -205,13 +207,16 @@ function applyLocation() {
     );
   if (page === 'project') {
     state.doc = Number(query.get('doc')) || null;
+    state.overview = !state.doc;
+    state.board = Number(query.get('board')) || null;
     state.release = Number(query.get('version')) || null;
     if (['assets', 'compare', 'release'].includes(query.get('tab')))
       state.tab = query.get('tab') === 'compare' ? 'release' : query.get('tab');
     navigation.visit(pid);
     files = projectFiles(
       project,
-      async (id) => {
+      async (id, boardId) => {
+        if (state.overview) return openDesign(id, boardId);
         state.doc = id;
         state.release = state.board = null;
         state.tab = 'board';
@@ -222,13 +227,30 @@ function applyLocation() {
         importDelivery(project, null, loadDocs, undefined, {
           groups: groups.filter((g) => g.canDelete)
         }),
-      loadDocs
+      loadDocs,
+      (group) => {
+        const url = new URL(location.href);
+        url.searchParams.set('group', group ?? 'none');
+        window.history.pushState(window.history.state, '', url);
+        render();
+      }
     );
   }
   render();
   if (page === 'library') navigation.restore(window.history.state?.library);
   else window.scrollTo(0, 0);
   if (page === 'project') return loadDocs();
+}
+async function openDesign(doc, board, version, clearGroup = false) {
+  const url = new URL(location.href);
+  if (clearGroup) url.searchParams.delete('group');
+  for (const [key, value] of Object.entries({ doc, board, version, tab: null })) {
+    if (value) url.searchParams.set(key, value);
+    else url.searchParams.delete(key);
+  }
+  window.history.pushState(window.history.state, '', url);
+  await applyLocation();
+  return !loadError;
 }
 function rememberView(doc) {
   const url = new URL(location.href);
@@ -247,11 +269,16 @@ async function loadDocs(result, retryMissingRelease = true) {
   const ticket = ++generation;
   try {
     const [list, groupList] = await Promise.all([
-      api(`/projects/${state.project}/documents`),
+      api(
+        `/projects/${state.project}/documents${state.overview || state.board ? '?canvas=1' : ''}`
+      ),
       api(`/projects/${state.project}/groups`)
     ]);
     if (ticket !== generation) return;
-    const doc = list.find((d) => d.id === (result?.doc ?? state.doc)) ?? list[0];
+    if (result?.doc) state.overview = false;
+    const doc = state.overview
+      ? null
+      : (list.find((d) => d.id === (result?.doc ?? state.doc)) ?? list[0]);
     const release =
       doc?.releases.find((r) => r.id === (result?.id ?? state.release)) ?? doc?.releases[0];
     let current = null;
@@ -353,6 +380,15 @@ function render(selectedSlice) {
   root.append(app);
   app.append(side, main);
   const projectLabel = navigation.projectLabel(project);
+  const overview = state.overview;
+  if (overview) app.classList.add('canvas-shell');
+  if (new URLSearchParams(location.search).has('board') && row && doc) {
+    const board = row.items.find((item) => item.kind === 'board' && item.id === state.board);
+    if (board) {
+      cleanup = reviewShell(root, { project, docs, groups, doc, board, row, user, openDesign });
+      return;
+    }
+  }
   const context = el('div', null, 'project-rail-context');
   const back = button('项目库', () => navigate(null), 'project-rail-back');
   back.setAttribute('aria-label', '返回项目库');
@@ -363,11 +399,12 @@ function render(selectedSlice) {
   context.append(back, name);
   const host = el('div', null, 'file-host');
   side.append(brand(), context, host, profile(project));
-  files.mount(host, loadingDocs ? null : docs, groups, doc);
+  files.mount(host, loadingDocs ? null : docs, groups, doc, overview);
   const header = el('header', null, 'topbar project-bar'),
     crumb = el('span', '设计工作台　 /　 ' + projectLabel, 'crumb');
   const headerMeta = el('div', null, 'project-header-meta');
   headerMeta.append(projectPeople(project, user.admin ? refreshAccess : undefined));
+  if (!overview) headerMeta.prepend(button('项目画布', () => openDesign(null)));
   headerMeta.append(button('信箱', () => nameInbox(boot, user.admin)));
   if (canManage) headerMeta.append(settingsButton());
   header.append(crumb, headerMeta);
@@ -388,6 +425,10 @@ function render(selectedSlice) {
     return;
   }
   if (!doc) {
+    if (overview && docs.length) {
+      cleanup = projectCanvas(content, docs, groups, openDesign);
+      return;
+    }
     const empty = el('section', null, 'welcome');
     empty.append(
       el('span', '设计文件', 'eyebrow'),

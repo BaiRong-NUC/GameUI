@@ -166,6 +166,7 @@ function importedItems(
     if (b.preview)
       put('board', b.id, b.preview, {
         name: b.name,
+        ...(b.reviewMarkedOnly && { reviewMarkedOnly: true }),
         ...(parsed.documentId &&
           (b.inspectMarkedOnly || parsed.designScale) && { inspectMarkedOnly: true }),
         path: 'previews/' + b.id + '.png',
@@ -197,6 +198,7 @@ function importedItems(
         y: slice.y,
         width: slice.width,
         height: slice.height,
+        ...(b.reviewMarkedOnly && { marked: slice.marked, mode: slice.mode }),
         ...(slice.hidden === true && { hidden: true }),
         ...(parsed.documentId
           ? {

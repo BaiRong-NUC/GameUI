@@ -11,6 +11,7 @@ export function boardComments({
   release,
   board,
   canComment,
+  emptyHint = '选择「标注」后，点击或拖框写下评论。',
   list,
   pins,
   selectComment,
@@ -107,9 +108,7 @@ export function boardComments({
     list.replaceChildren();
     pins.replaceChildren();
     if (!comments.length)
-      list.append(
-        el('p', canComment ? '选择「标注」后，点击或拖框写下评论。' : '此画板暂无标注。', 'muted')
-      );
+      list.append(el('p', canComment ? emptyHint : '此画板暂无标注。', 'muted'));
     comments.forEach((c, index) => {
       if (!visible(c)) return;
       const number = index + 1;

@@ -45,7 +45,7 @@ test('图标画布透明扩边、中心点和版本导出', async (t) => {
   await post(`/releases/${original.id}/confirm`, { data: {} });
   const page = await ctx.newPage();
   page.setDefaultTimeout(7000);
-  await page.goto(`/?project=${project.id}`);
+  await page.goto(`/?project=${project.id}&doc=${original.doc}`);
   await page.locator('.surface img').click();
   await page.locator('.overlay .center-guides').waitFor();
   const click = (name) => page.getByRole('button', { name, exact: true }).click();
