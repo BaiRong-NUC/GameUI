@@ -4,7 +4,7 @@ import path from 'node:path';
 
 // Exercise the compatibility importer for older clients without adding an upload entry to the web UI.
 export async function openLegacyImport(page, mode = 'version') {
-  await page.locator('.file-pane').waitFor({ state: 'attached' });
+  await page.locator('.canvas-shell, .review-shell').waitFor();
   await page.evaluate(async (mode) => {
     const { api } = await import('/shared/ui.js');
     const { importDelivery } = await import('/imports/import-delivery.js');
@@ -25,7 +25,7 @@ export async function openLegacyImport(page, mode = 'version') {
 
 // Existing clients can still send a package and review it in the workbench.
 export async function uploadLegacy(page, first, archive, source) {
-  await page.locator('.file-pane').waitFor({ state: 'attached' });
+  await page.locator('.canvas-shell, .review-shell').waitFor();
   const url = new URL(page.url());
   const endpoint = new URL(`/api/projects/${url.searchParams.get('project')}`, url);
   const docs = await (await page.request.get(endpoint + '/documents')).json();

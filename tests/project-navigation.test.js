@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { chromium } from 'playwright-core';
 import { unzipSync, zipSync, strToU8, strFromU8 } from 'fflate';
 import { fixture } from './fixture.js';
-import { documentRows, openCanvasDocument } from './canvas-sidebar.js';
+import { documentRows, openCanvasDocument, openReviewPanel } from './canvas-sidebar.js';
 import { service } from './service.js';
 
 test('项目库、成员管理和设计文件 · 权限、路由、分组、乱序响应与双尺寸实屏', async (t) => {
@@ -343,13 +343,25 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await page.goForward();
   await heading(page, '项目库');
   await page.getByRole('button', { name: labels[0], exact: true }).dblclick();
-  await openCanvasDocument(page, extra[1]);
-  await heading(page, extra[1]);
+  const target = documentRows(page, extra[1]).last();
+  const targetBoardId = await target.locator('.canvas-board-link').getAttribute('data-board-id');
+  await target.getByRole('button', { name: /的更多操作$/ }).click();
+  await target.getByRole('button', { name: /^打开设计文件 / }).click();
+  await page.locator('.review-surface').waitFor();
+  assert.equal(new URL(page.url()).searchParams.get('board'), targetBoardId);
+  const bookmarked = page.url();
+  await page.goBack();
+  await heading(page, '全部画板');
+  await page.goForward();
+  await page.locator('.review-surface').waitFor();
+  assert.equal(page.url(), bookmarked);
+  await click(page, '返回项目画布');
   const pane = page.locator('.file-pane:visible');
   await page.locator('.account-bar .lead-badge', { hasText: '项目管理员' }).waitFor();
   assert.equal(await page.locator('.account-bar .admin-badge').count(), 0);
-  await pane
-    .getByRole('button', { name: docs[0], exact: true })
+  await documentRows(page, docs[0])
+    .first()
+    .locator('.canvas-board-link')
     .getByTitle('创建人 · 林舟', { exact: true })
     .waitFor();
   async function group(name) {
@@ -372,13 +384,16 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
     await pane.getByRole('button', { name: '管理分组 ' + name, exact: true }).waitFor();
   }
   async function move(name, target) {
+    await documentRows(page, name).first().locator('.file-more').click();
     await click(page, '移动文件 ' + name);
     await page.getByLabel('目标分组').selectOption({ label: target });
     await click(page, '保存位置');
     await pane
       .locator('.file-group')
       .filter({ has: page.getByText(target, { exact: true }) })
-      .getByRole('button', { name, exact: true })
+      .locator(':scope > .canvas-board-row')
+      .filter({ has: page.getByText(`打开设计文件 ${name}`, { exact: true }) })
+      .first()
       .waitFor();
   }
   await group('主线界面');
@@ -406,10 +421,15 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await click(page, '保存分组');
   const nested = pane.locator('.nested-groups');
   await nested.getByRole('button', { name: '管理分组 图标' }).waitFor();
+  await documentRows(page, extra[1]).first().locator('.file-more').click();
   await click(page, '移动文件 ' + extra[1]);
   await page.getByLabel('目标分组').selectOption({ label: '地图与导航 / 图标' });
   await click(page, '保存位置');
-  await nested.getByRole('button', { name: extra[1], exact: true }).waitFor();
+  await nested
+    .locator('.canvas-board-row')
+    .filter({ has: page.getByText('打开设计文件 ' + extra[1], { exact: true }) })
+    .first()
+    .waitFor();
   const parentToggle = pane.getByRole('button', { name: '地图与导航，1 个文件', exact: true });
   await nested.getByRole('button', { name: '图标，1 个文件', exact: true }).waitFor();
   await parentToggle.click();
@@ -417,8 +437,8 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await parentToggle.click();
   await move(docs[0], '地图与导航');
   await pane
-    .locator('.file-group > .nested-groups + .file-line')
-    .getByRole('button', { name: docs[0], exact: true })
+    .locator('.file-group > .nested-groups + .canvas-board-row')
+    .filter({ has: page.getByText('打开设计文件 ' + docs[0], { exact: true }) })
     .waitFor();
   await click(page, '管理分组 图标');
   await click(page, '删除分组');
@@ -440,31 +460,32 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await page.getByLabel('文件排序').selectOption('updated');
   await click(page, '应用');
   await pane.getByRole('button', { name: '管理分组 管理员目录' }).waitFor({ state: 'hidden' });
-  let mainGroup = pane
+  const mainGroup = pane
     .locator('.file-group')
     .filter({ has: page.getByRole('button', { name: '管理分组 主线界面' }) });
-  await page.waitForFunction(
-    (name) =>
-      [...document.querySelectorAll('.file-group')]
-        .find((g) => g.querySelector('b').textContent === '主线界面')
-        ?.querySelector('.file-name')?.textContent === name,
-    extra[0]
-  );
-  assert.deepEqual(await mainGroup.locator('.file-name').allTextContents(), [extra[0], docs[0]]);
+  async function assertFileOrder(expected) {
+    await page.waitForFunction(
+      (first) =>
+        [...document.querySelectorAll('.file-group')]
+          .find((g) => g.querySelector('.group-name')?.textContent === '主线界面')
+          ?.querySelector('.canvas-board-link')
+          ?.title.includes(first),
+      expected[0]
+    );
+    const labels = await mainGroup
+      .locator('.canvas-board-link')
+      .evaluateAll((rows) => rows.map((button) => button.title));
+    assert.deepEqual(
+      [...new Set(labels.map((label) => expected.find((name) => label.includes(name))))],
+      expected
+    );
+  }
+  await assertFileOrder([extra[0], docs[0]]);
   await click(page, '排序与筛选');
   await page.getByLabel('分组创建人').selectOption('');
   await page.getByLabel('文件排序').selectOption('name');
   await click(page, '应用');
-  await page.waitForFunction(
-    (name) =>
-      [...document.querySelectorAll('.file-group')]
-        .find((g) => g.querySelector('b').textContent === '主线界面')
-        ?.querySelector('.file-name')?.textContent === name,
-    docs[0]
-  );
-  assert.deepEqual(await mainGroup.locator('.file-name').allTextContents(), [docs[0], extra[0]]);
-  await click(page, docs[0]);
-  await heading(page, docs[0]);
+  await assertFileOrder([docs[0], extra[0]]);
   const groupToggle = page.getByRole('button', { name: '主线界面，2 个文件' });
   await groupToggle.click();
   async function fileSearch(text) {
@@ -473,20 +494,23 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
     await click(page, '搜索');
   }
   await fileSearch('主线');
-  await pane.getByRole('button', { name: extra[0], exact: true }).waitFor();
+  await documentRows(page, extra[0]).first().waitFor();
   await pane.getByRole('button', { name: '管理分组 地图与导航' }).waitFor({ state: 'hidden' });
   await fileSearch('未分组');
   await pane.getByRole('button', { name: '未分组，0 个文件' }).waitFor();
   await fileSearch('营地');
-  await pane.getByRole('button', { name: docs[0], exact: true }).waitFor();
+  await documentRows(page, docs[0]).first().waitFor();
   await fileSearch('未命中');
   await pane.getByText('没有匹配的文件').waitFor();
-  await heading(page, docs[0]);
+  await heading(page, '全部画板');
   await click(page, '清空搜索');
   await groupToggle.waitFor();
   assert.equal(await groupToggle.getAttribute('aria-expanded'), 'false');
   await groupToggle.click();
-  await page.locator('.surface > img').evaluate((img) => img.decode());
+  await page
+    .locator('.doc-artboard img')
+    .first()
+    .evaluate((img) => img.decode());
   await shot(page, 'desktop-files');
   await page.setViewportSize({ width: 360, height: 800 });
   const trigger = page.locator('.file-drawer-trigger');
@@ -504,10 +528,10 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await page.keyboard.press('Escape');
   assert.ok(await trigger.evaluate((n) => n === document.activeElement));
   await trigger.click();
-  await click(page, extra[0]);
-  await heading(page, extra[0]);
+  await openCanvasDocument(page, extra[0]);
+  await page.locator('.review-surface').waitFor();
   await page.locator('.file-drawer').waitFor({ state: 'hidden' });
-  assert.ok(await trigger.evaluate((n) => n === document.activeElement));
+  await click(page, '返回项目画布');
   await trigger.click();
   await click(page, '管理分组 主线界面');
   await click(page, '重命名分组');
@@ -699,6 +723,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await rootPage.setViewportSize({ width: 1440, height: 900 });
   await rootPage.goto('/?project=' + ids[0]);
   await openCanvasDocument(rootPage, extra[1]);
+  await openReviewPanel(rootPage, '源稿与素材');
   await rootPage.getByText('文件创建人 · 林舟（已移除）', { exact: true }).waitFor();
   for (const name of ['Aria', 'Ava', 'Orion', 'River']) {
     const registration = await browser.newContext({ baseURL: server.url });

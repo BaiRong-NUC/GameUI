@@ -101,6 +101,7 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
   // The older schema allowed a pending draft to have a later draft.
   db.prepare('UPDATE releases SET confirmed=NULL,confirmer=NULL WHERE id=?').run(third.id);
   db.exec('ALTER TABLE releases DROP COLUMN parentNumber');
+  db.exec('ALTER TABLE releases DROP COLUMN displayName');
   db.exec(
     'DROP TRIGGER remember_draft_base; DROP TABLE draft_comparison_bases; DROP TABLE retired_maxima; DROP TABLE pending_blob_removals'
   );
@@ -197,6 +198,38 @@ test('逐版删除交付、全库文件引用和故障恢复', async (t) => {
     await addComment(second.id);
     assert.equal((await remove(second.id, changed.token)).status, 409);
     assert.equal((await remove(first.id, (await review(second.id)).token)).status, 409);
+  });
+  await t.test('旧版名称可独立持久化，沿用逐版权限，过期改名和删除请求冲突', async () => {
+    const route = `/releases/${second.id}`;
+    const before = await release(second.id);
+    assert.equal(before.displayName, null);
+    const storage = await ok(`/documents/${doc}/storage`);
+    const { token } = await review(second.id);
+    for (const role of ['designer', 'developer', 'viewer', 'anon']) {
+      const result = await send(route, 'PATCH', { displayName: '越权', admin: 1 }, role);
+      assert.equal(result.status, role === 'anon' ? 401 : 403);
+    }
+    for (const displayName of ['', '  ', '长'.repeat(121), 1])
+      assert.equal((await send(route, 'PATCH', { displayName })).status, 400);
+    const name = '登录页定稿';
+    await ok(route, 'PATCH', { displayName: ` ${name} ` }, 'owner');
+    assert.equal(
+      (await send(route, 'PATCH', { displayName: '旧窗口', previous: null })).status,
+      409
+    );
+    assert.equal((await remove(second.id, token)).status, 409);
+    await server.stop();
+    await server.start();
+    assert.deepEqual(await release(second.id), { ...before, displayName: name });
+    const documents = await ok(`/projects/${pid}/documents`, 'GET', undefined, 'viewer');
+    assert.equal(documents[0].releases.find((r) => r.id === second.id).displayName, name);
+    assert.deepEqual(await ok(`/documents/${doc}/storage`), storage);
+    await ok(route, 'PATCH', { previous: name, displayName: '已验收' });
+    assert.equal((await review(second.id)).displayName, '已验收');
+    assert.equal(
+      (await send(`/releases/${otherFirst.id}`, 'PATCH', { displayName: name }, 'owner')).status,
+      403
+    );
   });
   await t.test('并发删除中间确认版，仅一次生效，保留后版共享蓝图和标注', async () => {
     const { token } = await review(second.id);

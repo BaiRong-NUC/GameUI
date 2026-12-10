@@ -1,6 +1,7 @@
 import { signature } from '../identity/signature.js';
 import { button, el, time } from '../shared/ui.js';
 import { storageLabel } from './storage-usage.js';
+import { numberedReleaseName } from './release-name.js';
 
 import { branchLayout } from './branch-layout.js';
 import { enableBranchSorting } from './branch-sort.js';
@@ -56,7 +57,7 @@ export function versionGraph(releases, choose, actions, title = '版本变化图
       : el('div', null, 'graph-node impact-node');
     const label = el('span', null, 'branch-title');
     label.append(
-      el('strong', `V${release.number}`),
+      el('strong', numberedReleaseName(release)),
       el(
         'small',
         release.confirmed ? '已确认' : '草稿',
@@ -74,7 +75,9 @@ export function versionGraph(releases, choose, actions, title = '版本变化图
     pick.dataset.version = release.number;
     pick.setAttribute(
       'aria-label',
-      `V${release.number}，${origin}，${release.note || '未填写版本说明'}`
+      [`V${release.number}`, origin, release.displayName, release.note || '未填写版本说明']
+        .filter(Boolean)
+        .join('，')
     );
     if (order) order.preview(pick, release, parent?.release);
     else pick.title = [origin, release.note, meta].filter(Boolean).join('\n');

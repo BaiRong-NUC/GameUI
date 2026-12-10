@@ -1,5 +1,23 @@
 import { reject } from '../infra/storage.js';
 
+export function createDocument(s, pid, name, groupId, creatorId) {
+  const { lastNumber } = s.one(
+    `INSERT INTO document_creator_counters(pid,uid,lastNumber) VALUES(?,?,1)
+     ON CONFLICT(pid,uid) DO UPDATE SET lastNumber=lastNumber+1 RETURNING lastNumber`,
+    pid,
+    creatorId
+  );
+  return s.insert(
+    'INSERT INTO documents(id,pid,name,groupId,creatorId,creatorNumber) VALUES(?,?,?,?,?,?)',
+    s.nextNumber('documents', s.one('SELECT max(id) AS n FROM documents').n),
+    pid,
+    name,
+    groupId,
+    creatorId,
+    lastNumber
+  );
+}
+
 export function canManageDesign(role, userId, creatorId) {
   return role === 'owner' || (role === 'designer' && userId === creatorId);
 }

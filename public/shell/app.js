@@ -1,41 +1,19 @@
 import { storageDashboard } from '../project-library/storage-dashboard.js';
 import '../shared/workspace-watch.js';
 import { requestName, nameInbox, refreshOpenInbox } from '../identity/name-requests.js';
-import { actionMenu } from '../shared/action-menu.js';
-import { signature } from '../identity/signature.js';
-import {
-  $,
-  api,
-  apiUrl,
-  el,
-  notice,
-  handle,
-  button,
-  link,
-  select,
-  modal,
-  close,
-  time,
-  brand
-} from '../shared/ui.js';
+import { $, api, apiUrl, el, notice, handle, button, close, brand } from '../shared/ui.js';
+import { reviewFile, filePanelActions } from './review-file.js';
 import { roleName } from '../identity/roles.js';
-import { boardView } from '../boards/board.js';
 import { projectCanvas } from '../boards/project-canvas.js';
 import { reviewShell } from '../boards/review-shell.js';
 import { sliceBoards } from '../assets/asset-info.js';
-import { assetView } from '../assets/assets.js';
-import { sliceEditor } from '../assets/slice-editor.js';
-import { loadStorage } from '../releases/storage-usage.js';
 import { projectLibrary } from '../project-library/library.js';
 import { memberSettings } from '../settings/members.js';
-import { confirmDelivery } from '../releases/confirm.js';
 import { newProject } from '../project-library/new-project.js';
 import { watchImportJobs } from '../imports/job-status.js';
 import { auth } from '../identity/login.js';
 import { projectFiles } from '../project-files/files.js';
-import { timeline } from '../releases/timeline.js';
 import { avatar, projectPeople, roleBadges } from '../identity/avatars.js';
-import { canRemoveRelease, removeReleaseButton } from '../releases/release-removal.js';
 
 const root = $('#app'),
   state = {
@@ -58,6 +36,7 @@ let user,
   projects = [],
   docs = [],
   row = null,
+  boards = [],
   cleanup = () => {},
   generation = 0;
 const token = () => new URLSearchParams(location.hash.slice(1)).get('invite');
@@ -193,7 +172,7 @@ async function boot() {
   if (!user) return auth({ root, session, user, boot });
   stopJobs = watchImportJobs((job, fromHere) => {
     if (fromHere && state.page === 'project' && state.project === job.pid && !$('#dialog').open)
-      void loadDocs(job.result);
+      void openDesign(job.result.doc, null, job.result.id);
   });
   navigation = projectLibrary(
     user,
@@ -283,7 +262,7 @@ function navigate(pid, page = pid ? 'project' : 'library') {
   }
   return applyLocation();
 }
-function applyLocation() {
+function applyLocation(selection) {
   clearTimeout(retryContent);
   pendingContent = false;
   const query = new URLSearchParams(location.search),
@@ -304,7 +283,7 @@ function applyLocation() {
   const previousCanvas =
     page === 'project' &&
     state.project === pid &&
-    query.get('board') &&
+    query.has('doc') &&
     root.querySelector('.canvas-shell, .review-shell');
   if ($('#dialog').open) close();
   files?.destroy();
@@ -315,6 +294,7 @@ function applyLocation() {
   docs = [];
   groups = [];
   row = null;
+  boards = [];
   loadError = '';
   loadingDocs = page === 'project';
   if (page === 'settings')
@@ -328,50 +308,44 @@ function applyLocation() {
     );
   if (page === 'project') {
     state.doc = Number(query.get('doc')) || null;
-    state.overview = !state.doc;
-    state.board = Number(query.get('board')) || null;
+    state.overview = !query.has('doc');
+    state.board = query.get('board');
     state.release = Number(query.get('version')) || null;
-    if (['assets', 'compare', 'release'].includes(query.get('tab')))
-      state.tab = query.get('tab') === 'compare' ? 'release' : query.get('tab');
+    if (!state.overview && ['assets', 'compare', 'release', 'layers'].includes(query.get('tab')))
+      state.tab = query.get('tab') === 'release' && !state.board ? 'compare' : query.get('tab');
     navigation.visit(pid);
-    files = projectFiles(
-      project,
-      async (id) => {
-        if (state.overview) return openDesign(id);
-        state.doc = id;
-        state.release = state.board = null;
-        state.tab = 'board';
-        await loadDocs();
-        return !loadError && state.doc === id;
-      },
-      loadDocs,
-      (group) => {
-        const url = new URL(location.href);
-        const key = String(group ?? 'none');
-        if (url.searchParams.get('group') === key) url.searchParams.delete('group');
-        else url.searchParams.set('group', key);
-        window.history.pushState(window.history.state, '', url);
-        files.setSelectedBoards([]);
-        render();
-      },
-      (id, group, locate, ids) => {
-        if (ids && cleanup.restoreSelection && ids.every(cleanup.hasBoard))
-          return cleanup.restoreSelection(ids);
-        if (!ids && cleanup.selectBoard?.(id, locate)) return;
-        // The tree also lists boards outside the currently filtered canvas.
-        const content = root.querySelector('.canvas-shell .content');
-        if (!content || !docs.some((d) => d.boards?.some((b) => b.id === id))) return;
-        const url = new URL(location.href);
-        if (ids) url.searchParams.delete('group');
-        else url.searchParams.set('group', group ?? 'none');
-        window.history.pushState(window.history.state, '', url);
-        cleanup();
-        content.replaceChildren();
-        mountProjectCanvas(content);
-        if (ids) cleanup.restoreSelection?.(ids);
-        else cleanup.selectBoard?.(id, locate);
-      }
-    );
+    if (state.overview)
+      files = projectFiles(
+        project,
+        openDesign,
+        loadDocs,
+        (group) => {
+          const url = new URL(location.href);
+          const key = String(group ?? 'none');
+          if (url.searchParams.get('group') === key) url.searchParams.delete('group');
+          else url.searchParams.set('group', key);
+          window.history.pushState(window.history.state, '', url);
+          files.setSelectedBoards([]);
+          render();
+        },
+        (id, group, locate, ids) => {
+          if (ids && cleanup.restoreSelection && ids.every(cleanup.hasBoard))
+            return cleanup.restoreSelection(ids);
+          if (!ids && cleanup.selectBoard?.(id, locate)) return;
+          // The tree also lists boards outside the currently filtered canvas.
+          const content = root.querySelector('.canvas-shell .content');
+          if (!content || !docs.some((d) => d.boards?.some((b) => b.id === id))) return;
+          const url = new URL(location.href);
+          if (ids) url.searchParams.delete('group');
+          else url.searchParams.set('group', group ?? 'none');
+          window.history.pushState(window.history.state, '', url);
+          cleanup();
+          content.replaceChildren();
+          mountProjectCanvas(content);
+          if (ids) cleanup.restoreSelection?.(ids);
+          else cleanup.selectBoard?.(id, locate);
+        }
+      );
   }
   if (previousCanvas) {
     cleanup();
@@ -385,30 +359,68 @@ function applyLocation() {
   syncWorkspace();
   if (page === 'library') navigation.restore(window.history.state?.library);
   else window.scrollTo(0, 0);
-  if (page === 'project') return loadDocs();
+  if (page === 'project') return loadDocs(selection);
 }
-async function openDesign(doc, board, version, { tab = null } = {}) {
+async function openDesign(
+  doc,
+  board,
+  version,
+  { tab = null, replace = false, selectedSlice, boardKey } = {}
+) {
   const url = new URL(location.href);
   for (const [key, value] of Object.entries({ doc, board, version, tab })) {
     if (value) url.searchParams.set(key, value);
     else url.searchParams.delete(key);
   }
-  window.history.pushState(window.history.state, '', url);
-  await applyLocation();
+  if (url.href !== location.href)
+    window.history[replace ? 'replaceState' : 'pushState'](window.history.state, '', url);
+  await applyLocation({ selectedSlice, boardKey });
   return !loadError;
 }
-function rememberView(doc) {
+function rememberView(
+  doc,
+  { pinned = new URLSearchParams(location.search).has('version'), push = false } = {}
+) {
   const url = new URL(location.href);
+  const group = url.searchParams.get('group');
+  if (group && group !== 'none' && !groups.some((g) => String(g.id) === group))
+    url.searchParams.delete('group');
   const selection = {
     doc: doc?.id,
-    version: row && row.id !== doc?.releases[0]?.id ? row.id : null,
+    board: state.board,
+    version: doc && pinned ? row?.id : null,
     tab: state.tab === 'board' ? null : state.tab
   };
   for (const [key, value] of Object.entries(selection)) {
     if (value) url.searchParams.set(key, value);
     else url.searchParams.delete(key);
   }
-  window.history.replaceState(window.history.state, '', url);
+  if (url.href !== location.href)
+    window.history[push ? 'pushState' : 'replaceState'](window.history.state, '', url);
+}
+function boardsForRelease(doc, release) {
+  if (!release) return [];
+  // Build partial boards before applying the workspace filter. Slices belonging to a
+  // deleted whole board must not bring it back as a synthetic board.
+  const snapshot = sliceBoards(release.items);
+  if (!snapshot.length || release.id !== doc.releases[0]?.id) return snapshot;
+  const visible = new Map(doc.boards.map((b) => [b.id, b]));
+  const result = [];
+  for (const board of snapshot) {
+    const entry = visible.get(board.id);
+    if (board.partial) result.push(board);
+    else if (entry) result.push({ ...board, name: entry.name, groupIds: entry.groupIds });
+  }
+  // A document with only removed boards returns to the canvas. An originally
+  // boardless release returns [] above and can still open its source files.
+  return result.length ? result : null;
+}
+function selectBoardForRelease(choices, id, key) {
+  return (
+    (key != null && choices.find((b) => b.key === key)) ||
+    choices.find((b) => String(b.id) === String(id)) ||
+    choices[0]
+  );
 }
 let foregroundReads = 0;
 async function loadDocs(result, retryMissingRelease = true, background = false) {
@@ -422,32 +434,23 @@ async function loadDocs(result, retryMissingRelease = true, background = false) 
 }
 async function readDocs(result, retryMissingRelease, background) {
   const ticket = ++generation;
+  const oldBoardId = state.board;
   try {
     const [list, groupList] = await Promise.all([
-      api(
-        `/projects/${state.project}/documents${state.overview || new URLSearchParams(location.search).has('board') ? '?canvas=1' : ''}`
-      ),
+      api(`/projects/${state.project}/documents?canvas=1`),
       api(`/projects/${state.project}/groups`)
     ]);
     if (ticket !== generation) return;
-    if (result?.doc) state.overview = false;
-    const requestedDoc = result?.doc ?? state.doc;
-    const missing =
-      (background || result?.reviewRefresh) &&
-      requestedDoc &&
-      !list.some((d) => d.id === requestedDoc);
-    if (missing) {
+    const doc = list.find((d) => d.id === state.doc);
+    if (!state.overview && !doc) {
       if (background && editing()) return scheduleContent();
-      return openDesign(null);
+      notice('此设计文件已不可访问');
+      return openDesign(null, null, null, { replace: true });
     }
-    const doc = state.overview
-      ? null
-      : (list.find((d) => d.id === (result?.doc ?? state.doc)) ?? list[0]);
-    const followsLatest = background && !new URLSearchParams(location.search).has('version');
-    const release =
-      (followsLatest
-        ? undefined
-        : doc?.releases.find((r) => r.id === (result?.id ?? state.release))) ?? doc?.releases[0];
+    const query = new URLSearchParams(location.search);
+    const version = Number(query.get('version'));
+    const pinned = doc?.releases.find((r) => r.id === version);
+    const release = pinned ?? doc?.releases[0];
     let current = null;
     if (release) {
       try {
@@ -468,37 +471,42 @@ async function readDocs(result, retryMissingRelease, background) {
     )
       return;
     if (background && editing()) return scheduleContent();
+    const previousDoc = doc && docs.find((d) => d.id === doc.id);
+    const nextBoards = boardsForRelease(doc, current);
+    if (!nextBoards) return openDesign(null, null, null, { replace: true });
+    // Moving boards on the canvas and new comment pins only require refreshing the tree.
     const sameDocument =
-      doc && JSON.stringify(doc) === JSON.stringify(docs.find((d) => d.id === doc.id));
-    const previousBoard = row?.items.find((i) => i.id === state.board && i.kind === 'board');
+      previousDoc &&
+      JSON.stringify({ ...doc, boards: undefined }) ===
+        JSON.stringify({ ...previousDoc, boards: undefined }) &&
+      nextBoards.length === boards.length &&
+      nextBoards.every(
+        (b, i) =>
+          b.id === boards[i].id &&
+          b.name === boards[i].name &&
+          JSON.stringify(b.groupIds) === JSON.stringify(boards[i].groupIds)
+      );
+    const previousBoard = boards.find((b) => b.id === state.board);
     docs = list;
     groups = groupList;
-    if (background && cleanup.updateTree && sameDocument && sameRelease) {
-      cleanup.updateTree(docs, groups);
+    if (background && sameDocument && sameRelease && !loadError) {
+      cleanup.updateTree?.(docs, groups);
       return;
     }
-    if (background && sameDocument && sameRelease && root.querySelector('.file-host')) {
-      files.mount(root.querySelector('.file-host'), docs, groups, doc, false);
-      return;
-    }
-    state.doc = doc?.id;
+    if (query.has('version') && !pinned && doc && release)
+      notice('原交付版本已不可访问，已打开当前可见版本');
+    boards = nextBoards;
+    const board = selectBoardForRelease(
+      boards,
+      state.board,
+      result?.boardKey ?? previousBoard?.key
+    );
+    if ((!board || board.partial) && state.tab === 'release') state.tab = 'compare';
+    if (!board && state.tab === 'layers') state.tab = 'assets';
+    state.board = board?.id;
     state.release = release?.id;
     row = current;
-    if (background || result?.reviewRefresh) {
-      const url = new URL(location.href);
-      const filter = url.searchParams.get('group');
-      if (filter && filter !== 'none' && !groups.some((g) => String(g.id) === filter))
-        url.searchParams.delete('group');
-      if (url.searchParams.has('board')) {
-        state.board =
-          current?.items.find((i) => i.kind === 'board' && i.key === previousBoard?.key)?.id ??
-          current?.items.find((i) => i.kind === 'board')?.id;
-        if (!state.board) return openDesign(null);
-        url.searchParams.set('board', state.board);
-      }
-      window.history.replaceState(window.history.state, '', url);
-    }
-    rememberView(doc);
+    rememberView(doc, { pinned: !!pinned });
     loadError = '';
   } catch (error) {
     if (ticket !== generation) return;
@@ -508,6 +516,7 @@ async function readDocs(result, retryMissingRelease, background) {
     }
     docs = [];
     row = null;
+    boards = [];
     loadError = error.message;
     loadingDocs = false;
     render();
@@ -515,7 +524,7 @@ async function readDocs(result, retryMissingRelease, background) {
     return;
   }
   loadingDocs = false;
-  const position = background && cleanup.snapshot?.();
+  const position = background && oldBoardId === state.board && cleanup.snapshot?.();
   render(result?.selectedSlice);
   if (position) cleanup.restore?.(position);
   syncWorkspace();
@@ -598,73 +607,91 @@ function render(selectedSlice) {
     root.append(top, dashboard ? storageDashboard() : inSettings ? settings : navigation.panel);
     return;
   }
-  if (state.board && new URLSearchParams(location.search).has('board')) {
-    const board = row?.items.find((item) => item.kind === 'board' && item.id === state.board);
-    if (board && doc) {
+  if (!state.overview) {
+    const board = boards.find((item) => item.id === state.board);
+    const openFilePanel = (tab, id = state.board, selectedSlice) =>
+      openDesign(doc.id, id, new URLSearchParams(location.search).get('version'), {
+        tab,
+        selectedSlice
+      });
+    const openVersion = (id, tab = 'release') =>
+      openDesign(doc.id, state.board, id, {
+        tab,
+        boardKey: boards.find((b) => b.id === state.board)?.key
+      });
+    const context = {
+      project,
+      docs,
+      groups,
+      doc,
+      board,
+      boards,
+      row,
+      user,
+      openDesign,
+      openVersion,
+      openFilePanel,
+      reload: () => loadDocs(),
+      tab: state.tab,
+      selectedSlice,
+      mountFileActions: (menu) => filePanelActions(menu, context),
+      selectComparedVersion(next) {
+        generation++;
+        const currentDoc = docs.find((d) => d.id === doc.id);
+        const nextBoards = boardsForRelease(currentDoc, next);
+        if (!nextBoards) {
+          void openDesign(null);
+          return false;
+        }
+        const active = boards.find((b) => b.id === state.board);
+        const nextBoard = selectBoardForRelease(nextBoards, state.board, active?.key);
+        boards = nextBoards;
+        state.board = nextBoard?.id;
+        state.release = next.id;
+        row = next;
+        rememberView(doc, { pinned: true, push: true });
+        syncWorkspace();
+        if (!!nextBoard !== !!active || !!nextBoard?.partial !== !!active?.partial) {
+          render();
+          return false;
+        }
+        return true;
+      },
+      status: loadError || (loadingDocs && (state.board ? '正在打开画板…' : '正在打开设计文件…')),
+      retry: loadError && (() => loadDocs())
+    };
+    if (board && !board.partial && ['board', 'release'].includes(state.tab)) {
       cleanup = reviewShell(root, {
-        project,
-        docs,
-        groups,
-        doc,
-        board,
-        row,
-        user,
-        openDesign,
+        ...context,
         historyOpen: state.tab === 'release',
         setHistoryOpen(open) {
           const tab = open ? 'release' : 'board';
           if (state.tab === tab) return;
           state.tab = tab;
-          rememberView(doc);
-        },
-        reload: () => loadDocs({ reviewRefresh: true })
+          rememberView(doc, { push: true });
+        }
       });
-    } else {
-      const shell = el('main', null, 'review-shell');
-      const top = el('header', null, 'review-top');
-      top.append(
-        button('返回项目画布', () => openDesign(null)),
-        el('strong', '标注')
-      );
-      const status = el(
-        'div',
-        loadError || (loadingDocs ? '正在打开画板…' : '此画板已不可用'),
-        'review-status'
-      );
-      status.setAttribute('role', 'status');
-      if (loadError) status.append(button('重试', () => loadDocs()));
-      shell.append(top, status);
-      root.append(shell);
-    }
+    } else cleanup = reviewFile(root, context);
     return;
   }
-  const app = el('div', null, 'shell'),
+  const app = el('div', null, 'shell canvas-shell'),
     side = el('aside', null, 'sidebar'),
     main = el('div', null, 'workspace');
   root.append(app);
   app.append(side, main);
   const projectLabel = navigation.projectLabel(project);
-  const overview = state.overview;
-  if (overview) app.classList.add('canvas-shell');
   const context = el('div', null, 'project-rail-context');
   const back = button('项目库', () => navigate(null), 'project-rail-back');
   back.setAttribute('aria-label', '返回项目库');
   back.title = '返回项目库';
   context.append(back);
-  if (!overview) {
-    const name = el('h2', projectLabel, 'project-rail-title');
-    name.setAttribute('aria-label', '当前项目');
-    name.title = projectLabel;
-    context.append(name);
-  }
   const host = el('div', null, 'file-host');
   side.append(brand(), context, host, profile(project));
-  files.mount(host, loadingDocs ? null : docs, groups, doc, overview);
+  files.mount(host, loadingDocs ? null : docs, groups);
   const header = el('header', null, 'topbar project-bar'),
     crumb = el('span', '设计工作台　 /　 ' + projectLabel, 'crumb');
   const headerMeta = el('div', null, 'project-header-meta');
   headerMeta.append(projectPeople(project, user.admin ? refreshAccess : undefined));
-  if (!overview) headerMeta.prepend(button('项目画布', () => openDesign(null)));
   headerMeta.append(button('信箱', () => nameInbox(boot, user.admin)));
   if (canManage) headerMeta.append(settingsButton());
   header.append(crumb, headerMeta);
@@ -684,233 +711,24 @@ function render(selectedSlice) {
     if (loadError) content.append(button('重试', loadDocs));
     return;
   }
-  if (!doc) {
-    if (overview && docs.length) {
-      mountProjectCanvas(content);
-      return;
-    }
-    const empty = el('section', null, 'welcome');
-    empty.append(
-      el('span', '设计文件', 'eyebrow'),
-      el('h1', '项目还没有可查看的交付'),
-      el(
-        'p',
-        perms.includes('upload')
-          ? '在 Photoshop 的「GameUI 交付」插件中选择此项目并上传画板。'
-          : '确认后的设计交付会显示在这里。',
-        'muted'
-      )
-    );
-    content.append(empty);
+  if (docs.length) {
+    mountProjectCanvas(content);
     return;
   }
-  const heading = el('section', null, 'file-heading'),
-    title = el('div'),
-    actions = el('div', null, 'heading-actions');
-  title.className = 'file-heading-title';
-  title.append(el('h1', doc.name));
-  if (doc.creatorName)
-    title.append(
-      el('small', `文件创建人 · ${signature(doc.creatorName, doc.creatorRemoved)}`, 'muted')
-    );
-  heading.append(title, actions);
-  content.append(heading);
-  if (!row) {
-    content.append(el('p', '此设计文件暂无交付版本。', 'empty'));
-    return;
-  }
-  let version,
-    prepareSelection,
-    selectionRequest = 0;
-  async function pickRelease(id) {
-    if (!prepareSelection) return loadDocs({ doc: doc.id, id });
-    const request = ++selectionRequest,
-      viewGeneration = generation;
-    const current = () =>
-      request === selectionRequest &&
-      generation === viewGeneration &&
-      body.isConnected &&
-      state.doc === doc.id;
-    version.value = row.id;
-    if (id === row.id) return;
-    try {
-      const next = await api('/releases/' + id);
-      if (!current()) return;
-      const summary = doc.releases.find((r) => r.id === id);
-      if (
-        !summary ||
-        ['parentNumber', 'confirmed', 'revision'].some((key) => summary[key] !== next[key])
-      )
-        return loadDocs({ doc: doc.id, id });
-      const apply = await prepareSelection(next);
-      if (!current()) return;
-      row = next;
-      state.release = next.id;
-      apply();
-      updateHeading();
-      rememberView(doc);
-    } catch (error) {
-      if (!current()) return;
-      if ([401, 403, 404].includes(error.status)) return loadDocs();
-      throw error;
-    }
-  }
-  function updateHeading() {
-    actions.replaceChildren();
-    title.querySelector('.release-meta')?.remove();
-    version = select(
-      doc.releases.map((r) => [r.id, `交付 V${r.number} · ${r.confirmed ? '已确认' : '草稿'}`]),
-      row.id
-    );
-    version.setAttribute('aria-label', '交付版本');
-    version.onchange = handle(() => {
-      if (state.tab === 'release') return pickRelease(Number(version.value));
-      state.release = Number(version.value);
-      if (state.tab === 'assets') {
-        body.replaceChildren(el('p', '正在读取所选版本的切图…', 'slice-empty'));
-      }
-      return loadDocs();
-    });
-    if (state.tab !== 'assets') actions.append(version);
-    const pending = doc.releases.find((release) => !release.confirmed);
-    const latest = doc.releases[0];
-    if (pending && row.id !== pending.id)
-      actions.append(button(`查看 V${pending.number} 待确认草稿`, () => pickRelease(pending.id)));
-    else if (row.id !== latest.id)
-      actions.append(button(`返回最新版 V${latest.number}`, () => pickRelease(latest.id)));
-    if (doc.canEdit && perms.includes('confirm') && row.id === pending?.id)
-      actions.append(
-        button(`确认交付 V${row.number}`, () => confirmDelivery(row, doc.name, loadDocs), 'primary')
-      );
-    if (!row.confirmed && canRemoveRelease(user, row, project)) {
-      const more = el('button', '···', 'release-more');
-      more.type = 'button';
-      more.title = '更多草稿操作';
-      more.setAttribute('aria-label', more.title);
-      const menu = actionMenu(more, 'draft-actions');
-      const remove = removeReleaseButton(row, loadDocs, `删除 V${row.number} 草稿`);
-      remove.addEventListener('click', () => menu.hidePopover(), { capture: true });
-      menu.append(remove);
-      actions.append(more, menu);
-    }
-    if (
-      state.tab !== 'assets' &&
-      row.confirmed &&
-      perms.includes('slice') &&
-      row.items.some((item) => item.kind === 'slice' && !item.hidden)
+  const empty = el('section', null, 'welcome');
+  empty.append(
+    el('span', '设计文件', 'eyebrow'),
+    el('h1', '项目还没有可查看的交付'),
+    el(
+      'p',
+      perms.includes('upload')
+        ? '在 Photoshop 的「GameUI 交付」插件中选择此项目并上传画板。'
+        : '确认后的设计交付会显示在这里。',
+      'muted'
     )
-      actions.append(
-        link(
-          `下载交付 V${row.number} 切图包`,
-          apiUrl(`/releases/${row.id}/slices.zip`),
-          'button primary'
-        )
-      );
-    const meta = el('div', null, 'release-meta');
-    meta.append(
-      el(
-        'span',
-        row.confirmed ? '● 已确认交付' : '● 草稿待确认',
-        row.confirmed ? 'status released' : 'status draft'
-      ),
-      el(
-        'span',
-        `${row.id === doc.releases[0].id ? '当前最新版' : '历史版本'} V${row.number}　${signature(row.authorName, row.authorRemoved)}　${time(row.created)}`
-      ),
-      el('strong', row.note)
-    );
-    if (row.sourceNumber && row.parentNumber !== 0)
-      meta.append(el('span', `源自 V${row.sourceNumber}`, 'lineage'));
-    title.insertBefore(meta, title.children[1] ?? null);
-  }
-  updateHeading();
-  const tabs = el('div', null, 'tabs');
-  content.append(tabs);
-  for (const [key, label] of [
-    ['board', '画板检查'],
-    ['assets', '素材库'],
-    ['release', '交付记录']
-  ])
-    tabs.append(
-      button(
-        label,
-        () => {
-          state.tab = key;
-          rememberView(doc);
-          render();
-        },
-        state.tab === key ? 'active' : ''
-      )
-    );
-  const body = el('section', null, 'tab-body');
-  content.append(body);
-  const canEditSlice =
-    doc.canEdit &&
-    row.id === doc.releases[0].id &&
-    (row.confirmed
-      ? !doc.releases.some((r) => !r.confirmed)
-      : project.role === 'owner' || row.author === user.id);
-  const openSlice = canEditSlice
-    ? (item, draw) =>
-        sliceEditor(
-          row,
-          item,
-          (result, selectedSlice) => {
-            if (body.isConnected) return loadDocs({ ...result, selectedSlice });
-          },
-          draw
-        )
-    : null;
-  if (state.tab === 'board') {
-    const boards = sliceBoards(row.items),
-      board = boards.find((i) => i.id === state.board) ?? boards[0];
-    state.board = board?.id;
-    cleanup = boardView(
-      body,
-      row,
-      perms,
-      boards,
-      board,
-      user.id,
-      (id) => {
-        state.board = id;
-        render();
-      },
-      openSlice,
-      selectedSlice
-    );
-  }
-  if (state.tab === 'assets') {
-    const inspectSlice = (item) => {
-      const board =
-        item.kind === 'board'
-          ? item
-          : row.items.find((b) => b.kind === 'board' && b.key === item.board);
-      if (!board) {
-        modal(item.name).append(
-          sliceEditor(
-            row,
-            item,
-            async (result) => {
-              close();
-              await loadDocs(result);
-            },
-            () => {}
-          )
-        );
-        return;
-      }
-      state.board = board.id;
-      state.tab = 'board';
-      rememberView(doc);
-      render(item.id);
-    };
-    assetView(body, row, perms, version, canEditSlice ? inspectSlice : null, user.id);
-  }
-  if (state.tab === 'release') {
-    prepareSelection = timeline(body, doc, row, user, project, pickRelease, loadDocs);
-    loadStorage(body, doc.id);
-  }
+  );
+  content.append(empty);
+  return;
 }
 function openWorkspace() {
   root.replaceChildren(el('p', '正在打开工作台…', 'empty'));

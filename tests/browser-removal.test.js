@@ -1,3 +1,4 @@
+import { openReviewPanel } from './canvas-sidebar.js';
 import { openLegacyImport } from './legacy-upload.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -62,7 +63,38 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   }
   const first = await upload('red');
   await post(`/releases/${first.id}/confirm`, {});
+  const linked = await context.newPage();
+  await linked.route('**/api/me/design-updates', (route) =>
+    route.fulfill({
+      json: [
+        {
+          pid,
+          doc: first.doc,
+          release: first.id,
+          sender: '设计师',
+          title: '登录页',
+          canView: true,
+          project: '浏览器隔离项目',
+          created: new Date().toISOString()
+        }
+      ]
+    })
+  );
+  await linked.goto('/');
+  await linked.getByRole('button', { name: '信箱' }).click();
+  await linked.getByRole('link', { name: '查看设计' }).click();
+  await linked.locator('.review-surface img').waitFor();
+  const bookmark = new URL(linked.url());
+  assert.equal(bookmark.searchParams.get('version'), String(first.id));
+  assert.ok(bookmark.searchParams.get('board'));
+  await linked.goBack();
+  await linked.getByRole('heading', { name: '项目库', exact: true }).waitFor();
+  await linked.goForward();
+  await linked.locator('.review-surface img').waitFor();
+  assert.equal(linked.url(), bookmark.href);
   await root.goto(`/?project=${pid}&doc=${first.doc}&tab=release`);
+  await root.getByRole('heading', { name: 'V1 交付变更' }).waitFor();
+  assert.equal(new URL(root.url()).searchParams.get('tab'), 'compare');
   await root.getByRole('button', { name: '⤢ 展开' }).click();
   const single = root.locator('dialog .single-version');
   await single.locator('[data-version="1"][aria-current]').waitFor();
@@ -79,6 +111,19 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   });
   assert.equal(discardedResponse.status(), 200);
   const middle = await upload('blue', first);
+  await linked.reload();
+  const image = linked.locator('.review-surface > img');
+  await image.waitFor();
+  assert.match(await image.getAttribute('src'), new RegExp(`/releases/${first.id}/`));
+  await linked.goto(`/?project=${pid}&doc=${first.doc}&version=${discarded.id}&board=99999`);
+  await image.waitFor();
+  assert.match(await image.getAttribute('src'), new RegExp(`/releases/${middle.id}/`));
+  assert.notEqual(new URL(linked.url()).searchParams.get('board'), '99999');
+  assert.equal(new URL(linked.url()).searchParams.has('version'), false);
+  await linked.goto(`/?project=${pid}&doc=99999&board=99999`);
+  await linked.getByRole('heading', { name: '全部画板' }).waitFor();
+  assert.equal(new URL(linked.url()).searchParams.has('doc'), false);
+  await linked.close();
   await root.goto(`/?project=${pid}&doc=${first.doc}&tab=compare`);
   await root.getByRole('button', { name: 'V2，源自 V1，blue' }).waitFor();
   await root.getByRole('button', { name: '⤢ 展开' }).click();
@@ -95,13 +140,13 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   const peer = await artist.newPage();
   await peer.goto(`/?project=${pid}&doc=${first.doc}`);
   const click = (page, name) => page.getByRole('button', { name, exact: true }).click();
-  await click(peer, '交付记录');
+  await openReviewPanel(peer, '版本比较');
   await peer.getByRole('heading', { name: '版本分支' }).waitFor();
   await peer.locator('.timeline-storage', { hasText: /\+\d/ }).first().waitFor();
   assert.equal(await peer.getByRole('button', { name: /删除 V/ }).count(), 0);
 
   await root.goto(`/?project=${pid}&doc=${first.doc}`);
-  await click(root, '交付记录');
+  await openReviewPanel(root, '版本比较');
   const dialog = root.getByRole('dialog');
   async function review(number) {
     await click(root, `V${number} 版本操作`);
@@ -130,13 +175,13 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   await click(root, '确认删除');
   await root.getByRole('button', { name: '删除 V2', exact: true }).waitFor({ state: 'detached' });
   assert.equal(await selected.inputValue(), String(last.id));
-  await click(root, '交付记录');
+  await openReviewPanel(root, '版本比较');
   await root.getByLabel('对照版本').waitFor();
   await root.getByRole('button', { name: 'V3，起始版本' }).waitFor();
   assert.equal(await root.getByLabel('对照版本').inputValue(), '');
   await root.getByLabel('对照版本').selectOption(String(first.id));
   await root.getByText('V1 · 变更前').first().waitFor();
-  await click(root, '交付记录');
+  await openReviewPanel(root, '版本比较');
   await review(3);
   await dialog.getByText(/（草稿）/).waitFor();
   await click(root, '确认删除');
@@ -146,9 +191,26 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   await dialog.getByText(/这是唯一版本/).waitFor();
   await click(root, '确认删除');
   await root.getByText('此设计文件暂无交付版本。').waitFor();
+  assert.equal(new URL(root.url()).searchParams.has('board'), false);
+  await root.reload();
+  await root.locator('.review-shell').getByText('此设计文件暂无交付版本。').waitFor();
+  await click(root, '返回项目画布');
+  await click(root, '登录页.png');
+  await root.locator('.review-shell').getByText('此设计文件暂无交付版本。').waitFor();
   await openLegacyImport(root);
   await root.getByLabel('独立设计文件', { exact: true }).setInputFiles(await file('pink'));
   await click(root, '导入为草稿');
+  await root.locator('.review-surface').waitFor();
+  const draftUrl = new URL(root.url());
+  const jobLink = root.getByRole('link', { name: '查看草稿', exact: true });
+  assert.equal(
+    new URL(await jobLink.getAttribute('href'), draftUrl).searchParams.get('version'),
+    draftUrl.searchParams.get('version')
+  );
+  await jobLink.click();
+  await root.locator('.review-surface').waitFor();
+  assert.equal(root.url(), draftUrl.href);
+  await openReviewPanel(root, '源稿与素材');
   await root.getByText('当前最新版 V1', { exact: false }).waitFor();
   const sourceId = Number(await selected.inputValue());
   const confirm = (id) => post(`/releases/${id}/confirm`, {});
@@ -157,7 +219,7 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   await confirm(purple.id);
   await root.reload();
   await selected.selectOption(String(sourceId));
-  await click(root, '素材库');
+  await openReviewPanel(root, '源稿与素材');
   await root.reload();
   await root.getByText(/历史版本 V1/).waitFor();
   await root.locator('.asset-card').first().waitFor();
@@ -165,6 +227,8 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   await openLegacyImport(root);
   await dialog.getByLabel('独立设计文件', { exact: true }).setInputFiles(await file('coral'));
   await click(root, '导入为草稿');
+  await root.locator('.review-surface').waitFor();
+  await openReviewPanel(root, '源稿与素材');
   await root.getByText('源自 V1').waitFor();
   const imported = await (
     await root.request.get(`/api/releases/${await selected.inputValue()}`)
@@ -184,6 +248,7 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   );
   await click(root, '保存 V3 草稿');
   const edited = await (await refreshed).json();
+  await openReviewPanel(root, '源稿与素材');
   assert.equal(await selected.inputValue(), String(imported.id));
   assert.equal(edited.parentNumber, source.number);
   assert.equal(edited.number, 3);
@@ -229,6 +294,7 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
     ).status(),
     404
   );
+  await click(root, '返回项目画布');
   await click(root, '查看项目成员，共 2 人');
   await dialog.locator('.person-line').getByText('root', { exact: true }).waitFor();
   await click(root, '关闭');
@@ -237,6 +303,7 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
     await peer.getByRole('button', { name: '删除文件 登录页.png · #1 · 另一名称的管理员' }).count(),
     0
   );
+  await root.locator('.canvas-board-row .file-more').first().click();
   await click(root, '删除文件 登录页.png · #1 · 另一名称的管理员');
   await dialog.getByText(/3 个交付版本/).waitFor();
   await click(root, '确认删除文件');
@@ -390,7 +457,8 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
     .first()
     .waitFor();
   await root.getByRole('link', { name: '查看 V4 画板' }).click();
-  assert.equal(await selected.inputValue(), String(v4.id));
+  await root.locator('.review-surface').waitFor();
+  assert.equal(new URL(root.url()).searchParams.get('version'), String(v4.id));
   const own = await upload('olive', v6, v6, artist.request);
   const ownPath = `/api/releases/${own.id}`;
   await peer.goto(`/?project=${pid}&doc=${v1.doc}&tab=compare`);
@@ -448,10 +516,12 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
       .getByLabel('独立设计文件', { exact: true })
       .setInputFiles({ ...(await file(color)), name: color + '.png' });
     await click(root, '导入为草稿');
+    await root.locator('.review-surface').waitFor();
+    await click(root, '返回项目画布');
     await root
       .locator('.file-group')
       .filter({ hasText: '登录流程' })
-      .getByRole('button', { name: color + '.png', exact: true })
+      .getByRole('button', { name: '选择画板 ' + color + '.png', exact: true })
       .waitFor();
   }
   const ownDoc = await upload('navy', null, null, artist.request);
@@ -478,6 +548,7 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
     200
   );
   await peer.reload();
+  await click(peer, '返回项目画布');
   await click(peer, '删除文件 登录页.png · #2 · root');
   await peer
     .getByRole('dialog')

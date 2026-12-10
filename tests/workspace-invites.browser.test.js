@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { chromium } from 'playwright-core';
 import { service } from './service.js';
-import { openCanvasDocument } from './canvas-sidebar.js';
+import { openCanvasDocument, openReviewPanel } from './canvas-sidebar.js';
 import { boardMoveFixture } from './scope-fixture.js';
 import { checkIntegratedDelivery } from './integrated-delivery.js';
 import { checkCommentNavigation } from './browser-comment-navigation.js';
@@ -108,6 +108,7 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
   await shot(retry, '04-invite-used');
   await retry.close();
   async function chooseProject(page, name) {
+    if (await page.locator('.review-shell').count()) await click(page, '返回项目画布');
     if (!(await page.getByRole('heading', { name: '项目库', exact: true }).count())) {
       const library = page.getByRole('button', { name: '项目库', exact: true });
       if (await library.count()) await library.click();
@@ -222,6 +223,7 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
   await chooseProject(member, '项目 B');
   await member.getByText('远山 · 访客', { exact: true }).waitFor();
   await openCanvasDocument(member);
+  await openReviewPanel(member, '图层与切图');
   await member.getByText('项目 B 已发布资料', { exact: true }).waitFor();
   await shot(member, '09-member-project-b');
   await click(admin, '设置');
@@ -234,12 +236,13 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
   await legacy.getByText('项目邀请用户 · 研发', { exact: true }).waitFor();
   await shot(legacy, '10-project-invite');
   await checkIntegratedDelivery({ admin, member, dir, click, chooseProject, shot });
-  await click(member, '画板检查');
+  await openReviewPanel(member, '图层与切图');
   await checkCommentNavigation({ admin, artist: legacy, dev: member, dir: evidence || dir, click });
   const authors = member.getByLabel('按用户筛选');
   await authors.selectOption({ label: '远山' });
   await chooseProject(member, '项目 B');
   await openCanvasDocument(member);
+  await openReviewPanel(member, '图层与切图');
   await member.getByRole('tab', { name: /^评论/ }).click();
   await member.getByText('此画板暂无标注。').waitFor();
   assert.deepEqual(await authors.locator('option').allTextContents(), ['全部成员']);
@@ -247,10 +250,12 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
   await shot(member, '17-project-b-empty-comments');
   await chooseProject(member, '项目 A');
   await openCanvasDocument(member);
+  await openReviewPanel(member, '图层与切图');
   await member.getByRole('button', { name: /定位第 35 条评论/ }).waitFor();
   assert.equal(await authors.inputValue(), '');
   assert.equal(await member.locator('.comment-row').count(), 35);
   await shot(member, '18-project-a-comments');
+  await click(admin, '返回项目画布');
   await click(admin, '设置');
   await admin.getByLabel('搜索账号').fill('远山');
   const account = admin.locator('.account-card:visible');
@@ -270,6 +275,7 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
   await member.getByLabel('账号', { exact: true }).fill('远山');
   await member.getByLabel('密码', { exact: true }).fill(replacement);
   await click(member, '登录');
+  await click(member, '返回项目画布');
   await member.getByRole('button', { name: '退出', exact: true }).waitFor();
   const existingInvite = await admin.request.post(
     `${server.url}/api/projects/${projectB}/invites`,

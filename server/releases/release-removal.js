@@ -4,12 +4,9 @@ import fs from 'node:fs';
 import { digest, reject } from '../infra/storage.js';
 
 function impact(s, c, req) {
-  const row = c.release(req, req.params.id);
-  const { doc, role } = c.document(req, row.doc, 'preview');
-  if (role !== 'owner' && row.author !== req.user.id)
-    reject(403, '只有管理员、项目管理员或版本提交人可以删除此版本');
+  const { row, doc, role } = c.managedRelease(req, req.params.id, '删除');
   const history = s.all(
-    `SELECT r.id,r.number,r.confirmed,r.parentNumber,r.created,u.name authorName,u.removed authorRemoved
+    `SELECT r.id,r.number,r.displayName,r.confirmed,r.parentNumber,r.created,u.name authorName,u.removed authorRemoved
      FROM releases r JOIN users u ON u.id=r.author WHERE r.doc=? ORDER BY number`,
     doc.id
   );
@@ -30,6 +27,7 @@ function impact(s, c, req) {
   const review = {
     id: row.id,
     number: row.number,
+    displayName: row.displayName,
     doc: doc.id,
     file: doc.name,
     confirmed: !!row.confirmed,
@@ -128,6 +126,8 @@ function removeRelease(s, row) {
 export function removeDocument(s, id) {
   for (const row of s.all('SELECT id,items FROM releases WHERE doc=?', id))
     removeRelease(s, { id: row.id, items: JSON.parse(row.items) });
+  const lastAsset = s.one('SELECT max(id) AS n FROM assets WHERE doc=?', id).n;
+  if (lastAsset != null) s.retireNumber('assets', lastAsset);
   s.run('DELETE FROM assets WHERE doc=?', id);
   s.retireNumber('documents', id);
   s.run('DELETE FROM documents WHERE id=?', id);

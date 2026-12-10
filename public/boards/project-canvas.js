@@ -6,10 +6,10 @@ import { createCanvasView } from './canvas-view.js';
 export function projectCanvas(parent, docs, groups, openDesign, onSelection, history) {
   const group = new URLSearchParams(location.search).get('group');
   const byId = new Map(groups.map((g) => [g.id, g]));
-  function inGroup(doc) {
+  function inGroup(groupId) {
     if (group === null) return true;
-    if (group === 'none') return doc.groupId == null;
-    for (let node = byId.get(doc.groupId); node; node = byId.get(node.parentId)) {
+    if (group === 'none') return groupId == null;
+    for (let node = byId.get(groupId); node; node = byId.get(node.parentId)) {
       if (String(node.id) === group) return true;
     }
     return false;
@@ -61,7 +61,7 @@ export function projectCanvas(parent, docs, groups, openDesign, onSelection, his
     if (located && distinct) placeBlock(block);
     else for (const board of block) placeBlock([board]);
   }
-  const boards = all.filter((b) => inGroup(b.doc));
+  const boards = all.filter((b) => (b.groupIds ?? [b.doc.groupId]).some(inGroup));
   const heading = el('header', null, 'canvas-heading');
   heading.append(el('h1', title), el('span', `${boards.length} 个画板`));
   parent.append(viewport);

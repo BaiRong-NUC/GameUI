@@ -1,6 +1,7 @@
 import { api, el, notice, button, modal, close } from '../shared/ui.js';
 
 import { versionGraph } from './version-graph.js';
+import { numberedReleaseName } from './release-name.js';
 
 export function canRemoveRelease(user, release, project) {
   return user.admin || project.permissions.includes('invite') || release.author === user.id;
@@ -23,7 +24,8 @@ export function removeReleaseButton(release, reload, label = `删除 V${release.
         return;
       }
       if (!message.closest('dialog[open]')) return;
-      message.textContent = `「${review.file}」的交付 V${review.number}（${review.confirmed ? '已确认' : '草稿'}）及其 ${review.comments} 条标注将永久删除。`;
+      const version = numberedReleaseName(review);
+      message.textContent = `「${review.file}」的交付 ${version}（${review.confirmed ? '已确认' : '草稿'}）及其 ${review.comments} 条标注将永久删除。`;
       body.append(
         el(
           'p',

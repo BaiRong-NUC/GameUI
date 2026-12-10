@@ -1,7 +1,9 @@
-import { api, button, el, handle, image, input, notice } from '../shared/ui.js';
+import { button, el, image, input, notice } from '../shared/ui.js';
 import { actionMenu } from '../shared/action-menu.js';
 import { assetUrl } from '../assets/asset-info.js';
 import { boardComments, commentAuthorColor } from '../comments/board-comments.js';
+import { reviewThreads } from '../comments/review-threads.js';
+import { floatingCommentEditor } from '../comments/floating-editor.js';
 import { createCanvasView } from './canvas-view.js';
 import { paneDivider } from './pane-divider.js';
 import { reviewProperties } from './review-properties.js';
@@ -10,6 +12,7 @@ import { reviewSlices } from './review-slices.js';
 import { pixelLoupe } from './review-loupe.js';
 import { signature } from '../identity/signature.js';
 import { releaseRail } from '../releases/timeline.js';
+import { releaseName } from '../releases/release-name.js';
 import { loadStorage } from '../releases/storage-usage.js';
 import { confirmDelivery } from '../releases/confirm.js';
 
@@ -18,9 +21,14 @@ const paths = {
   comments:
     'M5 2.5h14a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2ZM7.5 7h9m-9 4h7m-7 4h4',
   mark: 'M3 20.5V12a9 9 0 1 1 9 9H3zM8 10h8m-8 4h5',
-  visibility: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
-  slices: 'm3 16 11-11 5 5L8 21H3zM14 5l2-2a2 2 0 0 1 3 0l2 2a2 2 0 0 1 0 3l-2 2',
-  loupe: 'm3 21 1-4L14 7l3 3L7 20zM12 5l7 7m-5-5 4-4a2.2 2.2 0 0 1 3 3l-4 4'
+  visibility:
+    'M1.5 12s3.8-8.2 10.5-8.2S22.5 12 22.5 12 18.7 20.2 12 20.2 1.5 12 1.5 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  closedEye:
+    'M1.5 7.3c1.8 4.8 5.6 7.6 10.5 7.6s8.7-2.8 10.5-7.6M5.1 12.4l-2 2.6m9-.1v3.4m6.8-5.9 2 2.6',
+  slices:
+    'm2.2 17.8 11-11 4.7 4.7-7.7 7.7c-2.1 2.1-5.2 2.3-8-1.4ZM13.2 6.8l4.2-4.2a2 2 0 0 1 2.8 0l.8.8a2 2 0 0 1 0 2.8l-3.6 4',
+  loupe:
+    'm14 6.8 4.5-4.5a2.8 2.8 0 0 1 4 4L18 10.8m-5.7-6 7.2 7.2M13 7.7 3.6 17a3 3 0 0 0-.7 2.8l-.8 2.1 2.2-.7a3 3 0 0 0 2.6-.8l9.6-9.6'
 };
 function icon(path) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'),
@@ -41,7 +49,21 @@ function tool(label, path, action) {
 
 export function reviewShell(
   root,
-  { project, docs, groups, doc, board, row, user, openDesign, historyOpen, setHistoryOpen, reload }
+  {
+    project,
+    docs,
+    groups,
+    doc,
+    board,
+    row,
+    user,
+    openDesign,
+    openVersion,
+    mountFileActions,
+    historyOpen,
+    setHistoryOpen,
+    reload
+  }
 ) {
   const shell = el('main', null, 'review-shell'),
     top = el('header', null, 'review-top'),
@@ -79,6 +101,7 @@ export function reviewShell(
       setMode('history');
     })
   );
+  mountFileActions?.(fileMenu);
   top.append(back, el('strong', board.name), inspect, code, controls, more, fileMenu);
   const search = input('boards', 'search');
   search.placeholder = '搜索画板';
@@ -105,6 +128,7 @@ export function reviewShell(
   preview.alt = '';
   shell.append(preview);
   const collapsed = new Set();
+  let commentedBoards;
   const folderList = el('div');
   tree.append(folderList);
   function drawTree() {
@@ -134,14 +158,15 @@ export function reviewShell(
           else collapsed.add(g.id);
         }
       };
-      for (const file of docs
-        .filter((d) => d.groupId === g.id)
-        .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true }))) {
+      for (const file of [...docs].sort((a, b) =>
+        a.name.localeCompare(b.name, 'zh-CN', { numeric: true })
+      )) {
         const historical = file.id === doc.id && row.id !== file.releases[0]?.id;
         const boards = historical
           ? row.items.filter((item) => item.kind === 'board')
           : file.boards || [];
         for (const b of boards) {
+          if (!(b.groupIds ?? [file.groupId]).includes(g.id)) continue;
           if (q && !`${file.name} ${b.name}`.toLowerCase().includes(q)) continue;
           const current =
             file.id === doc.id && (b.id === board.id || (b.key != null && b.key === board.key));
@@ -153,6 +178,14 @@ export function reviewShell(
             'review-board-entry'
           );
           if (current) entry.setAttribute('aria-current', 'page');
+          entry.dataset.boardId = b.id;
+          entry.dataset.releaseId = historical ? row.id : file.releases[0].id;
+          entry.classList.toggle(
+            'has-comments',
+            Number(entry.dataset.releaseId) === row.id && commentedBoards
+              ? commentedBoards.has(b.id)
+              : Boolean(b.hasComments)
+          );
           const src = assetUrl(historical ? row.id : file.releases[0].id, b.id);
           const img = image(src + '?thumb=1', '');
           img.loading = 'lazy';
@@ -194,23 +227,26 @@ export function reviewShell(
       setMode('history');
     })
   );
-  caption.append(boardMenuButton, el('span', `${board.name} · 版本${row.number}`));
+  caption.append(boardMenuButton, el('span', `${board.name} · ${releaseName(row)}`));
   shell.append(boardMenu);
   surface.append(img, caption, sliceBoxes, overlay, pins);
   viewport.append(surface);
   const lens = pixelLoupe(img, viewport);
   let mode = 'inspect',
+    drawing = false,
     layer,
-    hovered,
-    pendingPoint,
-    showPins = true;
+    hovered;
+  const commentPrefs = `gameui.comments.${user.id}.${project.id}`;
+  const boardPrefs = `${commentPrefs}.${row.id}.${board.key}`;
+  pins.hidden = localStorage.getItem(`${commentPrefs}.hidden`) === 'true';
   const view = createCanvasView({
     viewport,
     board: surface,
     label: zoomLabel,
     getVersion: () => board,
     fitMargins: () => (window.innerWidth > 900 ? { width: 0.62, height: 0.78 } : undefined),
-    isDrawing: () => mode === 'mark',
+    isDrawing: () => drawing,
+    reservePointer: (event) => !!event.target.closest('.floating-comment-editor'),
     isOverview: () => true,
     onPanStart: () => hover(null)
   });
@@ -239,14 +275,36 @@ export function reviewShell(
   const layers = (board.layers || []).filter(
     (l) => !l.hidden && !l.helper && l.width > 0 && l.height > 0
   );
+  const frames = new Map(slices.filter((s) => s.marked).map((s) => [String(s.key), s]));
+  const layerById = new Map(layers.map((l) => [String(l.layerId), l]));
+  const frameOf = (l) => frames.get(String(l.sliceKey ?? l.layerId));
+  function insideExportedGroup(layer) {
+    const visited = new Set();
+    let parent = layer;
+    while (parent.parentId != null && !visited.has(parent.parentId)) {
+      visited.add(parent.parentId);
+      parent = layerById.get(String(parent.parentId));
+      if (!parent) break;
+      if (frameOf(parent)) return true;
+    }
+    return false;
+  }
+  // A marked group and its painted children share one export frame on the artboard.
+  const inspectable = layers
+    .filter((l) => frameOf(l) || !insideExportedGroup(l))
+    .map((l) => {
+      const frame = frameOf(l);
+      return frame ? { ...l, ...frame } : l;
+    });
   const represented = new Set(layers.map((l) => String(l.sliceKey ?? l.layerId)));
   // Photoshop numbers painted layers front to back. A smaller copy behind a layer
   // can have nearly identical bounds, as with the two car layers on the home board.
-  const hasPaintOrder = (item) => item.type !== 'group' && Number.isFinite(item.zOrder);
-  const stackedLayers = layers.filter(hasPaintOrder).sort((a, b) => a.zOrder - b.zOrder);
+  const hasPaintOrder = (item) =>
+    (item.type !== 'group' || item.marked) && Number.isFinite(item.zOrder);
+  const stackedLayers = inspectable.filter(hasPaintOrder).sort((a, b) => a.zOrder - b.zOrder);
   const area = (item) => item.width * item.height;
   const regions = [
-    ...layers.filter((item) => !hasPaintOrder(item)),
+    ...inspectable.filter((item) => !hasPaintOrder(item)),
     ...slices.filter((s) => !represented.has(String(s.key)))
   ].sort((a, b) => area(a) - area(b) || Number(a.type === 'group') - Number(b.type === 'group'));
   const slicePanel = reviewSlices(
@@ -257,16 +315,8 @@ export function reviewShell(
     position
   );
   const history = el('section', null, 'review-history');
-  let selectionRequest = 0;
-  async function selectVersion(id) {
-    const request = ++selectionRequest;
-    if (id === row.id) return;
-    const other = await api(`/releases/${id}`);
-    if (!history.isConnected || history.hidden || request !== selectionRequest) return;
-    const boards = other.items.filter((item) => item.kind === 'board');
-    const target = boards.find((item) => item.key === board.key) ?? boards[0];
-    if (!target) return notice(`V${other.number} 没有可查看的画板`);
-    return openDesign(doc.id, target.id, id, { tab: 'release' });
+  function selectVersion(id) {
+    if (id !== row.id) return openVersion(id, 'release');
   }
   function mountHistory() {
     if (history.childElementCount) return;
@@ -289,60 +339,70 @@ export function reviewShell(
     }
     loadStorage(rail, doc.id);
   }
-  const commentPanel = el('section'),
-    composer = el('form', null, 'review-composer'),
+  const commentPanel = el('section', null, 'review-comments'),
     commentList = el('div', null, 'comments');
-  const text = el('textarea');
-  text.placeholder = '写下评论';
-  text.required = true;
-  text.maxLength = 1500;
-  text.setAttribute('aria-label', '评论内容');
-  const save = el('button', '发送评论', 'review-primary');
-  save.type = 'submit';
-  composer.append(
-    text,
-    save,
-    button('取消', () => setMode('comments'))
-  );
-  commentPanel.append(composer, commentList);
+  const endpoint = `/releases/${row.id}/comments`;
+  const canComment = project.permissions.includes('comment');
+  const members = project.members ?? project.people ?? [];
+  commentPanel.append(commentList);
   side.append(properties.panel, history, slicePanel, commentPanel);
   const comments = boardComments({
     release: row.id,
     board,
-    canComment: project.permissions.includes('comment'),
-    emptyHint: '点击「添加评论」或按 N，再选择画板上的位置。',
+    canComment,
+    threads: reviewThreads({
+      endpoint,
+      canComment,
+      members,
+      version: row.number,
+      storageKey: `${boardPrefs}.filter`
+    }),
     list: commentList,
     pins,
+    updateCommentedBoards(ids) {
+      commentedBoards = ids;
+      for (const entry of folderList.querySelectorAll(`[data-release-id="${row.id}"]`))
+        entry.classList.toggle('has-comments', ids.has(Number(entry.dataset.boardId)));
+    },
     updateCount(n) {
       commentPanel.dataset.count = n;
     },
     selectComment(c) {
-      setMode('comments');
+      if (!setMode('comments')) return;
       const box = el('i', null, 'layer-box annotation');
       position(box, { ...c, width: c.w, height: c.h });
       overlay.append(box);
+      const target = box.getBoundingClientRect(),
+        frame = viewport.getBoundingClientRect();
+      if (
+        target.right <= frame.left ||
+        target.left >= frame.right ||
+        target.bottom <= frame.top ||
+        target.top >= frame.bottom
+      )
+        view.centerOn({ x: c.x, y: c.y, width: c.w, height: c.h });
       return box;
     }
   });
-  composer.onsubmit = handle(async (e) => {
-    e.preventDefault();
-    if (!pendingPoint || save.disabled) return;
-    save.disabled = true;
-    try {
-      await api(`/releases/${row.id}/comments`, {
-        board: board.id,
-        ...pendingPoint,
-        w: 0,
-        h: 0,
-        body: text.value.trim()
-      });
-      text.value = '';
-      setMode('comments');
-      await comments.refresh();
-    } finally {
-      save.disabled = false;
+  const editor = floatingCommentEditor({
+    viewport,
+    surface,
+    board,
+    endpoint,
+    members,
+    position,
+    enabled: () => canComment && drawing && !view.isPanning(),
+    async done(saved) {
+      setMode(saved ? 'comments' : mode);
+      buttons.get('mark')?.focus({ preventScroll: true });
+      if (saved) await comments.refresh();
     }
   });
+  function updateVisibility(control) {
+    control.title = pins.hidden ? '显示评论' : '隐藏评论';
+    control.setAttribute('aria-label', control.title);
+    control.setAttribute('aria-pressed', pins.hidden);
+  }
   const buttons = new Map();
   for (const [key, title] of [
     ['history', '历史版本'],
@@ -355,16 +415,19 @@ export function reviewShell(
     if (key === 'mark' && !project.permissions.includes('comment')) continue;
     const control = tool(title, paths[key], () => {
       if (key === 'visibility') {
-        showPins = !showPins;
-        pins.hidden = !showPins;
-        control.setAttribute('aria-pressed', !showPins);
-        control.title = showPins ? '隐藏评论' : '显示评论';
-        control.setAttribute('aria-label', control.title);
-        if (!showPins) comments.clearSelection();
+        pins.hidden = !pins.hidden;
+        localStorage.setItem(`${commentPrefs}.hidden`, pins.hidden);
+        updateVisibility(control);
         return;
       }
-      setMode(mode === key ? 'inspect' : key);
+      if (key === 'mark') return setMode(drawing ? mode : 'mark');
+      setMode(mode === key ? 'inspect' : key, key === 'comments' && drawing);
     });
+    if (key === 'visibility') {
+      control.classList.add('review-visibility');
+      control.append(icon(paths.closedEye));
+      updateVisibility(control);
+    }
     if (key === 'comments') controls.append(el('hr'));
     controls.append(control);
     buttons.set(key, control);
@@ -409,17 +472,20 @@ export function reviewShell(
     view.restore(view.snapshot());
     side.hidden = !visible;
   }
-  function setMode(next) {
-    mode = next;
-    selectionRequest++;
+  function setMode(next, keepDrawing = false) {
+    if (next === 'mark' && drawing) return true;
+    if (!keepDrawing && !editor.discard()) return false;
+    drawing = next === 'mark' || keepDrawing;
+    if (next !== 'mark') mode = next;
+    else if (mode === 'loupe') mode = 'comments';
     setHistoryOpen?.(mode === 'history');
     hovered = null;
-    pendingPoint = null;
     lens.hide();
     comments.clearSelection();
     overlay.replaceChildren();
     for (const [key, b] of buttons)
-      if (key !== 'visibility') b.setAttribute('aria-pressed', key === mode);
+      if (key !== 'visibility')
+        b.setAttribute('aria-pressed', key === 'mark' ? drawing : key === mode);
     code.setAttribute('aria-pressed', mode === 'code');
     inspect.setAttribute('aria-pressed', mode !== 'code');
     const styles = mode === 'inspect' || mode === 'code';
@@ -431,15 +497,16 @@ export function reviewShell(
     slicePanel.hidden = mode !== 'slices';
     sliceBoxes.hidden = !slices.length || (!styles && slicePanel.hidden);
     sliceBoxes.classList.toggle('downloading', mode === 'slices');
-    commentPanel.hidden = !['comments', 'mark'].includes(mode);
-    composer.hidden = true;
+    commentPanel.hidden = mode !== 'comments';
+    sessionStorage.setItem(`${boardPrefs}.open`, !commentPanel.hidden);
     shell.classList.toggle('sampling', mode === 'loupe');
-    surface.style.cursor = ['mark', 'loupe'].includes(mode) ? 'crosshair' : '';
+    surface.style.cursor = drawing || mode === 'loupe' ? 'crosshair' : '';
     if (styles) {
       properties.show(layer, mode === 'code');
       measure();
     }
-    if (mode === 'mark') notice('点击画板选择评论位置');
+    if (next === 'mark') notice('点击画板或拖框添加评论');
+    return true;
   }
   function point(e) {
     const r = surface.getBoundingClientRect();
@@ -468,6 +535,7 @@ export function reviewShell(
     if (
       e.pointerType !== 'touch' &&
       !e.buttons &&
+      !drawing &&
       !view.isPanning() &&
       ['inspect', 'code'].includes(mode)
     )
@@ -484,17 +552,7 @@ export function reviewShell(
     )
       return;
     const location = point(e);
-    if (mode === 'mark') {
-      if (!location) return;
-      pendingPoint = location;
-      composer.hidden = false;
-      text.focus();
-      const point = el('i', null, 'review-comment-point');
-      position(point, { ...location, width: 0, height: 0 });
-      overlay.replaceChildren(point);
-      return;
-    }
-    if (!['inspect', 'code'].includes(mode)) return;
+    if (drawing || !['inspect', 'code'].includes(mode)) return;
     layer = hit(location);
     hovered = null;
     showSide(!!layer);
@@ -527,10 +585,12 @@ export function reviewShell(
     else if (e.key === 'Escape') setMode('inspect');
   }
   window.addEventListener('keydown', key);
-  setMode(historyOpen ? 'history' : 'inspect');
+  const commentsOpen = sessionStorage.getItem(`${boardPrefs}.open`) === 'true';
+  setMode(historyOpen ? 'history' : commentsOpen ? 'comments' : 'inspect');
   view.setDocument(board);
   comments.refresh().catch((e) => notice(e.message));
   const destroy = () => {
+    editor.destroy();
     window.removeEventListener('keydown', key);
     properties.close?.();
     view.destroy();

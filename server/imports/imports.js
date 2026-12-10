@@ -1,6 +1,7 @@
 import { canvasPng } from '../assets/canvas.js';
 import { checkDraftAnnotations, saveDraft } from './edit-draft.js';
 import { checkPluginDestination, importGroup } from '../documents/groups.js';
+import { createDocument } from '../documents/documents.js';
 import { safePath } from '../assets/asset-path.js';
 import { applyBoardScales } from './design-scale.js';
 import { isPluginSliceMarked, pluginSliceMode } from './layers.js';
@@ -488,22 +489,7 @@ export function createImporter(s, c, access) {
           );
         if (match) return { doc: match.doc, id: match.release, duplicate: true };
       }
-      const doc =
-        existing?.id ??
-        s.insert(
-          'INSERT INTO documents(id,pid,name,groupId,creatorId,creatorNumber) VALUES(?,?,?,?,?,?)',
-          s.nextNumber('documents', s.one('SELECT max(id) AS n FROM documents').n),
-          pid,
-          documentName,
-          targetGroup,
-          req.user.id,
-          s.one(
-            `INSERT INTO document_creator_counters(pid,uid,lastNumber) VALUES(?,?,1)
-               ON CONFLICT(pid,uid) DO UPDATE SET lastNumber=lastNumber+1 RETURNING lastNumber`,
-            pid,
-            req.user.id
-          ).lastNumber
-        );
+      const doc = existing?.id ?? createDocument(s, pid, documentName, targetGroup, req.user.id);
       const prior = currentBase();
       if (editing) checkDraftAnnotations(s, prior.id, parsed);
       const historical = prior && req.body.head !== undefined && Number(req.body.head) !== prior.id;

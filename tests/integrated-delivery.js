@@ -6,7 +6,7 @@ import path from 'node:path';
 import { strFromU8, unzipSync, zipSync } from 'fflate';
 import sharp from 'sharp';
 import { fixture } from './fixture.js';
-import { openCanvasDocument } from './canvas-sidebar.js';
+import { openCanvasDocument, openReviewPanel } from './canvas-sidebar.js';
 
 export async function checkIntegratedDelivery({ admin, member, dir, click, chooseProject, shot }) {
   await checkProjectAccess({ admin, member, click, chooseProject, shot });
@@ -18,6 +18,7 @@ export async function checkIntegratedDelivery({ admin, member, dir, click, choos
 
 async function checkProjectAccess({ admin, member, click, chooseProject, shot }) {
   await click(admin, '关闭');
+  await click(member, '返回项目画布');
   await click(member, '返回项目库');
   await click(member, '清空搜索');
   const choices = member.locator('.project-choice');
@@ -88,6 +89,8 @@ async function publishFourVersions({ admin, dir, click }) {
       if (await full.count()) await full.check();
       await click(admin, '确认保存草稿');
     }
+    await admin.locator('.review-surface').waitFor();
+    await openReviewPanel(admin, '图层与切图');
     await click(admin, `确认交付 V${index + 1}`);
     await admin.getByLabel('版本说明').fill(`联合验收 V${index + 1}`);
     await click(admin, '确认并发布');
@@ -99,6 +102,7 @@ async function publishFourVersions({ admin, dir, click }) {
 async function checkCanvas({ admin, member, click, shot }) {
   await member.reload();
   await openCanvasDocument(member);
+  await openReviewPanel(member, '图层与切图');
   await member.getByText('联合验收 V4', { exact: true }).waitFor();
   const surface = member.locator('.surface');
   await surface.locator('img').evaluate((img) => img.decode());
@@ -155,9 +159,9 @@ async function checkCanvas({ admin, member, click, shot }) {
 }
 
 async function removeMiddleVersion({ admin, member, click, shot }) {
-  await click(member, '交付记录');
+  await openReviewPanel(member, '版本比较');
   assert.equal(await member.getByRole('button', { name: /^删除 V/ }).count(), 0);
-  await click(admin, '交付记录');
+  await openReviewPanel(admin, '版本比较');
   const dialog = admin.getByRole('dialog');
   const deletions = [];
   admin.on('request', (req) => {
@@ -205,7 +209,7 @@ async function removeMiddleVersion({ admin, member, click, shot }) {
     [4, 3, 1].map((n) => `交付 V${n} · 已确认`)
   );
   await shot(admin, '15-remaining-versions');
-  await click(member, '画板检查');
+  await openReviewPanel(member, '图层与切图');
   await member.getByRole('tab', { name: /^评论/ }).click();
   await member.getByRole('button', { name: /远山 · 核对两版共用图标/ }).click();
   await member.locator('.overlay .annotation').waitFor();
@@ -216,7 +220,7 @@ async function checkDownloads({ member, click, dir, shot, shared, expected }) {
   for (const version of [3, 4]) {
     await member.getByLabel('交付版本').selectOption({ label: `交付 V${version} · 已确认` });
     await member.getByText(`联合验收 V${version}`, { exact: true }).waitFor();
-    await click(member, '素材库');
+    await openReviewPanel(member, '源稿与素材');
     const card = member.locator('.asset-card').filter({ hasText: `图层 #${shared.layerId}` });
     const [download] = await Promise.all([
       member.waitForEvent('download'),

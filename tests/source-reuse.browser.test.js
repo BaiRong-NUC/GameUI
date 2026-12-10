@@ -1,3 +1,4 @@
+import { openReviewPanel } from './canvas-sidebar.js';
 import { openLegacyImport } from './legacy-upload.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -79,6 +80,7 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
   db.close();
   const page = await ctx.newPage();
   await page.goto(`/?project=${id}&doc=${hiddenDraft.doc}`);
+  await openReviewPanel(page, '图层与切图');
   const eye = page.getByRole('button', { name: '预览隐藏图层 备用图标' });
   async function checkUnity(shown) {
     const url = await page.getByRole('link', { name: '导出 Unity 布局' }).getAttribute('href');
@@ -105,7 +107,7 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
   await eye.click();
   assert.equal(await page.locator('.layer-previews img').count(), 0);
   await checkUnity(false);
-  await page.getByRole('button', { name: '素材库', exact: true }).click();
+  await openReviewPanel(page, '源稿与素材');
   assert.equal(await page.getByLabel('切图筛选').inputValue(), 'all');
   for (const name of ['主图标', '备用图标'])
     await page.locator('.asset-card').getByRole('heading', { name, exact: true }).waitFor();
@@ -123,8 +125,8 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
   await hiddenCard.waitFor();
   assert.ok(await pick.isChecked());
   await boardHeading.click();
-  await page.getByRole('button', { name: '画板检查', exact: true }).click();
-  await page.getByRole('button', { name: '素材库', exact: true }).click();
+  await openReviewPanel(page, '图层与切图');
+  await openReviewPanel(page, '源稿与素材');
   await boardHeading.waitFor();
   assert.equal(await boardHeading.evaluate((heading) => heading.parentElement.open), false);
   const search = page.getByRole('searchbox', { name: '搜索切图、画板或图层编号' });
@@ -410,7 +412,11 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
       );
     }
   }
+  const partialBoard = new URL(page.url()).searchParams.get('board');
+  assert.match(partialBoard, /^slices:/);
   await page.reload();
+  await page.locator('.partial-board .layer-previews').getByAltText('商城图标').waitFor();
+  assert.equal(new URL(page.url()).searchParams.get('board'), partialBoard);
   await page.locator('select[aria-label="画板"]').selectOption({ label: '首页' }, { force: true });
   await page.getByRole('tab', { name: '评论 1' }).click();
   await page.getByText('首页图标稍微上移', { exact: true }).waitFor();
@@ -451,7 +457,7 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
       }
     }
     await checkCover(page.locator('.asset-source .asset-preview'));
-    await page.getByRole('button', { name: '交付记录', exact: true }).click();
+    await openReviewPanel(page, '版本比较');
     const group = page
       .locator('.diff-group')
       .filter({ has: page.locator('summary strong', { hasText: '交付源稿' }) });
@@ -501,6 +507,7 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
     }
   });
   await page.goto(`/?project=${id}&doc=${grouped.doc}`);
+  await openReviewPanel(page, '图层与切图');
   await page.getByRole('button', { name: '展开 宝箱', exact: true }).click();
   const groupEye = (name) => page.getByRole('button', { name: `预览隐藏图层 ${name}` });
   assert.deepEqual(await page.locator('.layer-name').allTextContents(), ['宝箱', '备用装饰']);
@@ -563,4 +570,36 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
     .filter({ has: page.getByRole('heading', { name: '加号' }) });
   await card.getByRole('button', { name: '编辑切图' }).click();
   await page.getByRole('dialog').getByRole('heading', { name: '编辑切图 · 加号' }).waitFor();
+
+  // Model a legacy delivery containing only its original attachment in this isolated database.
+  const sourceOnly = new DatabaseSync(path.join(dir, 'studio.sqlite'));
+  try {
+    sourceOnly
+      .prepare('UPDATE releases SET items=? WHERE id=?')
+      .run(JSON.stringify([originalAsset]), first.id);
+  } finally {
+    sourceOnly.close();
+  }
+  await page.goto(`/?project=${id}&doc=${first.doc}&board=123456&version=${first.id}`);
+  await page.locator('.review-shell').getByText('此版本没有画板预览。').waitFor();
+  assert.equal(new URL(page.url()).searchParams.has('board'), false);
+  const attachment = page.locator('.asset-source').getByRole('link', { name: '下载', exact: true });
+  assert.deepEqual(
+    await (await ctx.request.get(await attachment.getAttribute('href'))).body(),
+    psb
+  );
+  await openReviewPanel(page, '版本比较');
+  await page.getByRole('heading', { name: 'V1 交付变更' }).waitFor();
+  await page.goBack();
+  await attachment.waitFor();
+  await page.goto(`/?project=${id}&doc=${first.doc}&version=${diff.result.id}`);
+  await page.getByRole('button', { name: '历史版本', exact: true }).click();
+  await page
+    .locator('.review-history')
+    .getByRole('button', { name: /^V1，起始版本/ })
+    .click();
+  await page.getByRole('heading', { name: 'V1 交付变更' }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.has('board'), false);
+  await openReviewPanel(page, '源稿与素材');
+  await attachment.waitFor();
 });

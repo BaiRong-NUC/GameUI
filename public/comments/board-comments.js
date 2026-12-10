@@ -14,6 +14,8 @@ export function boardComments({
   emptyHint = '选择「标注」后，点击或拖框写下评论。',
   list,
   pins,
+  threads,
+  updateCommentedBoards,
   selectComment,
   updateCount
 }) {
@@ -24,8 +26,9 @@ export function boardComments({
   const author = select([['', '全部成员']]);
   author.setAttribute('aria-label', '按用户筛选');
   const heading = el('div', null, 'comments-heading');
-  heading.append(el('h3', '标注评论'), author);
+  heading.append(el('h3', threads ? '评论列表' : '标注评论'), author);
   list.before(heading);
+  threads?.mount(list, render, refresh);
   let comments = [],
     generation = 0,
     highlight;
@@ -44,14 +47,17 @@ export function boardComments({
   }
 
   function activate(c, preview, color, fromPin) {
+    const box = selectComment(c);
+    if (!box) return;
     clearSelection();
-    highlight = { id: c.id, box: selectComment(c) };
+    highlight = { id: c.id, box };
     highlight.box.style.setProperty('--comment-color', color);
     setCurrent(c.id, 'true');
     if (fromPin) {
       preview.focus({ preventScroll: true });
       preview.scrollIntoView({ block: 'start', inline: 'nearest' });
     }
+    threads?.opened(c);
   }
 
   async function remove(c, number, trigger) {
@@ -103,16 +109,22 @@ export function boardComments({
     author.replaceChildren(new Option('全部成员', ''));
     for (const [id, name] of authors) author.add(new Option(name, id));
     author.value = authors.has(uid) ? uid : '';
-    const visible = (c) => !author.value || String(c.uid) === author.value;
+    const visible = (c) =>
+      (!author.value || String(c.uid) === author.value) && (!threads || threads.matches(c));
     if (highlight && !comments.some((c) => c.id === highlight.id && visible(c))) clearSelection();
+    const focused = document.activeElement;
+    const focusedId =
+      threads && list.contains(focused) && focused.closest('.comment-row')?.dataset.commentId;
+    const refocus = threads?.beforeRender();
     list.replaceChildren();
     pins.replaceChildren();
-    if (!comments.length)
+    if (threads && !comments.some(visible)) list.append(threads.empty(comments.length));
+    else if (!comments.length)
       list.append(el('p', canComment ? emptyHint : '此画板暂无标注。', 'muted'));
     comments.forEach((c, index) => {
       if (!visible(c)) return;
       const number = index + 1;
-      const color = commentAuthorColor(c.uid);
+      const color = threads ? '#2878ff' : commentAuthorColor(c.uid);
       const preview = button('', () => activate(c, preview, color, false), 'comment-preview');
       preview.style.setProperty('--comment-color', color);
       const name = signature(c.author, c.authorRemoved);
@@ -139,10 +151,24 @@ export function boardComments({
       pin.onpointerdown = (e) => e.stopPropagation();
       pin.style.left = (c.x / board.width) * 100 + '%';
       pin.style.top = (c.y / board.height) * 100 + '%';
+      if (threads) {
+        pin.classList.toggle('below', c.y < board.height / 2);
+        pin.classList.toggle('at-start', c.x < board.width / 2);
+        if (c.w && c.h) {
+          const region = el('i', null, 'comment-region');
+          region.style.setProperty('--comment-color', color);
+          region.style.left = pin.style.left;
+          region.style.top = pin.style.top;
+          region.style.width = `${(100 * c.w) / board.width}%`;
+          region.style.height = `${(100 * c.h) / board.height}%`;
+          pins.append(region);
+        }
+      }
       pins.append(pin);
       const row = el('div', null, 'comment-row');
       row.dataset.commentId = c.id;
       row.append(preview);
+      threads?.decorate(row, preview, c);
       if (c.canDelete === true) {
         const trigger = button(
           pending.has(c.id) ? '删除中…' : failures.has(c.id) ? '重试删除' : '删除',
@@ -168,13 +194,19 @@ export function boardComments({
       list.append(row);
     });
     if (highlight) setCurrent(highlight.id, 'true');
+    refocus?.();
+    if (focusedId && document.activeElement === document.body) {
+      const row = list.querySelector(`[data-comment-id="${focusedId}"]`);
+      (row?.querySelector('.comment-preview') || author).focus({ preventScroll: true });
+    }
   }
 
   author.onchange = render;
   async function refresh() {
     const current = ++generation;
-    const all = await api(endpoint);
+    const all = await api(threads ? `${endpoint}?threads=1` : endpoint);
     if (!list.isConnected || current !== generation) return;
+    updateCommentedBoards?.(new Set(all.filter((c) => !deleted.has(c.id)).map((c) => c.board)));
     const next = all.filter(
       (c) => (board.partial ? c.boardKey === board.key : c.board === board.id) && !deleted.has(c.id)
     );

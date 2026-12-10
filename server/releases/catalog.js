@@ -38,12 +38,18 @@ export function catalog(s, access) {
   const latest = (doc) => s.one(select + 'WHERE r.doc=? ORDER BY r.number DESC LIMIT 1', doc);
   const document = documentAccess(s, access);
   const { version, hash, file } = assetVersions(s);
-  function release(req, id, action = 'preview') {
+  function readRelease(req, id, action = 'preview') {
     const row = s.one(select + 'WHERE r.id=?', id);
     if (!row) reject(404, '交付版本不存在');
-    const { role } = document(req, row.doc, action);
+    const { doc, role } = document(req, row.doc, action);
     if (!row.confirmed && !capabilities[role].includes('upload')) reject(403, '此交付仍为草稿');
-    return { ...row, items: JSON.parse(row.items) };
+    return { row: { ...row, items: JSON.parse(row.items) }, doc, role };
+  }
+  function managedRelease(req, id, verb) {
+    const result = readRelease(req, id);
+    if (result.role !== 'owner' && result.row.author !== req.user.id)
+      reject(403, `只有管理员、项目管理员或版本提交人可以${verb}此版本`);
+    return result;
   }
   function describe(row) {
     const { items, ...rest } = row;
@@ -107,7 +113,9 @@ export function catalog(s, access) {
     latest,
     describe,
     document,
-    release,
+    readRelease,
+    release: (req, id, action) => readRelease(req, id, action).row,
+    managedRelease,
     version,
     hash,
     checkBase,

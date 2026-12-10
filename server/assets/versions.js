@@ -1,12 +1,18 @@
+export function ensureAsset(s, doc, kind, key) {
+  const existing = s.one('SELECT id FROM assets WHERE doc=? AND kind=? AND key=?', doc, kind, key);
+  if (existing) return existing.id;
+  return s.insert(
+    'INSERT INTO assets(id,doc,kind,key) VALUES(?,?,?,?)',
+    s.nextNumber('assets', s.one('SELECT max(id) AS n FROM assets').n),
+    doc,
+    kind,
+    key
+  );
+}
+
 export function assetVersions(s) {
   function version(doc, kind, key, hash, user, note, metadataChanged = false) {
-    s.run('INSERT OR IGNORE INTO assets(doc,kind,key) VALUES(?,?,?)', doc, kind, key);
-    const asset = s.one(
-      'SELECT id FROM assets WHERE doc=? AND kind=? AND key=?',
-      doc,
-      kind,
-      key
-    ).id;
+    const asset = ensureAsset(s, doc, kind, key);
     const old = s.one('SELECT * FROM versions WHERE asset=? ORDER BY number DESC LIMIT 1', asset);
     if (old?.hash === hash && !metadataChanged)
       return { id: asset, version: old.id, number: old.number };

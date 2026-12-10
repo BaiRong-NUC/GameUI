@@ -19,6 +19,35 @@
 .review-controls > hr {
   display: none;
 }
+.review-visibility[aria-pressed='false'] svg:last-child,
+.review-visibility[aria-pressed='true'] svg:first-child {
+  display: none;
+}
+.review-controls .review-tool {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: 6px;
+  color: #33374b;
+}
+.review-controls .review-tool svg {
+  width: 20px;
+  height: 20px;
+}
+.review-controls .review-tool[aria-pressed='true'] {
+  background: #e9f1ff;
+  color: #2878ff;
+}
+.review-board-entry.has-comments::after {
+  content: '';
+  flex: 0 0 12px;
+  height: 12px;
+  margin-inline: auto 10px;
+  background: #c4c4c4;
+  border-radius: 50% 50% 3px 50%;
+  transform: rotate(45deg);
+}
 @media (min-width: 1200px) {
   .review-top > strong {
     width: calc(var(--tree-width) - 44px);
@@ -85,6 +114,9 @@
 .review-surface .review-guide,
 .review-surface .review-selection {
   --red: #ff3471;
+}
+.review-selection.review-selection-slice {
+  border-style: dashed;
 }
 .review-guide::before,
 .review-guide::after {

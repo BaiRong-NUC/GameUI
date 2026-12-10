@@ -1,8 +1,9 @@
 import { signature } from '../identity/signature.js';
 import { el, button, time, modal, close } from '../shared/ui.js';
-import { actionMenu } from '../shared/action-menu.js';
 import { compare } from './comparison.js';
-import { canRemoveRelease, removeReleaseButton } from './release-removal.js';
+import { historyCardContent } from './history-card.js';
+import { releaseActions } from './release-actions.js';
+import { numberedReleaseName, releaseName } from './release-name.js';
 import { storageLabel, loadStorage } from './storage-usage.js';
 import { versionGraph } from './version-graph.js';
 
@@ -12,19 +13,12 @@ import { commitPreview } from './commit-preview.js';
 
 export function releaseRail(doc, row, user, project, selectRelease, loadDocs, viewBoard) {
   const rail = el('aside', null, 'branch-rail');
+  // The board inspector supplies a return-to-board action and lists versions newest first.
+  const inReview = Boolean(viewBoard);
+  if (inReview) rail.classList.add('history-rail');
   const head = el('header'),
     tree = el('div', null, 'branch-tree');
-  function actions(r, prefix) {
-    if (!canRemoveRelease(user, r, project)) return [];
-    const more = el('button', '···', 'branch-more');
-    more.type = 'button';
-    more.setAttribute('aria-label', `V${r.number} 版本操作`);
-    const menu = actionMenu(more, `${prefix}-release-${r.id}`);
-    const remove = removeReleaseButton(r, loadDocs);
-    remove.addEventListener('click', () => menu.hidePopover(), { capture: true });
-    menu.append(remove);
-    return [more, menu];
-  }
+  const actions = (r, prefix) => releaseActions(r, user, project, loadDocs, prefix);
   const key = `gameui:branch-order:${user.id}:${doc.id}`;
   let preferred = [];
   try {
@@ -62,29 +56,14 @@ export function releaseRail(doc, row, user, project, selectRelease, loadDocs, vi
     graph.select(row);
     loadStorage(sheet, doc.id);
   }
-  head.append(el('h2', '版本分支'), button('⤢ 展开', expand, 'expand-graph'));
-  function makeCard(node) {
-    const r = node.release,
-      parent = node.parent?.release;
-    const origin = parent
-      ? `源自 V${parent.number}`
-      : r.parentNumber === 0
-        ? '起始版本'
-        : '底本不可见';
-    const card = el('div', null, 'branch-card');
-    const pick = button('', () => selectRelease(r.id), 'branch-select');
-    pick.setAttribute(
-      'aria-label',
-      `V${r.number}，${origin}，${r.note || '未填写版本说明'}，${r.confirmed ? '已确认' : '草稿'}`
-    );
-    if (r.id === row.id) {
-      pick.setAttribute('aria-current', 'true');
-      card.classList.add('selected');
-    }
+  const expandButton = button('⤢ 展开', expand, 'expand-graph');
+  expandButton.title = '展开完整版本图';
+  head.append(el('h2', inReview ? '历史版本' : '版本分支'), expandButton);
+  function branchCardContent(r, origin) {
     const top = el('span', null, 'branch-title');
     const note = el('span', r.note || origin, 'branch-note');
     top.append(
-      el('strong', `V${r.number}`),
+      el('strong', numberedReleaseName(r)),
       note,
       el(
         'small',
@@ -98,23 +77,53 @@ export function releaseRail(doc, row, user, project, selectRelease, loadDocs, vi
       'branch-meta'
     );
     meta.append(storageLabel(r.id, 'timeline-storage'));
-    pick.append(top, meta);
-
+    return [top, meta];
+  }
+  function makeCard(node) {
+    const r = node.release,
+      parent = node.parent?.release;
+    const origin = parent
+      ? `源自 V${parent.number}`
+      : r.parentNumber === 0
+        ? '起始版本'
+        : '底本不可见';
+    const card = el('div', null, inReview ? 'history-card' : 'branch-card');
+    const pick = button('', () => selectRelease(r.id), 'branch-select');
+    pick.setAttribute(
+      'aria-label',
+      [
+        `V${r.number}`,
+        origin,
+        inReview ? releaseName(r) : r.displayName,
+        r.note || '未填写版本说明',
+        r.confirmed ? '已确认' : '草稿'
+      ]
+        .filter(Boolean)
+        .join('，')
+    );
+    if (r.id === row.id) {
+      pick.setAttribute('aria-current', 'true');
+      card.classList.add('selected');
+    }
+    pick.append(...(inReview ? historyCardContent(r) : branchCardContent(r, origin)));
     preview(pick, r, parent);
     card.append(pick, ...actions(r, 'rail'));
     return card;
   }
-  const list = el('div', null, 'branch-rows');
+  const list = el('div', null, inReview ? 'history-cards' : 'branch-rows');
   tree.append(list);
+  for (const node of layout.nodes.values()) cards.set(node.release.id, makeCard(node));
   function drawRail() {
+    if (inReview) {
+      list.replaceChildren(...doc.releases.map((r) => cards.get(r.id)));
+      return;
+    }
     const svg = railLines(layout.lanes, layout.nodes.get(row.number));
     list.replaceChildren(svg);
     list.style.setProperty('--track-width', svg.getAttribute('width') + 'px');
     for (const [i, path] of layout.lanes.entries())
       for (const node of path) {
-        const id = node.release.id;
-        if (!cards.has(id)) cards.set(id, makeCard(node));
-        const card = cards.get(id);
+        const card = cards.get(node.release.id);
         card.classList.toggle('lane-start', i > 0 && node === path[0]);
         list.append(card);
       }
@@ -149,7 +158,10 @@ export function releaseRail(doc, row, user, project, selectRelease, loadDocs, vi
       newCard.classList.add('selected');
       newCard.querySelector('.branch-select').setAttribute('aria-current', 'true');
       row = next;
-      list.querySelector('svg').replaceWith(railLines(layout.lanes, layout.nodes.get(row.number)));
+      if (!inReview)
+        list
+          .querySelector(':scope > svg')
+          .replaceWith(railLines(layout.lanes, layout.nodes.get(row.number)));
       updateBoardLink();
     }
   };

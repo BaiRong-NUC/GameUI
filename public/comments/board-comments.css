@@ -1,4 +1,6 @@
-﻿.pin,
+@import url('./review-comments.css');
+
+.pin,
 .comment-number,
 .annotation-heading strong::before {
   background: var(--comment-color);

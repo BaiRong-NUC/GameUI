@@ -47,7 +47,18 @@ export function measureRegion(overlay, board, selected, hovered, length, positio
   }
   if (selected) {
     const box = outline('review-selection', selected);
-    if (!target) {
+    const slice = selected.kind === 'slice' && selected.marked;
+    if (slice) box.classList.add('review-selection-slice');
+    if (!target && slice) {
+      const right = selected.x + selected.width,
+        bottom = selected.y + selected.height;
+      const x = selected.x + selected.width / 2,
+        y = selected.y + selected.height / 2;
+      if (selected.x > 0) distance('left', 0, selected.x, y);
+      if (right < board.width) distance('right', right, board.width, y);
+      if (selected.y > 0) distance('top', 0, selected.y, x);
+      if (bottom < board.height) distance('bottom', bottom, board.height, x);
+    } else if (!target) {
       box.append(
         el('b', length(selected.width), 'selection-width'),
         el('b', length(selected.height), 'selection-height')

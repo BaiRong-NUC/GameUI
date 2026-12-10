@@ -93,7 +93,7 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   })
     .png()
     .toBuffer();
-  async function upload(name, marked, prior) {
+  async function upload(name, marked, prior, secondBoardName) {
     const label = {
       layerId: 20,
       zOrder: 0,
@@ -179,10 +179,26 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
       designScale: { platform: 'ios', factor: 2 },
       artboards: [board]
     };
+    if (secondBoardName)
+      manifest.artboards.push({
+        id: '11',
+        name: secondBoardName,
+        x: 120,
+        y: 0,
+        width: 120,
+        height: 180,
+        preview: 'previews/b.png',
+        layers: [],
+        slices: marked
+          ? [{ ...board.slices[0], layerId: 31, name: '备用图标', file: 'slices/b.png' }]
+          : []
+      });
     const archive = Buffer.from(
       zipSync({
         'manifest.json': strToU8(JSON.stringify(manifest)),
         'previews/a.png': preview,
+        ...(secondBoardName && { 'previews/b.png': preview }),
+        ...(secondBoardName && marked && { 'slices/b.png': slice }),
         ...(marked && { 'slices/a.png': slice })
       })
     );
@@ -572,15 +588,21 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
     .locator('.pixel-loupe output')
     .getByText(/#38A8D0/)
     .waitFor();
+  await page.locator('.review-top').getByRole('button', { name: '标注', exact: true }).click();
   await page.getByRole('button', { name: '添加评论 (N)' }).click();
   await image.click();
-  await page.getByLabel('评论内容').fill('核对标题边距');
+  const composer = page.locator('.review-viewport .floating-comment-editor');
+  await composer.getByText('点评论').waitFor();
+  const draftText = composer.getByRole('textbox', { name: '评论内容' });
+  await draftText.fill('核对标题边距');
   await post(designer, `/releases/${first.id}/comments`, {
     data: { board: boardId, x: 1, y: 1, w: 0, h: 0, body: '另一位成员的标注' }
   });
+  await page.getByRole('button', { name: '定位第 1 条评论，分组创建人' }).waitFor();
+  assert.equal(await draftText.inputValue(), '核对标题边距');
+  await composer.getByRole('button', { name: '发送评论' }).click();
+  await composer.waitFor({ state: 'hidden' });
   await page.locator('.comment-body').getByText('另一位成员的标注').waitFor();
-  assert.equal(await page.getByLabel('评论内容').inputValue(), '核对标题边距');
-  await page.getByRole('button', { name: '发送评论' }).click();
   await page.locator('.comment-body').getByText('核对标题边距').waitFor();
   await page.getByRole('button', { name: '隐藏评论' }).click();
   assert.equal(await page.locator('.pins').isVisible(), false);
@@ -642,7 +664,7 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
     [6, 12]
   );
   await page.goto(`/?project=${project.id}&doc=${second.doc}`);
-  await page.getByRole('heading', { name: '设置', exact: true }).waitFor();
+  await page.locator('.review-surface').getByRole('img', { name: '设置', exact: true }).waitFor();
   const removal = `/api/documents/${second.doc}`;
   const { token } = await (await admin.request.get(removal + '/removal')).json();
   assert.ok((await admin.request.delete(removal, { data: { token } })).ok());
@@ -691,8 +713,7 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   const design = await (await admin.request.get(`/api/releases/${draft.id}`)).json();
   const board = design.items.find((item) => item.kind === 'board');
   await page.goto(`/?project=${project.id}&doc=${first.doc}&board=${board.id}`);
-  await page.getByRole('button', { name: '更多操作' }).click();
-  await page.getByRole('button', { name: '文件管理' }).click();
+  await page.getByRole('button', { name: '历史版本', exact: true }).click();
   const rail = inspector.locator('.branch-rail');
   await rail.getByText(/总占用 \d/).waitFor();
   await rail.getByRole('button', { name: /V1，起始版本/ }).click();
@@ -715,7 +736,108 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
     await rail.getByRole('button', { name: `删除 V${number}` }).click();
     await page.getByRole('dialog').getByRole('button', { name: '确认删除' }).click();
   }
-  await page.getByRole('heading', { name: '全部画板' }).waitFor();
+  await page.locator('.review-file').getByText('此设计文件暂无交付版本。').waitFor();
   assert.equal(new URL(page.url()).searchParams.has('board'), false);
+  assert.equal(new URL(page.url()).searchParams.get('doc'), String(first.doc));
+  await page.getByRole('button', { name: '返回项目画布' }).click();
+  await page.getByRole('heading', { name: '全部画板' }).waitFor();
+
+  await t.test('已打开的详情跟随画板菜单，固定历史书签保留交付快照', async () => {
+    const original = await upload('主画板', true, null, '备用板');
+    const latest = await upload('主画板', true, original, '备用板');
+    const documentUrl = `/?project=${project.id}&doc=${original.doc}`;
+    await page.goto(documentUrl);
+    const previewImage = (name) =>
+      page.locator('.review-surface').getByRole('img', { name, exact: true });
+    await previewImage('主画板').waitFor();
+    const originalId = new URL(page.url()).searchParams.get('board');
+    const manager = await admin.newPage();
+    manager.setDefaultTimeout(6500);
+    await manager.goto(`/?project=${project.id}`);
+    async function boardMenu(name, action) {
+      await manager.getByRole('button', { name: `${name} 的更多操作`, exact: true }).click();
+      await manager
+        .locator('.board-action-menu:popover-open')
+        .getByRole('button', { name: action, exact: true })
+        .click();
+    }
+    const dialog = manager.getByRole('dialog');
+    await boardMenu('主画板', '重命名');
+    await dialog.getByRole('textbox').fill('主画板定稿');
+    await dialog.getByRole('button', { name: '确定' }).click();
+    await previewImage('主画板定稿').waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('board'), originalId);
+
+    await boardMenu('主画板定稿', '移动至分组');
+    await manager
+      .getByRole('group', { name: '移动至分组' })
+      .getByRole('button', { name: 'Test', exact: true })
+      .click();
+    const reviewGroup = page
+      .locator('.review-tree details')
+      .filter({ has: page.locator('summary').filter({ hasText: group.name }) });
+    await reviewGroup.getByRole('button', { name: '主画板定稿', exact: true }).waitFor();
+    await page.goto(`${documentUrl}&tab=assets`);
+    await page
+      .locator('.slice-board-heading')
+      .getByRole('heading', { name: '主画板定稿' })
+      .waitFor();
+
+    await page.goto(`${documentUrl}&tab=layers`);
+    const picker = page.getByRole('combobox', { name: '画板', exact: true });
+    await picker.waitFor();
+    assert.deepEqual(await picker.locator('option').allTextContents(), ['主画板定稿', '备用板']);
+    const fallbackId = await picker.getByRole('option', { name: '备用板' }).getAttribute('value');
+    const historyLength = await page.evaluate(() => history.length);
+    await boardMenu('主画板定稿', '删除');
+    await dialog.getByRole('button', { name: '删除', exact: true }).click();
+    await page.waitForURL((url) => url.searchParams.get('board') === fallbackId);
+    assert.deepEqual(await picker.locator('option').allTextContents(), ['备用板']);
+    assert.equal(await picker.inputValue(), fallbackId);
+    assert.equal(await page.evaluate(() => history.length), historyLength);
+    await page.goBack();
+    await page.getByRole('heading', { name: '备用图标', exact: true }).waitFor();
+    assert.deepEqual(await page.locator('.slice-board-heading h3').allTextContents(), ['备用板']);
+    const visibleZip = await page
+      .getByRole('link', { name: '下载可见切图（1）' })
+      .getAttribute('href');
+    const archive = await admin.request.get(visibleZip);
+    assert.ok(archive.ok());
+    assert.deepEqual(
+      Object.keys(unzipSync(await archive.body())).map((file) => path.basename(file)),
+      ['b.png']
+    );
+
+    await page.goto(`${documentUrl}&board=${originalId}`);
+    await previewImage('备用板').waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('board'), fallbackId);
+    const historical = await (await admin.request.get(`/api/releases/${original.id}`)).json();
+    const historicalBoard = historical.items.find((b) => b.kind === 'board' && b.name === '主画板');
+    const bookmark = `${documentUrl}&board=${historicalBoard.id}&version=${original.id}`;
+    await page.goto(bookmark);
+    await previewImage('主画板').waitFor();
+    await page.getByRole('button', { name: '历史版本', exact: true }).click();
+    await inspector.getByRole('button', { name: /V2，源自 V1/ }).click();
+    await previewImage('备用板').waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('version'), String(latest.id));
+
+    await page.goto(bookmark + '&tab=compare');
+    await page.getByRole('combobox', { name: '交付版本' }).selectOption(String(latest.id));
+    const link = page.getByRole('link', { name: '查看 V2 画板' });
+    await link.waitFor();
+    assert.equal(new URL(await link.getAttribute('href')).searchParams.get('board'), fallbackId);
+    await link.click();
+    await previewImage('备用板').waitFor();
+
+    await boardMenu('备用板', '删除');
+    await dialog.getByRole('button', { name: '删除', exact: true }).click();
+    await page.getByRole('heading', { name: '全部画板' }).waitFor();
+    assert.equal(new URL(page.url()).searchParams.has('doc'), false);
+    await page.goto(documentUrl);
+    await page.getByRole('heading', { name: '全部画板' }).waitFor();
+    await page.goto(bookmark);
+    await previewImage('主画板').waitFor();
+    await manager.close();
+  });
   assert.deepEqual(errors, []);
 });

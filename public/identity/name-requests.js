@@ -55,11 +55,29 @@ export async function nameInbox(refresh, admin) {
       const card = el('article', null, 'name-inbox');
       card.append(
         el('small', `${update.project} · ${time(update.created)}`, 'muted'),
-        el('h3', `${update.sender} 更新了「${update.title}」`)
+        el(
+          'h3',
+          update.board
+            ? `${update.sender} 请你查看画板「${update.boardName}」`
+            : `${update.sender} 更新了「${update.title}」`
+        )
       );
+      if (update.board) card.append(el('small', update.title, 'muted'));
+      if (update.note) {
+        const note = el('p', update.note);
+        note.style.whiteSpace = 'pre-wrap';
+        note.style.overflowWrap = 'anywhere';
+        card.append(note);
+      }
       if (update.canView) {
-        const link = el('a', '查看设计');
-        link.href = `?project=${update.pid}&doc=${update.doc}&version=${update.release}`;
+        const link = el('a', update.board ? '查看画板' : '查看设计');
+        const params = new URLSearchParams({
+          project: update.pid,
+          doc: update.doc,
+          version: update.release
+        });
+        if (update.board) params.set('board', update.board);
+        link.href = `?${params}`;
         card.append(link);
       } else card.append(el('small', '交付确认后可查看设计', 'muted'));
       body.append(card);

@@ -1,0 +1,107 @@
+.canvas-files .board-action-menu {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  width: min(212px, calc(100vw - 12px));
+  max-height: calc(100dvh - 12px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 5px;
+  border: 1px solid #dce1e9;
+  border-radius: 8px;
+  background: white;
+  color: #283346;
+  box-shadow: 0 6px 24px #192a4326;
+}
+.file-pane.canvas-files .board-action-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #263346;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.file-pane.canvas-files
+  .board-action-menu
+  button:is(:hover, :focus-visible, [aria-expanded='true']):enabled {
+  background: #f2f3f5;
+  color: #20242b;
+}
+.file-pane.canvas-files .board-action-menu button:focus-visible {
+  outline: 2px solid #5683c8;
+  outline-offset: -2px;
+}
+.file-pane.canvas-files .board-action-menu button:disabled {
+  color: #969daa;
+  cursor: not-allowed;
+}
+.board-action-menu hr {
+  margin: 4px 2px;
+  border: 0;
+  border-top: 1px solid #e5e8ed;
+}
+.board-action-menu kbd {
+  margin-inline-start: auto;
+  color: #757e8b;
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.file-pane.canvas-files .board-action-menu button:is(.board-delete, .danger-action):enabled {
+  color: #df3546;
+}
+.file-pane.canvas-files .board-action-menu :is(.board-delete, .danger-action):enabled:hover {
+  background: #f2f3f5;
+}
+.board-action-branch {
+  display: flex;
+}
+.board-action-menu .has-submenu::after {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-block-start: 1.5px solid;
+  border-inline-end: 1.5px solid;
+  transform: rotate(45deg);
+}
+.file-pane.canvas-files .board-action-menu .board-action-expand {
+  width: 32px;
+  flex: none;
+  justify-content: center;
+}
+.board-action-submenu .board-group-tip {
+  margin: 6px 10px;
+  color: #637083;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.file-pane.canvas-files .board-action-menu .board-action-back {
+  display: none;
+}
+dialog:has(.board-name-dialog) .plugin-download {
+  display: none;
+}
+.board-name-dialog .field input {
+  width: 100%;
+}
+@media (max-width: 600px) {
+  .file-pane.canvas-files .board-action-menu button {
+    min-height: 40px;
+  }
+  .file-pane.canvas-files .board-action-menu .board-action-back {
+    display: flex;
+    color: #375b88;
+  }
+}

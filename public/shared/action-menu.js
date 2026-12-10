@@ -10,9 +10,11 @@ function position(menu) {
   const top =
     below + menu.offsetHeight <= innerHeight - gap ? below : rect.top - menu.offsetHeight - gap;
   const left =
-    menu.dataset.align === 'center'
-      ? rect.left + (rect.width - menu.offsetWidth) / 2
-      : rect.right - menu.offsetWidth;
+    menu.dataset.align === 'start'
+      ? rect.left
+      : menu.dataset.align === 'center'
+        ? rect.left + (rect.width - menu.offsetWidth) / 2
+        : rect.right - menu.offsetWidth;
   menu.style.left = `${Math.max(gap, Math.min(left, width - menu.offsetWidth - gap))}px`;
   menu.style.top = `${Math.max(gap, Math.min(top, innerHeight - menu.offsetHeight - gap))}px`;
 }

@@ -1,3 +1,4 @@
+import { openReviewPanel } from './canvas-sidebar.js';
 import { uploadLegacy } from './legacy-upload.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -73,6 +74,8 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
       await dialog.getByText('预计移除 0 个画板、0 张切图').waitFor();
       await click(artist, '确认保存草稿');
     }
+    await artist.locator('.review-surface').waitFor();
+    await openReviewPanel(artist, '图层与切图');
     await artist.getByText('● 草稿待确认').waitFor();
     await click(artist, first ? '确认交付 V1' : '确认交付 V2');
     await artist.getByRole('dialog').getByRole('heading', { name: '交付明细' }).waitFor();
@@ -165,7 +168,7 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
   await layer.click();
   await dev.screenshot({ path: path.join(dir, 'board.png') });
   await checkCommentNavigation({ admin, artist, dev, dir, click });
-  await click(dev, '交付记录');
+  await openReviewPanel(dev, '版本比较');
   await dev.getByRole('heading', { name: 'V1 · 变更前' }).waitFor();
   await dev.waitForFunction(
     () =>
@@ -175,7 +178,7 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
       )
   );
   await dev.screenshot({ path: path.join(dir, 'compare.png') });
-  await click(dev, '素材库');
+  await openReviewPanel(dev, '源稿与素材');
   await dev.getByRole('checkbox').first().check();
   await dev.getByRole('checkbox').nth(1).check();
   const [download] = await Promise.all([
@@ -242,19 +245,11 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
   }
   await click(dev, '返回最新版 V2');
   await dev.getByText(/当前最新版 V2/).waitFor();
-  await click(dev, '画板检查');
-  const headerPositions = () =>
-    dev.locator('.file-heading h1, .content > .tabs').evaluateAll((elements) =>
-      elements.map((element) => {
-        const { x, y } = element.getBoundingClientRect();
-        return [x, y + window.scrollY];
-      })
-    );
-  const boardPositions = await headerPositions();
-  for (const tab of ['素材库', '交付记录']) {
-    await click(dev, tab);
-    assert.deepEqual(await headerPositions(), boardPositions, `${tab}的文件标题和页签应与画板对齐`);
-  }
+  await openReviewPanel(dev, '图层与切图');
+  await openReviewPanel(dev, '版本比较');
+  await dev.reload();
+  await dev.locator('.review-shell .diff-groups').waitFor();
+  assert.equal(await dev.locator('.file-heading').count(), 0);
   await dev.getByRole('button', { name: '修改 1', exact: true }).click();
   await dev.screenshot({ path: path.join(dir, 'release.png') });
   await checkBrowserCorrections({ admin, artist, dev, dir, click, files });

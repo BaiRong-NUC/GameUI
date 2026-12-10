@@ -1,3 +1,4 @@
+import { openReviewPanel } from './canvas-sidebar.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -46,6 +47,7 @@ test('图标画布透明扩边、中心点和版本导出', async (t) => {
   const page = await ctx.newPage();
   page.setDefaultTimeout(7000);
   await page.goto(`/?project=${project.id}&doc=${original.doc}`);
+  await openReviewPanel(page, '图层与切图');
   await page.locator('.surface img').click();
   await page.locator('.overlay .center-guides').waitFor();
   const click = (name) => page.getByRole('button', { name, exact: true }).click();
@@ -123,7 +125,7 @@ test('图标画布透明扩边、中心点和版本导出', async (t) => {
       ['--center-x', '--center-y'].map((key) => node.style.getPropertyValue(key))
     );
   assert.deepEqual([posX, posY], ['12%', '20%']);
-  await click('素材库');
+  await openReviewPanel(page, '源稿与素材');
   const card = page.locator('.asset-grid .asset-card');
   const file = await card.getByRole('link', { name: '下载', exact: true }).getAttribute('href');
   const bytes = await (await ctx.request.get(file)).body();
@@ -167,7 +169,7 @@ test('图标画布透明扩边、中心点和版本导出', async (t) => {
     await page.locator('.slice-editor form').waitFor();
   }
   await saveSlice();
-  await click('素材库');
+  await openReviewPanel(page, '源稿与素材');
   await card.getByText('素材 V2').waitFor();
   const stale = await ctx.request.post(file.replace(/\/file$/, '/canvas'), {
     data: {
@@ -249,6 +251,7 @@ test('图标画布透明扩边、中心点和版本导出', async (t) => {
     }
   });
   await page.goto(`/?project=${project.id}&doc=${imported.doc}&version=${imported.id}&tab=board`);
+  await openReviewPanel(page, '图层与切图');
   await page.locator('.surface img').click();
   const active = page.getByRole('button', { name: '紧贴切图 · 中心标记', pressed: true });
   await active.waitFor();

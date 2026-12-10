@@ -1,0 +1,199 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdtempDisposable } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { chromium } from 'playwright-core';
+import { service } from './service.js';
+import { boardMoveFixture } from './scope-fixture.js';
+
+test('指定成员的画板通知、草稿撤权、去重和收件箱直达', async (t) => {
+  const data = await mkdtempDisposable(path.join(tmpdir(), 'gameui-board-notify-'));
+  const server = service(data.path);
+  t.after(async () => {
+    await server.stop();
+    await data.remove();
+  });
+  await server.start();
+  const browser = await chromium.launch(
+    process.env.GAMEUI_BROWSER
+      ? { executablePath: process.env.GAMEUI_BROWSER }
+      : { channel: 'msedge' }
+  );
+  t.after(() => browser.close());
+  const context = () => browser.newContext({ baseURL: server.url });
+  const admin = await context();
+  const post = async (who, route, options = {}) => {
+    const res = await who.request.post('/api' + route, options);
+    assert.ok(res.ok(), await res.text());
+    return res.json();
+  };
+  const inbox = async (user) => (await user.request.get('/api/me/design-updates')).json();
+  await post(admin, '/setup', { data: { name: '通知管理员', password: randomUUID() } });
+  const project = await post(admin, '/projects', { data: { name: '通知验收' } });
+  const other = await post(admin, '/projects', { data: { name: '其他项目' } });
+  const base = `/projects/${project.id}`;
+  async function member(name, role, pid = project.id) {
+    const who = await context();
+    const { token } = await post(admin, `/projects/${pid}/invites`, { data: { role } });
+    await post(who, `/invites/${token}/accept`, { data: { name, password: randomUUID() } });
+    const { user } = await (await who.request.get('/api/session')).json();
+    return { who, id: user.id };
+  }
+  const artist = await member('美术甲', 'designer');
+  const dev = await member('研发乙', 'developer');
+  const viewer = await member('访客丙', 'viewer');
+  const outsider = await member('外部成员', 'designer', other.id);
+  const { pack, original } = await boardMoveFixture();
+  const release = await post(admin, base + '/import', {
+    multipart: {
+      note: '草稿',
+      archive: {
+        name: 'notify.zip',
+        mimeType: 'application/zip',
+        buffer: Buffer.from(pack(['A', 'B'], 'A', original, 'full'))
+      }
+    }
+  });
+  const roster = await (await admin.request.get('/api' + base)).json();
+  const listDocs = async () =>
+    (await admin.request.get('/api' + base + '/documents?canvas=1')).json();
+  let [doc] = await listDocs();
+  const board = doc.boards.find((b) => b.name === 'B');
+  const payload = {
+    release: release.id,
+    doc: doc.id,
+    board: board.id,
+    note: '草稿附言',
+    recipients: [artist.id],
+    requestId: randomUUID().replaceAll('-', '')
+  };
+  const send = (who, data, route = base) =>
+    who.request.post(`/api${route}/board-notifications`, { data });
+  const sender = await admin.newPage();
+  const peer = await artist.who.newPage();
+  await Promise.all([sender.goto('/'), peer.goto('/')]);
+  await sender.getByRole('button', { name: '信箱', exact: true }).waitFor();
+  const open = () =>
+    sender.evaluate(
+      async ([p, d, b]) =>
+        (await import('/project-files/board-notify.js')).notifyBoardMembers(p, d, b),
+      [roster, doc, board]
+    );
+  await open();
+  assert.equal(await sender.getByRole('checkbox', { name: '研发乙' }).isDisabled(), true);
+  assert.equal(await sender.getByRole('checkbox', { name: '通知管理员' }).count(), 0);
+  assert.equal(await sender.getByRole('checkbox', { name: '外部成员' }).count(), 0);
+  assert.equal(await sender.getByRole('button', { name: '发送通知' }).isEnabled(), false);
+  await sender.getByRole('button', { name: '取消' }).click();
+  for (const [who, data, route, status] of [
+    [admin, { ...payload, recipients: [artist.id, dev.id] }, base, 403],
+    [admin, { ...payload, recipients: [outsider.id] }, base, 403],
+    [admin, { ...payload, recipients: [] }, base, 400],
+    [admin, { ...payload, board: 999999 }, base, 404],
+    [admin, payload, `/projects/${other.id}`, 404],
+    [viewer.who, payload, base, 403],
+    [dev.who, payload, base, 403],
+    [outsider.who, payload, base, 403]
+  ])
+    assert.equal((await send(who, data, route)).status(), status);
+  assert.deepEqual(await inbox(artist.who), []);
+  assert.equal((await send(admin, payload)).status(), 200);
+  assert.equal((await send(admin, payload)).status(), 200);
+  assert.equal((await send(admin, { ...payload, note: '内容改变' })).status(), 409);
+  assert.equal((await inbox(artist.who)).length, 1);
+  const role = async (role) =>
+    assert.ok(
+      (await admin.request.patch(`/api${base}/members/${artist.id}`, { data: { role } })).ok()
+    );
+  await role('viewer');
+  assert.deepEqual(await inbox(artist.who), []);
+  assert.equal((await artist.who.request.get('/api/releases/' + release.id)).status(), 403);
+  await role('designer');
+  await post(admin, `/releases/${release.id}/confirm`, { data: {} });
+  [doc] = await listDocs();
+
+  await peer.getByRole('button', { name: '信箱', exact: true }).click();
+  await peer.getByText('草稿附言').waitFor();
+  await open();
+  await sender.getByRole('checkbox', { name: '美术甲' }).check();
+  await sender.getByRole('checkbox', { name: '研发乙' }).check();
+  const note = '请查看第二张画板\n<修改说明>';
+  await sender.getByRole('textbox', { name: '附言（选填）' }).fill(note);
+  await sender.getByRole('button', { name: '发送通知' }).click();
+  await sender.getByText('画板通知已发送给 2 位成员').waitFor();
+  const card = peer.locator('.workspace-inbox article').filter({ hasText: '请查看第二张画板' });
+  await card.getByRole('link', { name: '查看画板' }).click({ timeout: 10000 });
+  await peer.locator('.review-surface > img[alt="B"]').waitFor();
+  const params = new URL(peer.url()).searchParams;
+  for (const [key, value] of Object.entries({
+    project: project.id,
+    doc: doc.id,
+    version: release.id,
+    board: board.id
+  }))
+    assert.equal(params.get(key), String(value));
+  assert.deepEqual(
+    (await inbox(dev.who)).map((n) => [n.boardName, n.note]),
+    [['B', note]]
+  );
+  assert.deepEqual(await inbox(viewer.who), []);
+  assert.deepEqual(await inbox(outsider.who), []);
+  assert.equal((await send(viewer.who, payload)).status(), 403);
+  const plain = {
+    ...payload,
+    recipients: [viewer.id, viewer.id],
+    requestId: randomUUID().replaceAll('-', '')
+  };
+  delete plain.note;
+  assert.equal((await send(dev.who, plain)).status(), 200);
+  assert.deepEqual(
+    (await inbox(viewer.who)).map((n) => [n.sender, n.note]),
+    [['研发乙', '']]
+  );
+
+  await t.test('弹窗打开后软删画板会拒绝新通知，已发送的历史通知仍可追溯', async () => {
+    const before = await inbox(artist.who);
+    const historicalUrl = peer.url();
+    await open();
+    await sender.getByRole('checkbox', { name: '美术甲' }).check();
+    await sender.getByRole('textbox', { name: '附言（选填）' }).fill('过期弹窗的新通知');
+    const deleted = await admin.request.put(`/api${base}/canvas-boards`, {
+      data: { ids: [board.id], action: 'delete' }
+    });
+    assert.ok(deleted.ok(), await deleted.text());
+    assert.deepEqual(
+      (await listDocs())[0].boards.map((b) => b.name),
+      ['A']
+    );
+    const [response] = await Promise.all([
+      sender.waitForResponse((res) => res.url().endsWith('/board-notifications')),
+      sender.getByRole('button', { name: '发送通知' }).click()
+    ]);
+    assert.equal(response.status(), 404);
+    await sender.getByRole('dialog').getByText('画板已从画布移除，请刷新后重新选择').waitFor();
+    assert.equal((await send(admin, payload)).status(), 200);
+    assert.deepEqual(await inbox(artist.who), before);
+
+    const newer = await post(admin, base + '/import', {
+      multipart: {
+        doc: String(doc.id),
+        base: String(release.id),
+        note: '后续交付',
+        archive: {
+          name: 'next.zip',
+          mimeType: 'application/zip',
+          buffer: Buffer.from(pack(['A'], 'A', original, 'full'))
+        }
+      }
+    });
+    assert.notEqual(newer.id, release.id);
+    await peer.goto(historicalUrl);
+    await peer.locator('.review-surface > img[alt="B"]').waitFor();
+    assert.equal(new URL(peer.url()).searchParams.get('version'), String(release.id));
+  });
+
+  assert.ok((await admin.request.delete(`/api${base}/members/${dev.id}`)).ok());
+  assert.deepEqual(await inbox(dev.who), []);
+});

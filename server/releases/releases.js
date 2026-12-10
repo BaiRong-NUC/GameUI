@@ -5,6 +5,10 @@ import { documentStorage } from './storage-usage.js';
 import { fillLegacyBoardFrames } from './partial-boards.js';
 
 export function installReleases(app, s, c) {
+  s.transaction(() => {
+    if (!s.all('PRAGMA table_info(releases)').some((column) => column.name === 'displayName'))
+      s.run('ALTER TABLE releases ADD COLUMN displayName TEXT');
+  });
   s.run(`CREATE TABLE IF NOT EXISTS release_storage(release INTEGER PRIMARY KEY REFERENCES releases ON DELETE CASCADE,
     addedBytes INTEGER NOT NULL, draftWrites TEXT)`);
   app.get('/api/documents/:did/storage', (req, res) => {
@@ -30,6 +34,18 @@ export function installReleases(app, s, c) {
       comparisonBase: prior ? { id: prior.id, number: prior.number } : null,
       summary
     });
+  });
+  app.patch('/api/releases/:id', (req, res) => {
+    const displayName = s.transaction(() => {
+      const { row } = c.managedRelease(req, req.params.id, '重命名');
+      const name = text(req.body?.displayName, '版本名称');
+      if ((req.body.previous ?? null) !== row.displayName)
+        reject(409, '版本名称已变更，请刷新后重试');
+      if (row.displayName !== name)
+        s.run('UPDATE releases SET displayName=? WHERE id=?', name, row.id);
+      return name;
+    });
+    res.json({ displayName });
   });
   app.post('/api/releases/:id/confirm', (req, res) => {
     s.transaction(() => {

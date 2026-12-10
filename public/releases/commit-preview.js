@@ -1,6 +1,7 @@
 ﻿import { api, el, time } from '../shared/ui.js';
 import { signature } from '../identity/signature.js';
 import { releaseChanges } from './comparison.js';
+import { numberedReleaseName } from './release-name.js';
 
 export function commitPreview(current) {
   const counts = new Map();
@@ -54,7 +55,7 @@ export function commitPreview(current) {
       tip.setAttribute('role', 'tooltip');
       const head = el('div', null, 'commit-preview-meta');
       head.append(
-        el('strong', `V${release.number}`),
+        el('strong', numberedReleaseName(release)),
         el('span', signature(release.authorName, release.authorRemoved)),
         el('time', time(release.created))
       );

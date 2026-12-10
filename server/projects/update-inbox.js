@@ -1,4 +1,6 @@
 import { reject } from '../infra/storage.js';
+import { canReadUpdate } from './board-notifications.js';
+export { canReadUpdate };
 
 export function installUpdateInbox(app, s, access) {
   s.run(`CREATE TABLE IF NOT EXISTS design_updates(job TEXT PRIMARY KEY, sender INTEGER NOT NULL,
@@ -53,16 +55,20 @@ export function installUpdateInbox(app, s, access) {
       s
         .all(
           `SELECT p.name project,p.id pid,d.name title,d.id doc,r.id release,r.confirmed,
-      u.name sender,n.created,m.role,l.uid lead FROM design_recipients a JOIN design_updates n USING(job)
+      u.name sender,n.created,m.role,l.uid lead,b.board,b.note,
+      CASE WHEN b.board IS NOT NULL THEN (SELECT json_extract(i.value,'$.name') FROM json_each(r.items) i
+        WHERE json_extract(i.value,'$.id')=b.board AND json_extract(i.value,'$.kind')='board' LIMIT 1) END boardName
+      FROM design_recipients a JOIN design_updates n USING(job) LEFT JOIN board_notifications b USING(job)
       JOIN releases r ON r.id=n.release JOIN documents d ON d.id=r.doc JOIN projects p ON p.id=d.pid
       JOIN members m ON m.pid=p.id AND m.uid=a.uid LEFT JOIN project_leads l ON l.pid=m.pid AND l.uid=m.uid
       JOIN users u ON u.id=n.sender WHERE a.uid=? ORDER BY n.created DESC,n.rowid DESC`,
           req.user.id
         )
-        .map(({ confirmed, role, lead, ...row }) => ({
-          ...row,
-          canView: !!(confirmed || req.user.admin || lead || ['owner', 'designer'].includes(role))
-        }))
+        .flatMap(({ confirmed, role, lead, board, boardName, note, ...row }) => {
+          const canView = canReadUpdate(confirmed, req.user.admin, lead, role);
+          if (board == null) return [{ ...row, canView }];
+          return canView && boardName != null ? [{ ...row, canView, board, boardName, note }] : [];
+        })
     );
   });
 }

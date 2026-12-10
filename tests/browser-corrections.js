@@ -1,3 +1,4 @@
+import { openReviewPanel } from './canvas-sidebar.js';
 import { openLegacyImport } from './legacy-upload.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -5,7 +6,7 @@ import path from 'node:path';
 import { unzipSync, strFromU8 } from 'fflate';
 
 export async function checkBrowserCorrections({ admin, artist, dev, dir, click, files }) {
-  await click(artist, '素材库');
+  await openReviewPanel(artist, '源稿与素材');
   const card = artist
     .locator('.asset-card')
     .filter({ has: artist.getByText('修改', { exact: true }) });
@@ -29,10 +30,10 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
   await artist.screenshot({ path: path.join(dir, 'history.png') });
   await click(artist, '返回最新版 V2');
   assert.equal(await artist.getByRole('button', { name: /导入新版|新增设计文件/ }).count(), 0);
-  await click(artist, '画板检查');
+  await openReviewPanel(artist, '图层与切图');
   assert.equal(await artist.getByRole('button', { name: '挂接普通切图包' }).count(), 0);
   await dev.reload();
-  await click(dev, '画板检查');
+  await openReviewPanel(dev, '图层与切图');
   const [unity] = await Promise.all([
     dev.waitForEvent('download'),
     dev.getByRole('link', { name: '导出 Unity 布局' }).click()
@@ -50,10 +51,14 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
       .waitFor();
     await artist.getByLabel('独立设计文件').setInputFiles(files.source);
     await click(artist, '导入为草稿');
+    await artist.locator('.review-surface').waitFor();
+    await openReviewPanel(artist, '源稿与素材');
     await artist.getByText('● 草稿待确认').waitFor();
-    await artist.getByRole('heading', { name: path.basename(files.source), exact: true }).waitFor();
+    await artist
+      .getByRole('heading', { name: path.basename(files.source), level: 1, exact: true })
+      .waitFor();
     await artist.screenshot({ path: path.join(dir, 'standalone.png') });
-    await click(artist, '素材库');
+    await openReviewPanel(artist, '源稿与素材');
     assert.equal(await artist.getByRole('button', { name: '编辑源稿附件' }).count(), 0);
     await click(artist, '确认交付 V1');
     await artist.getByLabel('版本说明').fill('独立 PSD 入库');

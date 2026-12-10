@@ -1,12 +1,6 @@
 import { signature } from '../identity/signature.js';
 import { apiUrl, api, el, button, link, modal, time, image, select } from '../shared/ui.js';
-import {
-  assetUrl,
-  standaloneImage,
-  archiveBoard,
-  archivePreview,
-  sliceBoards
-} from './asset-info.js';
+import { assetUrl, standaloneImage, archiveBoard, archivePreview } from './asset-info.js';
 import { boardPacks } from '../releases/packs.js';
 
 function assetCard(row, item, permissions, change, onPick, openSlice, picked = false) {
@@ -52,12 +46,13 @@ function assetCard(row, item, permissions, change, onPick, openSlice, picked = f
   return card;
 }
 
-export function assetView(parent, row, permissions, versionPicker, openSlice, userId) {
+export function assetView(parent, row, boards, permissions, versionPicker, openSlice, userId) {
   const changes = new Map();
   for (const type of ['added', 'changed'])
     for (const item of row.summary[type]) changes.set(item.id, type);
-  const boards = sliceBoards(row.items);
-  const slices = row.items.filter((item) => item.kind === 'slice');
+  const boardNames = new Map(boards.map((board) => [board.key, board.name]));
+  const allSlices = row.items.filter((item) => item.kind === 'slice');
+  const slices = allSlices.filter((item) => boardNames.has(item.board));
   const sources = row.items.filter((item) => ['source', 'archive'].includes(item.kind));
   if (sources.length) {
     const section = el('section', null, 'asset-sources');
@@ -104,7 +99,6 @@ export function assetView(parent, row, permissions, versionPicker, openSlice, us
   parent.append(header, groups);
 
   const picked = new Set();
-  const boardNames = new Map(boards.map((board) => [board.key, board.name]));
   const searchable = new Map(
     slices.map((item) => [
       item.id,
@@ -117,15 +111,18 @@ export function assetView(parent, row, permissions, versionPicker, openSlice, us
     const eligible = visible.filter((item) => !item.hidden);
     const ids = picked.size ? [...picked] : eligible.map((item) => item.id);
     batch.hidden = !ids.length;
-    batch.href =
-      archive + (filter.value === 'all' && !picked.size && !query ? '' : '?ids=' + ids.join(','));
+    const fullArchive =
+      filter.value === 'all' && !picked.size && !query && slices.length === allSlices.length;
+    batch.href = archive + (fullArchive ? '' : '?ids=' + ids.join(','));
     batch.textContent = picked.size
       ? `下载所选 ${picked.size} 张`
       : query
         ? `下载匹配切图（${ids.length}）`
         : filter.value === 'changes'
           ? `导出变更切图（${ids.length}）`
-          : `下载交付 V${row.number} 切图包`;
+          : fullArchive
+            ? `下载交付 V${row.number} 切图包`
+            : `下载可见切图（${ids.length}）`;
   }
   function onPick(id, checked) {
     if (checked) picked.add(id);

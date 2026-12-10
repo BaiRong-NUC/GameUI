@@ -73,11 +73,39 @@
   max-width: 1860px;
   margin: auto;
 }
-.content:has(> .file-heading) {
-  padding: 18px clamp(14px, 1.8vw, 32px) 20px;
+.review-shell.review-file {
+  --forest: var(--blue);
+  --ink: var(--text);
+  --line: var(--rule);
+  --muted: #687385;
+  display: flex;
+  flex-direction: column;
+  background: white;
 }
-html:has(.file-heading) {
-  scrollbar-gutter: stable;
+.review-file .review-top {
+  min-height: 52px;
+  flex-shrink: 0;
+  overflow-x: auto;
+}
+.review-file .review-top h1 {
+  font-size: 16px;
+  letter-spacing: normal;
+  min-width: 4em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.review-file-content {
+  padding: 16px clamp(12px, 2vw, 32px) 24px;
+  overflow: auto;
+  flex: 1;
+}
+.review-file-body {
+  margin-top: 12px;
+}
+.review-file-empty {
+  margin: 8vh 0 16px;
+  color: var(--muted);
 }
 .tabs {
   display: flex;

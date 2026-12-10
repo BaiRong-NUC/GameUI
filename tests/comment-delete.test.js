@@ -53,7 +53,7 @@ test('交付标注评论删除权限', async (t) => {
   const db = new DatabaseSync(path.join(data, 'studio.sqlite'));
   try {
     // Reproduce the original comments table before posting through the HTTP API.
-    db.exec(`DROP TABLE comments;
+    db.exec(`DROP TABLE comment_reads; DROP TABLE comment_replies; DROP TABLE comments;
       CREATE TABLE comments(id INTEGER PRIMARY KEY,release INTEGER REFERENCES releases,board INTEGER REFERENCES assets,uid INTEGER REFERENCES users,body TEXT,x REAL,y REAL,w REAL,h REAL,created TEXT NOT NULL)`);
     // Project owner cannot be assigned by the role editor. Seed that role independently of users.admin.
     db.prepare("UPDATE members SET role='owner' WHERE pid=? AND uid=?").run(pid, peer.id);
@@ -108,6 +108,85 @@ test('交付标注评论删除权限', async (t) => {
     );
   });
   const recent = await post('author', current, '新版作者标注');
+  const inbox = (user) => request(user, 'GET', '/me/design-updates');
+  await t.test('@评论与回复复用画板收件箱，按完整姓名去重并随评论删除', async () => {
+    const body = '请 @author 核对。@author @peer';
+    const id = await post('peer', first.id, body);
+    const [notification] = await inbox('author');
+    assert.deepEqual(
+      [notification.release, notification.board, notification.note],
+      [first.id, board, body]
+    );
+    assert.equal((await inbox('author')).length, 1);
+    assert.deepEqual(await inbox('peer'), []);
+    assert.deepEqual(await inbox('admin'), []);
+    const reply = '邮箱 work@peer.com；@peerExtra，@peer 已核对';
+    await request('author', 'POST', `${comments(first.id)}/${id}/replies`, { body: reply }, 201);
+    assert.deepEqual(
+      (await inbox('peer')).map((n) => n.note),
+      [reply]
+    );
+    await request(
+      'author',
+      'POST',
+      `${comments(first.id)}/${id}/replies`,
+      { body: 'work@peer.com @peerExtra' },
+      201
+    );
+    assert.equal((await inbox('peer')).length, 1);
+    await remove('peer', first.id, id);
+    assert.deepEqual(await inbox('peer'), []);
+    assert.deepEqual(await inbox('author'), []);
+  });
+  await t.test('回复和阅读状态按成员与交付隔离，刷新、重启和删除后保持一致', async () => {
+    const id = await post('author', first.id, '旧交付的讨论');
+    const threadPath = `${comments(first.id)}/${id}`;
+    const load = async (user) =>
+      (await request(user, 'GET', comments(first.id) + '?threads=1')).find((c) => c.id === id);
+    assert.equal((await load('author')).isRead, true);
+    assert.equal((await load('peer')).isRead, false);
+    await request('peer', 'PUT', threadPath + '/read', { read: true, uid: author.id });
+    assert.equal((await load('peer')).isRead, true);
+    assert.equal((await load('admin')).isRead, false);
+    await request('peer', 'POST', threadPath + '/replies', { body: '  ' }, 400);
+    await request('peer', 'POST', `${comments(current)}/${id}/replies`, { body: '跨交付' }, 404);
+    await request('anon', 'POST', threadPath + '/replies', { body: '回复' }, 401);
+    const reply = await request(
+      'peer',
+      'POST',
+      threadPath + '/replies',
+      { body: ' 已核对 ', uid: author.id },
+      201
+    );
+    // A read receipt for the original message must not swallow a concurrent reply.
+    await request('author', 'PUT', threadPath + '/read', { read: true, lastReply: 0 });
+    assert.equal((await load('author')).isRead, false);
+    assert.equal((await load('peer')).isRead, true);
+    const seen = { read: true, lastReply: reply.id };
+    await request('author', 'PUT', `${comments(first.id)}/${keep}/read`, seen, 400);
+    await request('author', 'PUT', threadPath + '/read', seen);
+    await request('author', 'PUT', threadPath + '/read', { read: false });
+    await server.stop();
+    await server.start();
+    const saved = await load('author');
+    assert.equal(saved.isRead, false);
+    assert.deepEqual(
+      saved.replies.map((r) => [r.id, r.uid, r.body]),
+      [[reply.id, peer.id, '已核对']]
+    );
+    await remove('author', first.id, id);
+    assert.equal(await load('peer'), undefined);
+    const database = new DatabaseSync(path.join(data, 'studio.sqlite'));
+    try {
+      for (const table of ['comment_replies', 'comment_reads'])
+        assert.equal(
+          database.prepare(`SELECT count(*) AS n FROM ${table} WHERE comment=?`).get(id).n,
+          0
+        );
+    } finally {
+      database.close();
+    }
+  });
   const retained = await post('author', current, '移除成员后保留');
   const protectedRows = await list('admin', current);
 
@@ -131,6 +210,18 @@ test('交付标注评论删除权限', async (t) => {
 
   await t.test('降为访客仍可删除已发布历史版本的本人评论，草稿权限优先', async () => {
     await request('admin', 'PATCH', `/projects/${pid}/members/${author.id}`, { role: 'viewer' });
+    const privateMention = await post('admin', current, '请 @author 查看此草稿');
+    assert.deepEqual(await inbox('author'), []);
+    await remove('admin', current, privateMention);
+    await request('author', 'PUT', `${comments(first.id)}/${keep}/read`, { read: true });
+    await request(
+      'author',
+      'POST',
+      `${comments(first.id)}/${keep}/replies`,
+      { body: '访客回复' },
+      403
+    );
+    await request('author', 'PUT', `${comments(current)}/${recent}/read`, { read: true }, 403);
     assert.deepEqual(await list('author', first.id), existing);
     const draft = { error: '此交付仍为草稿' };
     assert.deepEqual(await list('author', current, 403), draft);
@@ -158,6 +249,7 @@ test('交付标注评论删除权限', async (t) => {
 
   await t.test('移出项目后不能列举或删除，工作台管理员可删除其他作者评论', async () => {
     await request('admin', 'DELETE', `/projects/${pid}/members/${author.id}`);
+    await request('author', 'PUT', `${comments(current)}/${retained}/read`, { read: false }, 403);
     const forbidden = { error: '当前角色没有此操作权限' };
     assert.deepEqual(await list('author', current, 403), forbidden);
     assert.deepEqual(await remove('author', current, retained, 403), forbidden);
