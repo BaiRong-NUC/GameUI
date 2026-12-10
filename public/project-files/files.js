@@ -3,6 +3,17 @@ import { actionMenu } from '../shared/action-menu.js';
 import { actionDialog, dialogForm } from '../shared/action-dialog.js';
 import { api, button, close, el, field, form, input, modal, notice, select } from '../shared/ui.js';
 
+function lineIcon(symbol, className) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  if (className) svg.classList.add(className);
+  const path = document.createElementNS(svg.namespaceURI, 'path');
+  path.setAttribute('d', symbol);
+  svg.append(path);
+  return svg;
+}
+
 export function projectFiles(project, openFile, addFile, reload, selectGroup) {
   const base = `/projects/${project.id}`;
   const canEdit = project.permissions.includes('upload');
@@ -22,13 +33,7 @@ export function projectFiles(project, openFile, addFile, reload, selectGroup) {
     control.title = label;
     control.setAttribute('aria-label', label);
     control.setAttribute('aria-haspopup', 'dialog');
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('viewBox', '0 0 24 24');
-    svg.setAttribute('aria-hidden', 'true');
-    const path = document.createElementNS(svg.namespaceURI, 'path');
-    path.setAttribute('d', symbol);
-    svg.append(path);
-    control.append(svg);
+    control.append(lineIcon(symbol));
     tools.append(control);
     return control;
   }
@@ -397,7 +402,12 @@ export function projectFiles(project, openFile, addFile, reload, selectGroup) {
       toggle.dataset.group = group.id;
       toggle.setAttribute('aria-expanded', String(expanded));
       toggle.setAttribute('aria-label', group.name + '，' + count + ' 个文件');
-      toggle.append(el('span', expanded ? '▾' : '▸'), el('b', group.name));
+      const folder = lineIcon(
+        'M2.5 9V6a2 2 0 0 1 2-2h5l2.5 3h7.5a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2V9Zm0 1h19',
+        'group-folder'
+      );
+      toggle.append(lineIcon('m9 5 7 7-7 7', 'group-chevron'));
+      if (!overview) toggle.append(folder, el('b', group.name));
       if (group.id !== null) {
         const author = el(
           'span',
@@ -412,7 +422,7 @@ export function projectFiles(project, openFile, addFile, reload, selectGroup) {
       bar.append(toggle);
       if (overview) {
         const choice = button(
-          group.name,
+          '',
           () => {
             if (drawer.open) drawer.close();
             collapsed.delete(group.id);
@@ -420,7 +430,11 @@ export function projectFiles(project, openFile, addFile, reload, selectGroup) {
           },
           'group-canvas-choice'
         );
-        choice.append(el('small', boardCounts.get(group.id) || 0));
+        choice.append(
+          folder,
+          el('span', group.name, 'group-name'),
+          el('small', boardCounts.get(group.id) || 0)
+        );
         choice.setAttribute('aria-label', group.name);
         const selected =
           new URLSearchParams(location.search).get('group') === String(group.id ?? 'none');

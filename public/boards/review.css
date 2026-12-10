@@ -57,8 +57,7 @@
 .canvas-shell .sidebar :is(button, .file-pane, .project-rail-title) {
   color: var(--text);
 }
-.canvas-shell .sidebar button:hover,
-.canvas-shell .group-canvas-choice[aria-pressed='true'] {
+.canvas-shell .sidebar button:hover {
   background: #e7efff;
   color: #184fac;
 }
@@ -74,10 +73,20 @@
 .canvas-shell .sidebar .project-rail-context {
   border-color: var(--rule);
 }
+.canvas-files .file-group-head {
+  gap: 0;
+  border-radius: 6px;
+}
+.canvas-shell .canvas-group-selected > .file-group-head {
+  background: #e7efff;
+}
+.canvas-shell .sidebar .file-group-head button:focus-visible {
+  outline-color: #286bdb;
+}
 .canvas-files .file-group-toggle {
   flex: none;
-  width: 22px;
-  overflow: hidden;
+  width: 24px;
+  justify-content: center;
 }
 .canvas-files .file-group-toggle :is(b, small, .group-creator) {
   display: none;
@@ -85,13 +94,20 @@
 .canvas-files .group-canvas-choice {
   flex: 1;
   min-width: 0;
-  white-space: normal;
   text-align: left;
-  padding: 5px;
+  gap: 8px;
+  padding: 5px 10px 5px 0;
+  font-weight: 400;
 }
-.canvas-files .group-canvas-choice::before {
-  content: '▱';
-  color: #687b99;
+.canvas-files .group-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.canvas-shell .sidebar .group-folder {
+  color: #687487;
+}
+.canvas-shell .sidebar .group-canvas-choice[aria-pressed='true'] :is(.group-name, .group-folder) {
+  color: #2459a8;
 }
 .canvas-shell :is(.group-empty, .file-creator, .file-id) {
   color: #687487;
@@ -100,6 +116,19 @@
   width: 27px;
 }
 @media (hover: hover) {
+  .canvas-shell .sidebar .file-group-head {
+    position: relative;
+  }
+  .canvas-shell .sidebar .file-group-head > .file-more {
+    position: absolute;
+    inset-inline-end: 0;
+  }
+  .canvas-shell .sidebar .file-group-head:not(:hover):not(:focus-within) > .file-more {
+    pointer-events: none;
+  }
+  .canvas-shell .sidebar .file-group-head:has(> .file-more):is(:hover, :focus-within) small {
+    visibility: hidden;
+  }
   .canvas-shell
     .sidebar
     :is(.file-line, .file-group-head):not(:hover):not(:focus-within)
@@ -180,7 +209,8 @@
 }
 .group-canvas-choice small {
   margin-left: auto;
-  color: #748193;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.68;
 }
 .canvas-board-link {
   width: 100%;
