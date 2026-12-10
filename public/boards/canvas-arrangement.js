@@ -9,6 +9,10 @@ export function canvasArrangement({
   view,
   position,
   origin,
+  fit,
+  history,
+  controls,
+  signal,
   onSelection
 }) {
   const byId = new Map(boards.map((b) => [b.id, b]));
@@ -22,9 +26,23 @@ export function canvasArrangement({
   plane.append(guideLayer);
   let selected = new Set(),
     gesture,
-    saving = false,
+    pending,
     suppressClick = false;
-  const canMove = () => selected.size && [...selected].every((b) => b.doc.canArrange);
+  const groupView = new URLSearchParams(location.search).has('group');
+  const layoutBoards = () => (!selected.size && groupView ? boards : [...selected]);
+  const canMove = (items) => items.length > 0 && items.every((b) => b.doc.canArrange);
+  const undoButton = button('撤回', undo);
+  undoButton.title = '撤回上一次画板移动或排列 (Ctrl+Z)';
+  undoButton.setAttribute('aria-keyshortcuts', 'Control+Z Meta+Z');
+  controls.append(undoButton);
+  function updateTools() {
+    const items = layoutBoards();
+    toolbar.hidden = items.length < 2 || !canMove(items);
+    for (const control of toolbar.children)
+      control.disabled =
+        !!pending || (control.dataset.alignment === 'distribute' && items.length < 3);
+    undoButton.disabled = !!pending || !history.length;
+  }
   function select(values) {
     selected = new Set(values);
     for (const [b, card] of cards) card.setAttribute('aria-pressed', String(selected.has(b)));
@@ -32,10 +50,7 @@ export function canvasArrangement({
       'group-selected',
       !selected.size && new URLSearchParams(location.search).has('group')
     );
-    toolbar.hidden = selected.size < 2 || !canMove();
-    for (const control of toolbar.children)
-      control.disabled =
-        saving || (control.dataset.alignment === 'distribute' && selected.size < 3);
+    updateTools();
     onSelection([...selected].map((b) => b.id));
   }
   function selectBoard(id, locate) {
@@ -48,8 +63,8 @@ export function canvasArrangement({
     }
     return true;
   }
-  const snapshot = () =>
-    [...selected].map(({ id, x, y, width, height }) => ({ id, x, y, width, height }));
+  const snapshot = (items = [...selected]) =>
+    items.map(({ id, x, y, width, height }) => ({ id, x, y, width, height }));
   function apply(positions) {
     for (const { id, x, y } of positions) {
       const b = byId.get(id);
@@ -57,39 +72,106 @@ export function canvasArrangement({
       position(cards.get(b), b);
     }
   }
-  async function save(before) {
-    const changes = before
-      .map((p) => byId.get(p.id))
-      .filter((b, i) => b.x !== before[i].x || b.y !== before[i].y);
-    if (!changes.length) return;
-    saving = true;
-    for (const control of toolbar.children) control.disabled = true;
-    try {
-      const positions = changes.map(({ id, doc, x, y }) => ({
-        id,
-        release: doc.releases[0].id,
-        x,
-        y
-      }));
-      const [first] = positions;
-      if (positions.length === 1)
-        await api(
-          `/releases/${first.release}/boards/${first.id}/position`,
-          { x: first.x, y: first.y },
-          'PUT'
-        );
-      else await api(`/projects/${changes[0].doc.pid}/board-positions`, { positions }, 'PUT');
-      for (const b of changes) Object.assign(b.source, { x: b.x, y: b.y });
-    } catch (error) {
-      apply(before);
-      notice(error.message);
-    } finally {
-      saving = false;
-      if (viewport.isConnected) select(selected);
-    }
+  const batchUrl = `/projects/${boards[0].doc.pid}/board-positions`;
+  function persist(action, onFailure) {
+    pending = action()
+      .then(() => true)
+      .catch((error) => {
+        onFailure(error);
+        notice(error.message);
+        return false;
+      })
+      .finally(() => {
+        pending = null;
+        if (viewport.isConnected) updateTools();
+      });
+    updateTools();
+    return pending;
   }
+  function save(before, fitLayout = false) {
+    const undoPositions = [],
+      positions = [];
+    for (const { id, x, y } of before) {
+      const b = byId.get(id);
+      if (x === b.x && y === b.y) continue;
+      const release = b.doc.releases[0].id;
+      positions.push({ id, release, x: b.x, y: b.y });
+      undoPositions.push({ id, release, x, y, expected: { x: b.x, y: b.y } });
+    }
+    if (!positions.length) return;
+    return persist(
+      async () => {
+        const [first] = positions;
+        if (positions.length === 1)
+          await api(
+            `/releases/${first.release}/boards/${first.id}/position`,
+            { x: first.x, y: first.y },
+            'PUT'
+          );
+        else await api(batchUrl, { positions }, 'PUT');
+        for (const { id, x, y } of positions) Object.assign(byId.get(id).source, { x, y });
+        history.push({ positions: undoPositions, fitLayout });
+        if (history.length > 100) history.shift();
+        if (fitLayout && viewport.isConnected) fit();
+      },
+      () => apply(before)
+    );
+  }
+  async function undo() {
+    if (gesture) return;
+    while (pending) if (!(await pending) || !viewport.isConnected) return;
+    const entry = history.at(-1);
+    if (!entry) return;
+    if (
+      !entry.positions.every(({ id, release }) => {
+        const b = byId.get(id);
+        return b?.doc.canArrange && b.doc.releases[0].id === release;
+      })
+    ) {
+      history.pop();
+      updateTools();
+      notice('画板或移动权限已更新，此步撤回已跳过');
+      return;
+    }
+    await persist(
+      async () => {
+        await api(batchUrl, { positions: entry.positions }, 'PUT');
+        history.pop();
+        apply(entry.positions);
+        for (const { id, x, y } of entry.positions) Object.assign(byId.get(id).source, { x, y });
+        if (entry.fitLayout && viewport.isConnected) fit();
+      },
+      (error) => {
+        if ([403, 404, 409].includes(error.status)) history.pop();
+      }
+    );
+  }
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (
+        e.key.toLowerCase() !== 'z' ||
+        !(e.ctrlKey || e.metaKey) ||
+        e.shiftKey ||
+        e.altKey ||
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.target.closest?.(
+          'input,textarea,select,[contenteditable]:not([contenteditable=false])'
+        ) ||
+        document.querySelector('dialog[open], :popover-open') ||
+        (!history.length && !pending)
+      )
+        return;
+      e.preventDefault();
+      if (!e.repeat) void undo();
+    },
+    { signal }
+  );
 
   for (const [axis, alignment, title, path] of [
+    ['x', 'arrange', '横向排列', 'M2 4h6v12H2z M12 4h6v8h-6z'],
+    ['y', 'arrange', '纵向排列', 'M2 4h6v12H2z M12 8h6v8h-6z'],
     ['x', 'start', '左对齐', 'M4 2v16M7 6h10M7 13h6'],
     ['x', 'center', '水平居中', 'M10 2v16M3 6h14M6 13h8'],
     ['x', 'end', '右对齐', 'M16 2v16M3 6h10M7 13h6'],
@@ -100,10 +182,11 @@ export function canvasArrangement({
     ['y', 'distribute', '垂直等距分布', 'M3 3v14M10 6v8M17 3v14']
   ]) {
     const control = button('', async () => {
-      if (saving || !canMove()) return;
-      const before = snapshot();
+      const items = layoutBoards();
+      if (pending || !canMove(items)) return;
+      const before = snapshot(items);
       apply(alignPositions(before, axis, alignment));
-      await save(before);
+      await save(before, alignment === 'arrange' || alignment === 'distribute');
     });
     control.dataset.alignment = alignment;
     control.title = title;
@@ -116,8 +199,10 @@ export function canvasArrangement({
     if (axis === 'y') lines.setAttribute('transform', 'rotate(90 10 10)');
     icon.append(lines);
     control.append(icon);
+    if (alignment === 'arrange') control.append(el('span', title));
     toolbar.append(control);
   }
+  updateTools();
 
   function drawGuides(guides) {
     guideLayer.replaceChildren();
@@ -139,7 +224,7 @@ export function canvasArrangement({
     if (
       e.button !== 0 ||
       !e.isPrimary ||
-      saving ||
+      pending ||
       view.isPanning() ||
       e.target.closest('.board-align-tools, .canvas-heading')
     )
@@ -149,7 +234,7 @@ export function canvasArrangement({
     if (!e.shiftKey && !board) return;
     const marquee = e.shiftKey;
     if (!marquee && !selected.has(board)) select([board]);
-    if (!marquee && !canMove()) return;
+    if (!marquee && !canMove([...selected])) return;
     gesture = { id: e.pointerId, x: e.clientX, y: e.clientY, marquee, before: snapshot(), board };
     // Retain a board as the click target so the native dblclick can open it.
     (board ? cards.get(board) : viewport).setPointerCapture(e.pointerId);
@@ -226,6 +311,6 @@ export function canvasArrangement({
   return {
     selectBoard,
     restoreSelection: (ids) => select([...ids].map((id) => byId.get(id)).filter(Boolean)),
-    isSaving: () => saving
+    isSaving: () => !!pending
   };
 }

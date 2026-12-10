@@ -62,6 +62,7 @@ let user,
   generation = 0;
 const token = () => new URLSearchParams(location.hash.slice(1)).get('invite');
 let stopJobs;
+const boardHistories = new Map();
 let liveKey,
   stopLive,
   retryContent,
@@ -159,6 +160,7 @@ function syncWorkspace() {
   );
 }
 async function boot() {
+  boardHistories.clear();
   stopLive?.();
   liveKey = undefined;
   stopJobs?.();
@@ -299,6 +301,11 @@ function applyLocation() {
     page = 'library';
   }
   const pid = page === 'library' ? null : project?.id;
+  const previousCanvas =
+    page === 'project' &&
+    state.project === pid &&
+    query.get('board') &&
+    root.querySelector('.canvas-shell, .review-shell');
   if ($('#dialog').open) close();
   files?.destroy();
   files = settings = null;
@@ -340,7 +347,9 @@ function applyLocation() {
       loadDocs,
       (group) => {
         const url = new URL(location.href);
-        url.searchParams.set('group', group ?? 'none');
+        const key = String(group ?? 'none');
+        if (url.searchParams.get('group') === key) url.searchParams.delete('group');
+        else url.searchParams.set('group', key);
         window.history.pushState(window.history.state, '', url);
         files.setSelectedBoards([]);
         render();
@@ -360,15 +369,22 @@ function applyLocation() {
       }
     );
   }
-  render();
+  if (previousCanvas) {
+    cleanup();
+    cleanup = () => {};
+    previousCanvas.inert = true;
+    previousCanvas.setAttribute('aria-busy', 'true');
+    setTimeout(() => {
+      if (previousCanvas.isConnected && previousCanvas.inert && loadingDocs) render();
+    }, 240);
+  } else render();
   syncWorkspace();
   if (page === 'library') navigation.restore(window.history.state?.library);
   else window.scrollTo(0, 0);
   if (page === 'project') return loadDocs();
 }
-async function openDesign(doc, board, version, clearGroup = false) {
+async function openDesign(doc, board, version) {
   const url = new URL(location.href);
-  if (clearGroup) url.searchParams.delete('group');
   for (const [key, value] of Object.entries({ doc, board, version, tab: null })) {
     if (value) url.searchParams.set(key, value);
     else url.searchParams.delete(key);
@@ -536,7 +552,16 @@ function settingsButton() {
   return button('设置', () => navigate(state.project, 'settings'));
 }
 function mountProjectCanvas(content) {
-  cleanup = projectCanvas(content, docs, groups, openDesign, files.setSelectedBoards);
+  const key = JSON.stringify([state.project, new URLSearchParams(location.search).get('group')]);
+  if (!boardHistories.has(key)) boardHistories.set(key, []);
+  cleanup = projectCanvas(
+    content,
+    docs,
+    groups,
+    openDesign,
+    files.setSelectedBoards,
+    boardHistories.get(key)
+  );
   if (files.selectedBoards.size) {
     if (cleanup.restoreSelection) cleanup.restoreSelection(files.selectedBoards);
     else files.setSelectedBoards([]);
@@ -573,6 +598,29 @@ function render(selectedSlice) {
     root.append(top, dashboard ? storageDashboard() : inSettings ? settings : navigation.panel);
     return;
   }
+  if (state.board && new URLSearchParams(location.search).has('board')) {
+    const board = row?.items.find((item) => item.kind === 'board' && item.id === state.board);
+    if (board && doc) {
+      cleanup = reviewShell(root, { project, docs, groups, doc, board, row, user, openDesign });
+    } else {
+      const shell = el('main', null, 'review-shell');
+      const top = el('header', null, 'review-top');
+      top.append(
+        button('返回项目画布', () => openDesign(null)),
+        el('strong', '标注')
+      );
+      const status = el(
+        'div',
+        loadError || (loadingDocs ? '正在打开画板…' : '此画板已不可用'),
+        'review-status'
+      );
+      status.setAttribute('role', 'status');
+      if (loadError) status.append(button('重试', () => loadDocs()));
+      shell.append(top, status);
+      root.append(shell);
+    }
+    return;
+  }
   const app = el('div', null, 'shell'),
     side = el('aside', null, 'sidebar'),
     main = el('div', null, 'workspace');
@@ -581,21 +629,17 @@ function render(selectedSlice) {
   const projectLabel = navigation.projectLabel(project);
   const overview = state.overview;
   if (overview) app.classList.add('canvas-shell');
-  if (new URLSearchParams(location.search).has('board') && row && doc) {
-    const board = row.items.find((item) => item.kind === 'board' && item.id === state.board);
-    if (board) {
-      cleanup = reviewShell(root, { project, docs, groups, doc, board, row, user, openDesign });
-      return;
-    }
-  }
   const context = el('div', null, 'project-rail-context');
   const back = button('项目库', () => navigate(null), 'project-rail-back');
   back.setAttribute('aria-label', '返回项目库');
   back.title = '返回项目库';
-  const name = el('h2', projectLabel, 'project-rail-title');
-  name.setAttribute('aria-label', '当前项目');
-  name.title = projectLabel;
-  context.append(back, name);
+  context.append(back);
+  if (!overview) {
+    const name = el('h2', projectLabel, 'project-rail-title');
+    name.setAttribute('aria-label', '当前项目');
+    name.title = projectLabel;
+    context.append(name);
+  }
   const host = el('div', null, 'file-host');
   side.append(brand(), context, host, profile(project));
   files.mount(host, loadingDocs ? null : docs, groups, doc, overview);

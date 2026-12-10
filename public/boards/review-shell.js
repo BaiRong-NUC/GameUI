@@ -5,6 +5,7 @@ import { createCanvasView } from './canvas-view.js';
 import { measureRegion, reviewProperties } from './review-properties.js';
 import { reviewSlices } from './review-slices.js';
 import { pixelLoupe } from './review-loupe.js';
+import { signature } from '../identity/signature.js';
 
 const paths = {
   history: 'M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5 M12 7v5l3 2',
@@ -14,17 +15,20 @@ const paths = {
   slices: 'm4 17 11-11 4 4L8 21H4z M13 8l4 4m-1-7 2-2 4 4-2 2',
   loupe: 'm3 21 2-6 10-10 4 4L9 19z M12 5l7 7m-4-9 2-2 6 6-2 2'
 };
-function tool(label, path, action) {
-  const b = button('', action, 'review-tool');
-  b.title = label;
-  b.setAttribute('aria-label', label);
+function icon(path) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'),
     p = document.createElementNS(svg.namespaceURI, 'path');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('aria-hidden', 'true');
   p.setAttribute('d', path);
   svg.append(p);
-  b.append(svg);
+  return svg;
+}
+function tool(label, path, action) {
+  const b = button('', action, 'review-tool');
+  b.title = label;
+  b.setAttribute('aria-label', label);
+  b.append(icon(path));
   return b;
 }
 
@@ -43,15 +47,17 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
     code = button('代码', () => setMode('code'));
   const controls = el('div', null, 'review-controls'),
     zoomLabel = el('output');
-  const treeToggle = button(
-    '画板',
-    () => shell.classList.toggle('tree-toggled'),
-    'review-tree-toggle'
-  );
+  const treeToggle = tool('切换画板列表', 'm14 5-7 7 7 7', () => {
+    shell.classList.toggle('tree-toggled');
+    treeToggle.setAttribute('aria-expanded', tree.checkVisibility({ visibilityProperty: true }));
+  });
+  treeToggle.classList.add('review-tree-toggle');
+  shell.append(treeToggle);
+  treeToggle.setAttribute('aria-expanded', tree.checkVisibility({ visibilityProperty: true }));
+  inspect.className = code.className = 'review-tab';
   top.append(
     back,
     el('strong', board.name),
-    treeToggle,
     inspect,
     code,
     controls,
@@ -60,24 +66,87 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
   const search = input('boards', 'search');
   search.placeholder = '搜索画板';
   search.setAttribute('aria-label', '搜索画板');
-  tree.append(search);
+  const treeHeader = el('header');
+  const searchTool = tool(
+    '搜索画板',
+    'M16 16l5 5 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0',
+    () => {
+      search.hidden = !search.hidden;
+      if (search.hidden) {
+        search.value = '';
+        drawTree();
+      } else search.focus();
+      searchTool.setAttribute('aria-expanded', !search.hidden);
+    }
+  );
+  search.hidden = true;
+  searchTool.setAttribute('aria-expanded', 'false');
+  treeHeader.append(el('strong', '全部'), searchTool);
+  tree.append(treeHeader, search);
+  const preview = el('img', null, 'review-tree-preview');
+  preview.hidden = true;
+  preview.alt = '';
+  shell.append(preview);
+  const collapsed = new Set();
   const folderList = el('div');
   tree.append(folderList);
   function drawTree() {
+    preview.hidden = true;
     folderList.replaceChildren();
     const q = search.value.trim().toLowerCase();
     for (const g of [...groups, { id: null, name: '未分组' }]) {
       const folder = el('details');
-      folder.open = true;
-      folder.append(el('summary', g.path || g.name));
-      for (const file of docs.filter((d) => d.groupId === g.id))
+      folder.open = !!q || !collapsed.has(g.id);
+      const summary = el('summary');
+      summary.append(
+        icon('m6 9 6 6 6-6'),
+        icon(
+          'M3 7V5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Zm0 1h18'
+        ),
+        el('span', g.path || g.name)
+      );
+      if (g.id != null) {
+        const author = el('small', signature(g.creatorName, g.creatorRemoved) ?? '创建人未知');
+        author.title = `创建人 · ${author.textContent}`;
+        summary.append(author);
+      }
+      folder.append(summary);
+      folder.ontoggle = () => {
+        if (!q && folder.isConnected) {
+          if (folder.open) collapsed.delete(g.id);
+          else collapsed.add(g.id);
+        }
+      };
+      for (const file of docs
+        .filter((d) => d.groupId === g.id)
+        .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true })))
         for (const b of file.boards || []) {
           if (q && !`${file.name} ${b.name}`.toLowerCase().includes(q)) continue;
-          const entry = button('', () => openDesign(file.id, b.id));
-          entry.title = `${file.name} / ${b.name}`;
-          if (b.id === board.id) entry.setAttribute('aria-current', 'page');
-          const img = image(assetUrl(file.releases[0].id, b.id) + '?thumb=1', '');
+          const current =
+            file.id === doc.id && (b.id === board.id || (b.key != null && b.key === board.key));
+          const entry = button(
+            '',
+            () => {
+              if (!current) return openDesign(file.id, b.id);
+            },
+            'review-board-entry'
+          );
+          if (current) entry.setAttribute('aria-current', 'page');
+          const src = assetUrl(file.releases[0].id, b.id);
+          const img = image(src + '?thumb=1', '');
           img.loading = 'lazy';
+          entry.onpointerenter = (event) => {
+            if (event.pointerType === 'touch' || window.innerWidth <= 600) return;
+            const width = Math.min(200, (330 * b.width) / b.height);
+            const height = (width * b.height) / b.width;
+            preview.style.width = `${width}px`;
+            preview.style.height = `${height}px`;
+            preview.style.left = `${tree.getBoundingClientRect().right + 12}px`;
+            preview.style.top = `${Math.max(52, Math.min(innerHeight - height - 12, entry.getBoundingClientRect().top))}px`;
+            preview.src = img.src;
+            preview.hidden = false;
+          };
+          entry.onpointerleave = () => (preview.hidden = true);
           entry.append(img, el('span', b.name));
           folder.append(entry);
         }
@@ -103,6 +172,7 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
   const lens = pixelLoupe(img, viewport);
   let mode = 'inspect',
     layer,
+    hovered,
     pendingPoint,
     showPins = true;
   const view = createCanvasView({
@@ -123,7 +193,7 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
       node.style[key] = `${100 * v}%`;
   }
   function measure() {
-    measureRegion(overlay, board, layer, properties.length, position);
+    measureRegion(overlay, board, layer, hovered, inspectable, properties.length, position);
   }
   const properties = reviewProperties(board, measure);
   const archive = row.items.find((i) => i.kind === 'archive');
@@ -256,6 +326,7 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
   );
   function setMode(next) {
     mode = next;
+    hovered = null;
     pendingPoint = null;
     lens.hide();
     comments.clearSelection();
@@ -278,8 +349,7 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
     }
     if (mode === 'mark') notice('点击画板选择评论位置');
   }
-  surface.onclick = (e) => {
-    if (e.target.closest('.pin') || view.suppressContextMenu()) return;
+  function point(e) {
     const r = surface.getBoundingClientRect(),
       x = Math.min(
         board.width - 1,
@@ -289,6 +359,26 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
         board.height - 1,
         Math.max(0, Math.floor(((e.clientY - r.top) * board.height) / r.height))
       );
+    return { x, y };
+  }
+  function hit({ x, y }) {
+    return inspectable.find((l) => x >= l.x && y >= l.y && x < l.x + l.width && y < l.y + l.height);
+  }
+  function hover(next) {
+    if (next === hovered) return;
+    hovered = next;
+    measure();
+  }
+  surface.onpointermove = (e) => {
+    if (e.pointerType !== 'touch' && !e.buttons && ['inspect', 'code'].includes(mode))
+      hover(e.target.closest('.pin') ? null : hit(point(e)));
+  };
+  surface.onpointerleave = () => {
+    if (hovered) hover(null);
+  };
+  surface.onclick = (e) => {
+    if (e.target.closest('.pin') || view.suppressContextMenu()) return;
+    const { x, y } = point(e);
     if (mode === 'mark') {
       pendingPoint = { x, y };
       composer.hidden = false;
@@ -299,9 +389,8 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
       return;
     }
     if (!['inspect', 'code'].includes(mode)) return;
-    layer = inspectable.find(
-      (l) => x >= l.x && y >= l.y && x < l.x + l.width && y < l.y + l.height
-    );
+    layer = hit({ x, y });
+    hovered = null;
     properties.show(layer, mode === 'code');
     measure();
   };

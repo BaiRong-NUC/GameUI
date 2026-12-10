@@ -21,7 +21,11 @@ export function reviewProperties(board, changed) {
   const caption = el('label');
   caption.append(custom);
   const details = el('div');
-  panel.append(el('h3', '开发平台'), picker, caption, details);
+  const platformBar = el('div', null, 'review-platform');
+  const platformName = el('span'),
+    dimensions = el('span');
+  platformBar.append(el('i'), platformName, dimensions, picker);
+  panel.append(platformBar, caption, details);
   let layer,
     codeOnly = false;
   const values = { ratio: 2, width: board.width, rem: 16 };
@@ -42,13 +46,10 @@ export function reviewProperties(board, changed) {
   }
   const length = (px) => `${value(px)}${unit()}`;
   function refresh() {
-    details.replaceChildren(
-      el(
-        'p',
-        `${length(board.width)} × ${length(board.height)}　·　原图 ${board.width} × ${board.height} px`,
-        'review-meta'
-      )
-    );
+    details.replaceChildren();
+    platformName.textContent = picker.selectedOptions[0].textContent.split(' · ')[0];
+    dimensions.textContent = `${value(board.width)} × ${value(board.height)} ${unit()}`;
+    platformBar.title = `原图 ${board.width} × ${board.height} px`;
     const item = layer || {
       name: board.name,
       x: 0,
@@ -60,7 +61,11 @@ export function reviewProperties(board, changed) {
       const list = el('dl', null, 'review-props');
       for (const [key, text] of fields)
         if (text !== undefined && text !== null && text !== '') {
-          const cell = el('dd', text);
+          const cell = el('dd');
+          if (Array.isArray(text)) {
+            cell.className = 'review-pair';
+            cell.append(...text.map((v) => el('span', v)));
+          } else cell.textContent = text;
           if (key === '颜色' && /^#[0-9a-f]{6,8}$/i.test(text)) {
             const swatch = el('span', null, 'layer-color');
             swatch.style.backgroundColor = text;
@@ -73,48 +78,45 @@ export function reviewProperties(board, changed) {
     if (!codeOnly) {
       add('样式信息', [
         [layer ? '图层' : '画板', item.name],
-        ['位置', `${length(item.x)}　${length(item.y)}`],
-        ['大小', `${length(item.width)}　${length(item.height)}`],
+        ['位置', [length(item.x), length(item.y)]],
+        ['大小', [length(item.width), length(item.height)]],
         [
           '不透明度',
-          Number.isFinite(item.opacity) ? `${Number((item.opacity * 100).toFixed(2))}%` : undefined
+          Number.isFinite(item.opacity) ? `${(item.opacity * 100).toFixed(2)}%` : undefined
         ]
       ]);
-      add('文本', [
-        ['内容', item.text],
-        ['字体', item.font],
-        ['字号', item.fontSize ? length(item.fontSize) : undefined],
-        [
-          '对齐',
-          { left: '左对齐', right: '右对齐', center: '居中', justifyAll: '两端对齐' }[
-            item.alignment
-          ] || item.alignment
-        ],
-        ['颜色', item.color],
-        [
-          '描边',
-          item.strokeWidth ? `${length(item.strokeWidth)} ${item.strokeColor || ''}` : undefined
-        ]
-      ]);
-      for (const style of item.textStyles || [])
-        add('文字样式', [
-          ['内容', item.text?.slice(style.from, style.to)],
-          ['字体', style.font],
-          ['字号', length(style.fontSize)],
-          ['颜色', style.color],
+      const runs = item.textStyles?.length
+        ? item.textStyles
+        : typeof item.text === 'string'
+          ? [item]
+          : [];
+      for (const run of runs)
+        add('文本', [
+          ['字体', run.font || item.font],
+          [
+            '对齐',
+            { left: '左对齐', right: '右对齐', center: '居中', justifyAll: '两端对齐' }[
+              item.alignment
+            ] || item.alignment
+          ],
+          ['颜色', run.color || item.color],
+          ['字号', run.fontSize ? length(run.fontSize) : undefined],
           [
             '字间距',
-            Number.isFinite(style.tracking)
-              ? `${Number((style.tracking / 10).toFixed(2))}%`
-              : undefined
+            Number.isFinite(run.tracking) ? `${Number((run.tracking / 10).toFixed(2))}%` : undefined
           ],
           [
             '行高',
-            style.autoLeading
-              ? '自动'
-              : Number.isFinite(style.leading)
-                ? length(style.leading)
+            run.autoLeading
+              ? 'normal'
+              : Number.isFinite(run.leading)
+                ? length(run.leading)
                 : undefined
+          ],
+          ['内容', run !== item ? item.text?.slice(run.from, run.to) : item.text],
+          [
+            '描边',
+            item.strokeWidth ? `${length(item.strokeWidth)} ${item.strokeColor || ''}` : undefined
           ]
         ]);
       const effects = effectPanel(item, { length });
@@ -197,22 +199,74 @@ export function reviewProperties(board, changed) {
   };
 }
 
-export function measureRegion(overlay, board, rect, length, position) {
+export function measureRegion(overlay, board, rect, hovered, layers, length, position) {
   overlay.replaceChildren();
+  const frame = { x: 0, y: 0, width: board.width, height: board.height };
+  function outline(region, cls) {
+    const node = el('i', null, cls);
+    position(node, region);
+    overlay.append(node);
+    return node;
+  }
+  if (hovered && hovered !== rect) {
+    outline(hovered, 'review-hover');
+    for (const x of [hovered.x, hovered.x + hovered.width])
+      outline({ x, y: 0, width: 0, height: board.height }, 'review-hover-line vertical');
+    for (const y of [hovered.y, hovered.y + hovered.height])
+      outline({ x: 0, y, width: board.width, height: 0 }, 'review-hover-line horizontal');
+  }
   if (!rect) return;
   const { x, y, width: w, height: h } = rect;
-  const box = el('i', null, 'review-selection');
-  position(box, rect);
-  overlay.append(box);
-  box.append(el('b', length(w), 'selection-width'), el('b', length(h), 'selection-height'));
+  const box = outline(rect, 'review-selection');
+  if (rect === hovered) {
+    box.append(el('b', length(w), 'selection-width'), el('b', length(h), 'selection-height'));
+    return;
+  }
+  const contains = (outer, inner) =>
+    outer.x <= inner.x &&
+    outer.y <= inner.y &&
+    outer.x + outer.width >= inner.x + inner.width &&
+    outer.y + outer.height >= inner.y + inner.height &&
+    (outer.width > inner.width || outer.height > inner.height);
+  const parent =
+    rect.parentId != null &&
+    layers.find((l) => String(l.layerId) === String(rect.parentId) && contains(l, rect));
+  const container =
+    (hovered && contains(hovered, rect) && hovered) ||
+    parent ||
+    layers.find((l) => l.type === 'group' && contains(l, rect)) ||
+    frame;
+  let outer = container,
+    inner = rect;
+  if (hovered && contains(rect, hovered)) {
+    outer = rect;
+    inner = hovered;
+  }
+  if (outer !== frame && outer !== rect && outer !== hovered) outline(outer, 'review-container');
   const cx = x + w / 2,
     cy = y + h / 2;
-  for (const [gx, gy, gw, gh] of [
-    [0, cy, x, 0],
-    [x + w, cy, board.width - x - w, 0],
-    [cx, 0, 0, y],
-    [cx, y + h, 0, board.height - y - h]
-  ]) {
+  const rx = inner.x,
+    ry = inner.y,
+    right = rx + inner.width,
+    bottom = ry + inner.height;
+  const mx = rx + inner.width / 2,
+    my = ry + inner.height / 2;
+  let segments = [
+    [outer.x, my, rx - outer.x, 0],
+    [right, my, outer.x + outer.width - right, 0],
+    [mx, outer.y, 0, ry - outer.y],
+    [mx, bottom, 0, outer.y + outer.height - bottom]
+  ];
+  if (hovered && !contains(rect, hovered) && !contains(hovered, rect)) {
+    segments = [];
+    const hr = hovered.x + hovered.width,
+      hb = hovered.y + hovered.height;
+    if (hr < x) segments.push([hr, cy, x - hr, 0]);
+    if (x + w < hovered.x) segments.push([x + w, cy, hovered.x - x - w, 0]);
+    if (hb < y) segments.push([cx, hb, 0, y - hb]);
+    if (y + h < hovered.y) segments.push([cx, y + h, 0, hovered.y - y - h]);
+  }
+  for (const [gx, gy, gw, gh] of segments) {
     if (gw <= 0 && gh <= 0) continue;
     const guide = el('i', null, `review-guide ${gw ? 'horizontal' : 'vertical'}`);
     position(guide, { x: gx, y: gy, width: gw, height: gh });

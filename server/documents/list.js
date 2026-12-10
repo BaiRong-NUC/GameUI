@@ -15,10 +15,16 @@ export function installDocumentList(app, s, c, access) {
     if (!canArrange(role, req.user.id, doc)) reject(403, '仅分组创建人和管理员可以移动画板');
     return new Set(release.items.filter((b) => b.kind === 'board').map((b) => b.id));
   }
-  function savePosition(allowed, id, x, y) {
+  function savePosition(allowed, id, x, y, expected) {
     if (!allowed.has(id)) reject(404, '画板不存在');
     if (![x, y].every((v) => Number.isSafeInteger(v) && Math.abs(v) <= 10000000))
       reject(400, '画板位置无效');
+    if (expected !== undefined) {
+      if (![expected?.x, expected?.y].every(Number.isSafeInteger)) reject(400, '原画板位置无效');
+      const current = s.one('SELECT x,y FROM board_positions WHERE asset=?', id);
+      if (current?.x !== expected.x || current?.y !== expected.y)
+        reject(409, '画板位置已更新，此步撤回已跳过');
+    }
     s.run(
       'INSERT INTO board_positions(asset,x,y) VALUES(?,?,?) ON CONFLICT(asset) DO UPDATE SET x=excluded.x,y=excluded.y',
       id,
@@ -49,7 +55,7 @@ export function installDocumentList(app, s, c, access) {
         seen.add(item.id);
         if (!releases.has(item.release))
           releases.set(item.release, movableBoards(req, item.release, pid));
-        savePosition(releases.get(item.release), item.id, item.x, item.y);
+        savePosition(releases.get(item.release), item.id, item.x, item.y, item.expected);
       }
     });
     res.json({ updated: positions.length });

@@ -142,8 +142,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
         assert.equal(new URL(p.url()).searchParams.get('project'), String(id));
         const rail = p.locator('.project-rail-title'),
           crumb = p.locator('.project-bar .crumb');
-        assert.equal(await rail.textContent(), label);
-        assert.equal(await rail.isVisible(), size === 'desktop');
+        assert.equal(await rail.count(), 0);
         assert.ok(await crumb.isVisible());
         assert.equal((await crumb.innerText()).replace(/^设计工作台\s*\/\s*/, ''), label);
         await shot(p, `${prefix}-${entry}`);

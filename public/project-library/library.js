@@ -1,4 +1,4 @@
-import { appUrl, button, el, handle, input, link, select } from '../shared/ui.js';
+import { button, el, handle, input, select } from '../shared/ui.js';
 import { projectPeople } from '../identity/avatars.js';
 import { projectManagers } from '../identity/roles.js';
 import { reviewProjectRemoval } from './project-removal.js';
@@ -96,7 +96,6 @@ export function projectLibrary(user, refresh, choose, create) {
   count.setAttribute('role', 'status');
   const list = el('div', null, 'library-grid');
   head.append(count, controls);
-  head.append(link('下载 Photoshop 插件', appUrl('/photoshop/GameUI-Delivery.zip'), 'text-link'));
   if (user.admin) head.append(button('新建项目', create, 'primary'));
   const main = el('div', null, 'library-main');
   main.append(head, list);

@@ -81,7 +81,7 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
   await click(admin, '关闭');
   await dev.goto(url);
   await click(dev, '以 研发验收 加入');
-  assert.equal(await dev.getByLabel('当前项目', { exact: true }).textContent(), '第二项目');
+  await dev.locator('.project-bar .crumb').filter({ hasText: '第二项目' }).waitFor();
   await click(admin, '邀请成员');
   await click(admin, '生成邀请链接');
   const pending = await admin.getByLabel('邀请链接').inputValue();

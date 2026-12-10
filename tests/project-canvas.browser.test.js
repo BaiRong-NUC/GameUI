@@ -25,6 +25,30 @@ test('等距分布按实际画板尺寸计算，固定两端', () => {
   );
 });
 
+test('七张重叠的不同尺寸画板可稳定排成一行或一列', () => {
+  const stack = Array.from({ length: 7 }, (_, i) => ({
+    id: 7 - i,
+    x: 240,
+    y: -16,
+    width: 40 + i * 11,
+    height: 90 - i * 4
+  }));
+  for (const [axis, cross, size] of [
+    ['x', 'y', 'width'],
+    ['y', 'x', 'height']
+  ]) {
+    const result = alignPositions(stack, axis, 'arrange');
+    assert.deepEqual(
+      result.map((b) => b.id),
+      [1, 2, 3, 4, 5, 6, 7]
+    );
+    assert.equal(new Set(result.map((b) => b[cross])).size, 1);
+    const gaps = result.slice(1).map((b, i) => b[axis] - result[i][axis] - result[i][size]);
+    assert.ok(gaps[0] > 0);
+    assert.equal(new Set(gaps).size, 1);
+  }
+});
+
 test('项目画布按组聚合与授权移动，双击检查普通文字、切图和取色', async (t) => {
   const root = path.resolve('.test-runs');
   await fs.mkdir(root, { recursive: true });
@@ -91,7 +115,19 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
       width: 120,
       height: 180,
       preview: 'previews/a.png',
-      layers: [],
+      layers: [
+        { layerId: 40, type: 'group', name: '按钮区域', x: 10, y: 100, width: 100, height: 64 },
+        {
+          layerId: 41,
+          parentId: 40,
+          type: 'shape',
+          name: 'Home 图标',
+          x: 22,
+          y: 113,
+          width: 28,
+          height: 24
+        }
+      ],
       texts: [label],
       slices: marked
         ? [
@@ -136,6 +172,9 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
     return release;
   }
   const page = await admin.newPage();
+  await page.goto('/');
+  await page.getByRole('button', { name: '新建项目', exact: true }).waitFor();
+  assert.equal(await page.getByRole('link', { name: '下载 Photoshop 插件' }).count(), 0);
   await page.goto('/?project=' + project.id);
   await page.getByRole('heading', { name: '项目还没有可查看的交付' }).waitFor();
   const first = await upload('首页', false),
@@ -176,6 +215,18 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   );
   assert.equal(await tree.locator('.file-line').count(), 0);
   assert.equal(await tree.locator('.canvas-board-row').count(), 2);
+  const corners = (rows) =>
+    rows.evaluateAll((nodes) =>
+      nodes.map((n) => {
+        const style = getComputedStyle(n);
+        return [style.borderTopLeftRadius, style.borderBottomRightRadius];
+      })
+    );
+  const twoJoined = [
+    ['5px', '0px'],
+    ['0px', '5px']
+  ];
+  assert.deepEqual(await corners(tree.locator('.canvas-board-row')), twoJoined);
   assert.equal(await homeRow.locator('.board-icon').count(), 1);
   assert.deepEqual(await homeRow.locator('.file-name, .file-creator').allTextContents(), [
     '首页',
@@ -193,6 +244,9 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   assert.equal(page.url(), route);
   assert.deepEqual(await card.boundingBox(), before);
   assert.equal(await tree.locator('.canvas-board-link[aria-pressed="true"]').count(), 1);
+  assert.deepEqual(await corners(tree.locator('.canvas-board-row:has([aria-pressed="true"])')), [
+    ['5px', '5px']
+  ]);
   assert.equal(await card.getAttribute('aria-pressed'), 'true');
   assert.ok(
     Math.abs(
@@ -268,6 +322,15 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
     }
   });
   assert.equal(invalid.status(), 404);
+  const conflict = await admin.request.put(batch, {
+    data: {
+      positions: [
+        { id: boardId, release: first.id, x: 9999, y: 9999, expected: { x: saved.x, y: saved.y } },
+        { id: otherId, release: second.id, x: 9, y: 9, expected: { x: 8888, y: 8888 } }
+      ]
+    }
+  });
+  assert.equal(conflict.status(), 409);
   const unchanged = await (await admin.request.get(`/api${base}/documents?canvas=1`)).json();
   assert.equal(unchanged.find((d) => d.id === first.doc).boards[0].x, saved.x);
   await page.getByRole('button', { name: '适配画布' }).click();
@@ -285,6 +348,7 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   );
   await page.locator('.board-marquee:visible').waitFor();
   assert.equal(await plane.locator('[aria-pressed="true"]').count(), 2);
+  assert.deepEqual(await corners(tree.locator('.canvas-board-row')), twoJoined);
   await page.screenshot({ path: path.join(dir, 'marquee.png') });
   await page.mouse.up();
   await page.keyboard.up('Shift');
@@ -305,6 +369,34 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   assert.ok(newA[0] !== oldA[0] && newA[1] !== oldA[1]);
   assert.deepEqual([newA[0] - oldA[0], newA[1] - oldA[1]], [newZ[0] - oldZ[0], newZ[1] - oldZ[1]]);
   assert.equal(await tree.locator('.canvas-board-link[aria-pressed="true"]').count(), 2);
+  const undo = async () => {
+    const response = page.waitForResponse(
+      (r) => r.url().endsWith(batch) && r.request().method() === 'PUT'
+    );
+    await page.keyboard.press('Control+z');
+    assert.ok((await response).ok());
+  };
+  await undo();
+  assert.deepEqual(await boardCoords(card), oldA);
+  assert.deepEqual(await boardCoords(other), oldZ);
+  const arrange = async (name) => {
+    await page.getByRole('button', { name, exact: true }).click();
+    await page.waitForFunction(() => !document.querySelector('.board-align-tools button').disabled);
+  };
+  await arrange('横向排列');
+  const horizontalA = await boardCoords(card),
+    horizontalB = await boardCoords(other);
+  assert.equal(horizontalA[1], horizontalB[1]);
+  assert.ok(Math.abs(horizontalA[0] - horizontalB[0]) > 120);
+  await arrange('纵向排列');
+  const verticalA = await boardCoords(card),
+    verticalB = await boardCoords(other);
+  assert.equal(verticalA[0], verticalB[0]);
+  assert.ok(Math.abs(verticalA[1] - verticalB[1]) > 180);
+  await undo();
+  assert.deepEqual(await boardCoords(card), horizontalA);
+  await undo();
+  assert.deepEqual(await boardCoords(card), oldA);
   await page.getByRole('button', { name: '顶对齐', exact: true }).click();
   await page.waitForFunction(
     () =>
@@ -321,20 +413,57 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   await page.screenshot({ path: path.join(dir, 'alignment.png') });
   await page.mouse.up();
   assert.equal(await page.locator('.board-guides i').count(), 0);
-  await page.getByRole('button', { name: '查看全部' }).click();
+  assert.equal(await page.getByRole('button', { name: '查看全部', exact: true }).count(), 0);
+  await tree.getByRole('button', { name: 'Test', exact: true }).click();
   await page.getByRole('heading', { name: '全部画板' }).waitFor();
   await page.screenshot({ path: path.join(dir, 'overview.png') });
+  let releaseResponse;
+  const gate = new Promise((resolve) => {
+    releaseResponse = resolve;
+  });
+  await page.route(
+    `**/api/releases/${first.id}`,
+    async (route) => {
+      await gate;
+      await route.continue();
+    },
+    { times: 1 }
+  );
   await card.dblclick();
+  await page.getByRole('status').filter({ hasText: '正在打开画板' }).waitFor();
+  assert.equal(await page.locator('.shell').count(), 0);
+  releaseResponse();
   const image = page.locator('.review-surface > img');
   await image.evaluate((i) => i.decode());
   assert.equal(new URL(page.url()).searchParams.get('board'), String(boardId));
   const b = await image.boundingBox();
+  const reviewTree = page.locator('.review-tree');
+  await reviewTree.getByTitle('创建人 · 分组创建人').waitFor();
+  await reviewTree.getByRole('button', { name: '设置', exact: true }).hover();
+  await page.locator('.review-tree-preview:visible').waitFor();
+  await reviewTree.getByRole('button', { name: '搜索画板' }).click();
+  await reviewTree.getByRole('searchbox').fill('不存在');
+  assert.equal(await reviewTree.locator('.review-board-entry').count(), 0);
+  await reviewTree.getByRole('button', { name: '搜索画板' }).click();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 6);
+  await page.locator('.review-hover').waitFor();
+  assert.equal(await page.locator('.review-hover-line').count(), 4);
+  assert.equal(await page.locator('.review-selection').count(), 0);
   await page.mouse.click(b.x + b.width / 2, b.y + b.height / 6);
   await page.locator('.review-props dd').getByText('Play', { exact: true }).first().waitFor();
   assert.equal(await page.locator('.review-guide').count(), 4);
   await page.getByLabel('选择开发平台').selectOption('mini');
   await page.locator('.review-guide').getByText('150rpx', { exact: true }).first().waitFor();
   await page.screenshot({ path: path.join(dir, 'inspect.png') });
+  await page.getByLabel('选择开发平台').selectOption('pixel');
+  await page.mouse.click(b.x + (b.width * 30) / 120, b.y + (b.height * 120) / 180);
+  await page.locator('.review-props dd').getByText('Home 图标', { exact: true }).waitFor();
+  assert.deepEqual(await page.locator('.review-guide b').allTextContents(), [
+    '12px',
+    '60px',
+    '13px',
+    '27px'
+  ]);
   await page.getByRole('button', { name: '切图下载' }).click();
   await page.getByText('当前画板没有切图').waitFor();
   await page.getByRole('button', { name: '吸管' }).click();
@@ -380,5 +509,25 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   assert.ok((await admin.request.delete(removal, { data: { token } })).ok());
   await page.getByRole('heading', { name: '全部画板' }).waitFor();
   assert.equal(await page.locator('.doc-artboard').count(), 1);
+  for (const name of ['A', 'B', 'C']) await upload(name, false);
+  const ungrouped = tree.getByRole('button', { name: '未分组', exact: true });
+  await ungrouped.click();
+  const rows = tree
+    .locator('.file-group')
+    .filter({ has: page.getByRole('button', { name: '未分组', exact: true }) })
+    .locator('.canvas-board-row');
+  await rows.nth(2).waitFor();
+  assert.deepEqual(await corners(rows), [
+    ['5px', '0px'],
+    ['0px', '0px'],
+    ['0px', '5px']
+  ]);
+  await plane.getByRole('button', { name: 'A', exact: true }).click();
+  await plane.getByRole('button', { name: 'C', exact: true }).click({ modifiers: ['Shift'] });
+  assert.deepEqual(await corners(rows), [
+    ['5px', '5px'],
+    ['0px', '0px'],
+    ['5px', '5px']
+  ]);
   assert.deepEqual(errors, []);
 });

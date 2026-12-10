@@ -56,17 +56,28 @@ export function snapMovement(moving, stationary, delta, radius) {
 }
 
 export function alignPositions(boards, axis, alignment) {
+  if (boards.length < 2) return boards;
   const [start, center, end] = extent(boards, axis);
-  if (alignment === 'distribute') {
-    const ordered = [...boards].sort((a, b) => a[axis] - b[axis] || a.id - b.id);
-    if (ordered.length < 3) return ordered;
+  if (alignment === 'distribute' || alignment === 'arrange') {
+    const other = cross[axis];
+    const ordered = [...boards].sort(
+      (a, b) => a[axis] - b[axis] || a[other] - b[other] || a.id - b.id
+    );
+    if (alignment === 'distribute' && ordered.length < 3) return ordered;
     const first = ordered[0],
       last = ordered.at(-1);
     const span = last[axis] + last[size[axis]] - first[axis];
-    const gap = (span - ordered.reduce((sum, b) => sum + b[size[axis]], 0)) / (ordered.length - 1);
+    const occupied = ordered.reduce((sum, b) => sum + b[size[axis]], 0);
+    const availableGap = (span - occupied) / (ordered.length - 1);
+    const gap =
+      alignment === 'distribute' && availableGap >= 1
+        ? availableGap
+        : Math.max(32, Math.round(occupied / ordered.length / 8));
+    const [crossStart] = extent(boards, other);
     let next = first[axis];
     return ordered.map((b) => {
       const position = { ...b, [axis]: Math.round(next) };
+      if (alignment === 'arrange') position[other] = crossStart;
       next += b[size[axis]] + gap;
       return position;
     });

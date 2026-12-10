@@ -3,7 +3,7 @@ import { assetUrl } from '../assets/asset-info.js';
 import { canvasArrangement } from './canvas-arrangement.js';
 import { createCanvasView } from './canvas-view.js';
 
-export function projectCanvas(parent, docs, groups, openDesign, onSelection) {
+export function projectCanvas(parent, docs, groups, openDesign, onSelection, history) {
   const group = new URLSearchParams(location.search).get('group');
   const byId = new Map(groups.map((g) => [g.id, g]));
   function inGroup(doc) {
@@ -64,7 +64,6 @@ export function projectCanvas(parent, docs, groups, openDesign, onSelection) {
   const boards = all.filter((b) => inGroup(b.doc));
   const heading = el('header', null, 'canvas-heading');
   heading.append(el('h1', title), el('span', `${boards.length} 个画板`));
-  if (group !== null) heading.append(button('查看全部', () => openDesign(null, null, null, true)));
   parent.append(viewport);
   viewport.append(heading, plane);
   if (!boards.length) {
@@ -123,6 +122,11 @@ export function projectCanvas(parent, docs, groups, openDesign, onSelection) {
     };
     plane.append(card);
   }
+  function fitLayout() {
+    measureBounds();
+    view.fit();
+  }
+  const controller = new AbortController();
   const arrangement = canvasArrangement({
     viewport,
     plane,
@@ -130,6 +134,10 @@ export function projectCanvas(parent, docs, groups, openDesign, onSelection) {
     cards,
     view,
     position,
+    history,
+    controls,
+    signal: controller.signal,
+    fit: fitLayout,
     origin: () => ({ x: left, y: top }),
     onSelection
   });
@@ -137,17 +145,20 @@ export function projectCanvas(parent, docs, groups, openDesign, onSelection) {
     button('−', () => view.zoom(view.getScale() / 1.25)),
     label,
     button('+', () => view.zoom(view.getScale() * 1.25)),
-    button('适配画布', () => {
-      measureBounds();
-      view.fit();
-    })
+    button('适配画布', fitLayout)
   );
   // Keep controls outside the draggable viewport.
   parent.append(controls);
   view.setDocument(bounds);
-  return Object.assign(view.destroy, {
-    ...arrangement,
-    snapshot: view.manualPosition,
-    restore: view.restore
-  });
+  return Object.assign(
+    () => {
+      controller.abort();
+      view.destroy();
+    },
+    {
+      ...arrangement,
+      snapshot: view.manualPosition,
+      restore: view.restore
+    }
+  );
 }
