@@ -80,7 +80,6 @@ async function publishFourVersions({ admin, dir, click }) {
   await fs.writeFile(v3, zipSync(archive));
   for (const [index, zip] of [files.v1, files.v2, v3, files.v2].entries()) {
     const first = index === 0;
-    await click(admin, first ? '新增设计文件' : '为此文件导入新版');
     await uploadLegacy(admin, first, zip);
     if (!first) {
       const dialog = admin.getByRole('dialog');

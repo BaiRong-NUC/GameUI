@@ -1,3 +1,4 @@
+import { openLegacyImport } from './legacy-upload.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,13 +28,7 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
   await artist.getByRole('link', { name: '下载交付 V1 切图包' }).waitFor();
   await artist.screenshot({ path: path.join(dir, 'history.png') });
   await click(artist, '返回最新版 V2');
-  await click(artist, '为此文件导入新版');
-  await artist
-    .getByRole('dialog')
-    .getByText(/基于当前最新版 V2/)
-    .waitFor();
-  await artist.screenshot({ path: path.join(dir, 'new-version.png') });
-  await click(artist, '关闭');
+  assert.equal(await artist.getByRole('button', { name: /导入新版|新增设计文件/ }).count(), 0);
   await click(artist, '画板检查');
   assert.equal(await artist.getByRole('button', { name: '挂接普通切图包' }).count(), 0);
   await dev.reload();
@@ -48,7 +43,7 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
   assert.equal(JSON.parse(strFromU8(zip['manifest.json'])).design, 'preview.webp');
   assert.ok(!zip['design.png']);
   if (files.source) {
-    await click(artist, '＋ 新增设计文件');
+    await openLegacyImport(artist, 'new');
     await artist
       .getByRole('dialog')
       .getByText(/目标项目/)
@@ -63,7 +58,7 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
     await click(artist, '确认交付 V1');
     await artist.getByLabel('版本说明').fill('独立 PSD 入库');
     await click(artist, '确认并发布');
-    await artist.getByRole('button', { name: '为此文件导入新版' }).waitFor();
+    await artist.getByText('● 已确认交付').waitFor();
     assert.equal(await artist.getByRole('button', { name: '编辑源稿附件' }).count(), 0);
     const [sourceFile] = await Promise.all([
       artist.waitForEvent('download'),

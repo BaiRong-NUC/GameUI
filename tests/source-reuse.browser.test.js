@@ -1,4 +1,5 @@
-﻿import test from 'node:test';
+import { openLegacyImport } from './legacy-upload.js';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -194,7 +195,7 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
   async function submit(bytes) {
     await fs.writeFile(file, bytes);
     await page.goto(`/?project=${id}&doc=${first.doc}`);
-    await page.getByRole('button', { name: '为此文件导入新版' }).click();
+    await openLegacyImport(page);
     const download = page
       .locator('dialog .dialog-head')
       .getByRole('link', { name: '下载 Photoshop 插件' });

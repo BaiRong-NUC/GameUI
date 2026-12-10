@@ -14,7 +14,6 @@ export async function checkScopeDialog({ page, click, dir, files }) {
   const versions = page.getByLabel('交付版本'),
     boards = page.getByLabel('画板', { exact: true });
   async function openImport(first, archive = first ? dual : single, feedback = '核对画板更新范围') {
-    await click(page, first ? '新增设计文件' : '为此文件导入新版');
     await uploadLegacy(page, first, archive);
     if (!first && feedback) await dialog.getByText(feedback, { exact: true }).waitFor();
   }

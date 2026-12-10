@@ -14,7 +14,7 @@ function lineIcon(symbol, className) {
   return svg;
 }
 
-export function projectFiles(project, openFile, addFile, reload, selectGroup, selectBoard) {
+export function projectFiles(project, openFile, reload, selectGroup, selectBoard) {
   const base = `/projects/${project.id}`;
   const canEdit = project.permissions.includes('upload');
   const showFileCreator = project.permissions.includes('invite');
@@ -56,16 +56,14 @@ export function projectFiles(project, openFile, addFile, reload, selectGroup, se
   drawer.setAttribute('aria-label', '设计文件');
   const dismiss = button('关闭', () => drawer.close(), 'drawer-close');
   heading.append(tools, dismiss);
-  const footer = el('div', null, 'file-footer');
   if (canEdit) {
     tool(
       '新建分组',
       'M3 8V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8Zm9 2v7m-3.5-3.5h7',
       (event) => createGroup(event.currentTarget)
     );
-    footer.append(button('＋ 新增设计文件', addFile, 'rail-action'));
   }
-  pane.append(heading, active, list, footer);
+  pane.append(heading, active, list);
   const collapsed = new Set();
   let groups = [],
     files = [],

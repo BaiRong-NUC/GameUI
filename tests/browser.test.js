@@ -64,7 +64,6 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
     dev = await join('developer', '研发验收');
   await click(admin, '返回项目');
   async function publish(zip, note, first) {
-    await click(artist, first ? '新增设计文件' : '为此文件导入新版');
     await uploadLegacy(artist, first, zip, first && files.source);
     if (!first) {
       const dialog = artist.getByRole('dialog');

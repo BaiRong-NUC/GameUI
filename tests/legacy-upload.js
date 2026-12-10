@@ -2,11 +2,30 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
+// Exercise the compatibility importer for older clients without adding an upload entry to the web UI.
+export async function openLegacyImport(page, mode = 'version') {
+  await page.locator('.file-pane').waitFor({ state: 'attached' });
+  await page.evaluate(async (mode) => {
+    const { api } = await import('/shared/ui.js');
+    const { importDelivery } = await import('/imports/import-delivery.js');
+    const query = new URLSearchParams(location.search);
+    const pid = Number(query.get('project'));
+    const project = (await api('/projects')).find((p) => p.id === pid);
+    const docs = await api(`/projects/${pid}/documents`);
+    const doc = mode === 'new' ? null : docs.find((d) => d.id === Number(query.get('doc')));
+    const version = Number(query.get('version'));
+    const base = doc?.releases.find((r) => r.id === version) ?? doc?.releases[0];
+    const groups = await api(`/projects/${pid}/groups`);
+    importDelivery(project, doc, undefined, base, {
+      groups: groups.filter((g) => g.canDelete),
+      editDraft: mode === 'draft'
+    });
+  }, mode);
+}
+
 // Existing clients can still send a package and review it in the workbench.
 export async function uploadLegacy(page, first, archive, source) {
-  const dialog = page.getByRole('dialog');
-  assert.ok(await dialog.getByRole('button', { name: 'Photoshop 交付包' }).isDisabled());
-  await dialog.getByRole('button', { name: '取消' }).click();
+  await page.locator('.file-pane').waitFor({ state: 'attached' });
   const url = new URL(page.url());
   const endpoint = new URL(`/api/projects/${url.searchParams.get('project')}`, url);
   const docs = await (await page.request.get(endpoint + '/documents')).json();

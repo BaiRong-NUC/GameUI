@@ -1,3 +1,4 @@
+import { openLegacyImport } from './legacy-upload.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -145,7 +146,7 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   await dialog.getByText(/这是唯一版本/).waitFor();
   await click(root, '确认删除');
   await root.getByText('此设计文件暂无交付版本。').waitFor();
-  await click(root, '为此文件导入新版');
+  await openLegacyImport(root);
   await root.getByLabel('独立设计文件', { exact: true }).setInputFiles(await file('pink'));
   await click(root, '导入为草稿');
   await root.getByText('当前最新版 V1', { exact: false }).waitFor();
@@ -161,7 +162,7 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   await root.getByText(/历史版本 V1/).waitFor();
   await root.locator('.asset-card').first().waitFor();
   assert.equal(await root.getByRole('button', { name: /复制.*为草稿/ }).count(), 0);
-  await click(root, '基于 V1 导入新版');
+  await openLegacyImport(root);
   await dialog.getByLabel('独立设计文件', { exact: true }).setInputFiles(await file('coral'));
   await click(root, '导入为草稿');
   await root.getByText('源自 V1').waitFor();
@@ -172,7 +173,7 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   assert.notDeepEqual(imported.items, source.items);
   assert.equal(imported.number, 3);
   assert.equal(imported.confirmed, null);
-  await click(root, '编辑 V3 草稿');
+  await openLegacyImport(root, 'draft');
   assert.equal(await dialog.getByLabel('版本说明').count(), 0);
   await dialog.getByLabel('独立设计文件', { exact: true }).setInputFiles(await file('orange'));
   const refreshed = root.waitForResponse(
@@ -380,11 +381,14 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   assert.equal(await root.getByLabel('对照版本').inputValue(), String(v2.id));
   assert.equal(await root.getByLabel('交付版本').inputValue(), String(v4.id));
   await click(root, '查看 V6 待确认草稿');
-  await root.getByRole('button', { name: '编辑 V6 草稿' }).waitFor();
+  await root.getByRole('button', { name: '确认交付 V6' }).waitFor();
   await confirm(v6.id);
   await root.reload();
   await node('V4，源自 V2').click();
-  await root.getByRole('button', { name: '基于 V4 导入新版' }).waitFor();
+  await root
+    .getByText(/历史版本 V4/)
+    .first()
+    .waitFor();
   await root.getByRole('link', { name: '查看 V4 画板' }).click();
   assert.equal(await selected.inputValue(), String(v4.id));
   const own = await upload('olive', v6, v6, artist.request);
@@ -435,7 +439,7 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
     ['cyan', true],
     ['gold', false]
   ]) {
-    await click(root, '＋ 新增设计文件');
+    await openLegacyImport(root, 'new');
     await dialog
       .getByLabel('所属分组')
       .selectOption({ label: newGroup ? '＋ 新建分组' : '登录流程' });

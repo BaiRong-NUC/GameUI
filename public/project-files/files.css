@@ -123,9 +123,6 @@
   font-size: 13px;
   padding: 7px 14px;
 }
-.file-footer {
-  margin-top: auto;
-}
 .sidebar footer {
   margin-top: 0;
   padding-top: 8px;
@@ -253,21 +250,6 @@
   background: #6d4342;
   color: #fff;
 }
-.file-footer {
-  padding-block: 10px;
-  border-bottom: 1px solid #ffffff21;
-}
-.file-footer .rail-action {
-  width: 100%;
-  justify-content: center;
-  background: #dfefd9;
-  color: #214532;
-  border-radius: 9px;
-}
-.file-footer .rail-action:hover {
-  background: #c6e2c5;
-  color: #173823;
-}
 .file-drawer {
   background: var(--rail);
   color: #edf2ed;
@@ -316,9 +298,6 @@
   }
   .file-pane .file-list {
     flex: 1;
-  }
-  .file-footer .rail-action {
-    width: 100%;
   }
 }
 

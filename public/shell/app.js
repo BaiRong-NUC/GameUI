@@ -30,7 +30,6 @@ import { projectLibrary } from '../project-library/library.js';
 import { memberSettings } from '../settings/members.js';
 import { confirmDelivery } from '../releases/confirm.js';
 import { newProject } from '../project-library/new-project.js';
-import { importDelivery } from '../imports/import-delivery.js';
 import { watchImportJobs } from '../imports/job-status.js';
 import { auth } from '../identity/login.js';
 import { projectFiles } from '../project-files/files.js';
@@ -338,10 +337,6 @@ function applyLocation() {
         await loadDocs();
         return !loadError && state.doc === id;
       },
-      () =>
-        importDelivery(project, null, loadDocs, undefined, {
-          groups: groups.filter((g) => g.canDelete)
-        }),
       loadDocs,
       (group) => {
         const url = new URL(location.href);
@@ -640,22 +635,11 @@ function render(selectedSlice) {
       el(
         'p',
         perms.includes('upload')
-          ? '导入 Photoshop 导出的画板、图层和切图，开始第一版交付。'
+          ? '在 Photoshop 的「GameUI 交付」插件中选择此项目并上传画板。'
           : '确认后的设计交付会显示在这里。',
         'muted'
       )
     );
-    if (perms.includes('upload'))
-      empty.append(
-        button(
-          '新增设计文件',
-          () =>
-            importDelivery(project, null, loadDocs, undefined, {
-              groups: groups.filter((g) => g.canDelete)
-            }),
-          'primary'
-        )
-      );
     content.append(empty);
     return;
   }
@@ -672,8 +656,6 @@ function render(selectedSlice) {
   content.append(heading);
   if (!row) {
     content.append(el('p', '此设计文件暂无交付版本。', 'empty'));
-    if (doc.canEdit)
-      actions.append(button('为此文件导入新版', () => importDelivery(project, doc, loadDocs)));
     return;
   }
   let version,
@@ -730,25 +712,7 @@ function render(selectedSlice) {
     });
     if (state.tab !== 'assets') actions.append(version);
     const pending = doc.releases.find((release) => !release.confirmed);
-    const canCreate = doc.canEdit && !pending;
     const latest = doc.releases[0];
-    if (
-      !row.confirmed &&
-      doc.canEdit &&
-      (perms.includes('invite') || row.author === user.id) &&
-      !doc.releases.some((release) => release.parentNumber === row.number)
-    )
-      actions.append(
-        button(`编辑 V${row.number} 草稿`, () =>
-          importDelivery(project, doc, loadDocs, row, { editDraft: true })
-        )
-      );
-    if (canCreate)
-      actions.append(
-        button(row.id === latest.id ? '为此文件导入新版' : `基于 V${row.number} 导入新版`, () =>
-          importDelivery(project, doc, loadDocs, row)
-        )
-      );
     if (pending && row.id !== pending.id)
       actions.append(button(`查看 V${pending.number} 待确认草稿`, () => pickRelease(pending.id)));
     else if (row.id !== latest.id)
