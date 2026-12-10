@@ -15,7 +15,19 @@ import { collect } from '../releases/release-removal.js';
 import { recordStorageWrites } from '../releases/storage-usage.js';
 import { reject, text, digest } from '../infra/storage.js';
 import { checkImportScope, outsideBoardMove, outsideBoards } from './import-scope.js';
-function importedItems(s, c, doc, parsed, source, prior, user, note, historical, writes) {
+function importedItems(
+  s,
+  c,
+  doc,
+  parsed,
+  source,
+  prior,
+  user,
+  note,
+  historical,
+  writes,
+  directPsd
+) {
   const items = [],
     ids = new Set(),
     paths = new Set(),
@@ -48,7 +60,7 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical,
           : s.save(bytes, writes);
     const old = baseItems?.get(identity);
     const priorSlice = kind === 'slice' && previous.find((i) => i.kind === kind && i.key === key);
-    const metadataChanged =
+    let metadataChanged =
       priorSlice &&
       (['name', 'path', 'board', 'x', 'y', 'width', 'height'].some(
         (field) => priorSlice[field] !== fields[field]
@@ -57,6 +69,27 @@ function importedItems(s, c, doc, parsed, source, prior, user, note, historical,
         !!priorSlice.hidden !== !!fields.hidden ||
         priorSlice.center?.x !== fields.center?.x ||
         priorSlice.center?.y !== fields.center?.y);
+    // A reparse of the same PSD may now remove visible frame helpers. Source
+    // previews belong to versions, so preserve the preview of earlier releases.
+    if (kind === 'source' && directPsd && parsed.sourcePreview) {
+      const candidate =
+        old && c.hash(old) === hash
+          ? old.version
+          : s.one(
+              `SELECT v.id FROM versions v JOIN assets a ON a.id=v.asset
+         WHERE a.doc=? AND a.kind='source' AND a.key=? ORDER BY v.number DESC LIMIT 1`,
+              doc,
+              key
+            )?.id;
+      const previousPreview =
+        candidate && s.one('SELECT hash FROM source_previews WHERE version=?', candidate)?.hash;
+      if (previousPreview)
+        metadataChanged =
+          previousPreview !==
+          (typeof parsed.sourcePreview === 'string'
+            ? parsed.sourcePreview
+            : digest(parsed.sourcePreview));
+    }
     const version =
       old &&
       !metadataChanged &&
@@ -484,7 +517,8 @@ export function createImporter(s, c, access) {
         req.user.id,
         note,
         historical || editing,
-        writes
+        writes,
+        photoshop
       );
       const result = editing
         ? saveDraft(s, prior, note, items)
