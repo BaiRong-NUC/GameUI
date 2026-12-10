@@ -387,9 +387,9 @@ function applyLocation() {
   else window.scrollTo(0, 0);
   if (page === 'project') return loadDocs();
 }
-async function openDesign(doc, board, version) {
+async function openDesign(doc, board, version, { tab = null } = {}) {
   const url = new URL(location.href);
-  for (const [key, value] of Object.entries({ doc, board, version, tab: null })) {
+  for (const [key, value] of Object.entries({ doc, board, version, tab })) {
     if (value) url.searchParams.set(key, value);
     else url.searchParams.delete(key);
   }
@@ -432,16 +432,13 @@ async function readDocs(result, retryMissingRelease, background) {
     if (ticket !== generation) return;
     if (result?.doc) state.overview = false;
     const requestedDoc = result?.doc ?? state.doc;
-    const missing = background && requestedDoc && !list.some((d) => d.id === requestedDoc);
+    const missing =
+      (background || result?.reviewRefresh) &&
+      requestedDoc &&
+      !list.some((d) => d.id === requestedDoc);
     if (missing) {
-      if (editing()) return scheduleContent();
-      const filter = new URLSearchParams(location.search).get('group');
-      return openDesign(
-        null,
-        null,
-        null,
-        filter !== 'none' && !groupList.some((g) => String(g.id) === filter)
-      );
+      if (background && editing()) return scheduleContent();
+      return openDesign(null);
     }
     const doc = state.overview
       ? null
@@ -457,8 +454,7 @@ async function readDocs(result, retryMissingRelease, background) {
         current = await api('/releases/' + release.id);
       } catch (error) {
         if (ticket !== generation) return;
-        if (error.status === 404 && retryMissingRelease)
-          return loadDocs(undefined, false, background);
+        if (error.status === 404 && retryMissingRelease) return loadDocs(result, false, background);
         throw error;
       }
     }
@@ -488,7 +484,7 @@ async function readDocs(result, retryMissingRelease, background) {
     state.doc = doc?.id;
     state.release = release?.id;
     row = current;
-    if (background) {
+    if (background || result?.reviewRefresh) {
       const url = new URL(location.href);
       const filter = url.searchParams.get('group');
       if (filter && filter !== 'none' && !groups.some((g) => String(g.id) === filter))
@@ -497,8 +493,8 @@ async function readDocs(result, retryMissingRelease, background) {
         state.board =
           current?.items.find((i) => i.kind === 'board' && i.key === previousBoard?.key)?.id ??
           current?.items.find((i) => i.kind === 'board')?.id;
-        if (state.board) url.searchParams.set('board', state.board);
-        else url.searchParams.delete('board');
+        if (!state.board) return openDesign(null);
+        url.searchParams.set('board', state.board);
       }
       window.history.replaceState(window.history.state, '', url);
     }
@@ -605,7 +601,24 @@ function render(selectedSlice) {
   if (state.board && new URLSearchParams(location.search).has('board')) {
     const board = row?.items.find((item) => item.kind === 'board' && item.id === state.board);
     if (board && doc) {
-      cleanup = reviewShell(root, { project, docs, groups, doc, board, row, user, openDesign });
+      cleanup = reviewShell(root, {
+        project,
+        docs,
+        groups,
+        doc,
+        board,
+        row,
+        user,
+        openDesign,
+        historyOpen: state.tab === 'release',
+        setHistoryOpen(open) {
+          const tab = open ? 'release' : 'board';
+          if (state.tab === tab) return;
+          state.tab = tab;
+          rememberView(doc);
+        },
+        reload: () => loadDocs({ reviewRefresh: true })
+      });
     } else {
       const shell = el('main', null, 'review-shell');
       const top = el('header', null, 'review-top');

@@ -93,7 +93,7 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   })
     .png()
     .toBuffer();
-  async function upload(name, marked) {
+  async function upload(name, marked, prior) {
     const label = {
       layerId: 20,
       zOrder: 0,
@@ -102,7 +102,7 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
       y: 20,
       width: 72,
       height: 22,
-      text: 'Play',
+      text: prior ? 'Play Again' : 'Play',
       font: 'Inter',
       fontSize: 12,
       color: '#ffffff',
@@ -188,11 +188,12 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
     );
     const release = await post(admin, base + '/import', {
       multipart: {
+        ...(prior && { doc: String(prior.doc), base: String(prior.id), head: String(prior.id) }),
         note: '交互验收',
         archive: { name: 'design.zip', mimeType: 'application/zip', buffer: archive }
       }
     });
-    await post(admin, `/releases/${release.id}/confirm`, { data: {} });
+    if (!prior) await post(admin, `/releases/${release.id}/confirm`, { data: {} });
     return release;
   }
   const page = await admin.newPage();
@@ -602,6 +603,14 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   await page.reload();
   await separator.waitFor();
   assert.ok((await inspector.boundingBox()).width >= startWidth + 149);
+  await page.getByRole('button', { name: '代码', exact: true }).click();
+  await inspector.getByRole('button', { name: '复制代码' }).scrollIntoViewIfNeeded();
+  const wideGrip = await center(separator);
+  await page.mouse.move(wideGrip.x, wideGrip.y);
+  await page.mouse.down();
+  await page.mouse.move(wideGrip.x + 100, wideGrip.y);
+  await page.mouse.up();
+  assert.ok(Math.abs((await inspector.boundingBox()).width - startWidth - 50) <= 1);
   await page.getByRole('button', { name: '切图下载' }).click();
   assert.equal(await bounds.locator('b').isVisible(), true);
   const download = page.getByRole('link', { name: '下载 1 个切图' });
@@ -677,5 +686,36 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   );
   await choices.nth(1).click({ modifiers: ['Control'] });
   assert.equal(await plane.locator('[aria-pressed="true"]').count(), 1);
+
+  const draft = await upload('首页', false, first);
+  const design = await (await admin.request.get(`/api/releases/${draft.id}`)).json();
+  const board = design.items.find((item) => item.kind === 'board');
+  await page.goto(`/?project=${project.id}&doc=${first.doc}&board=${board.id}`);
+  await page.getByRole('button', { name: '更多操作' }).click();
+  await page.getByRole('button', { name: '文件管理' }).click();
+  const rail = inspector.locator('.branch-rail');
+  await rail.getByText(/总占用 \d/).waitFor();
+  await rail.getByRole('button', { name: /V1，起始版本/ }).click();
+  await rail.getByRole('link', { name: '查看 V1 画板' }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get('version'), String(first.id));
+  await page.reload();
+  await rail.getByRole('button', { name: /展开/ }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /V2，源自 V1/ })
+    .click();
+  await rail.getByRole('link', { name: '查看 V2 画板' }).click();
+  await inspector.getByRole('heading', { name: '样式信息' }).waitFor();
+  await page.getByRole('button', { name: '历史版本', exact: true }).click();
+  await inspector.getByRole('button', { name: '确认交付 V2' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '确认并发布' }).click();
+  await rail.getByRole('button', { name: /V2，源自 V1.*已确认/ }).waitFor();
+  for (const number of [2, 1]) {
+    await rail.getByRole('button', { name: `V${number} 版本操作` }).click();
+    await rail.getByRole('button', { name: `删除 V${number}` }).click();
+    await page.getByRole('dialog').getByRole('button', { name: '确认删除' }).click();
+  }
+  await page.getByRole('heading', { name: '全部画板' }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.has('board'), false);
   assert.deepEqual(errors, []);
 });

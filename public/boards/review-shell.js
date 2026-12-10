@@ -9,6 +9,9 @@ import { measureRegion } from './review-measure.js';
 import { reviewSlices } from './review-slices.js';
 import { pixelLoupe } from './review-loupe.js';
 import { signature } from '../identity/signature.js';
+import { releaseRail } from '../releases/timeline.js';
+import { loadStorage } from '../releases/storage-usage.js';
+import { confirmDelivery } from '../releases/confirm.js';
 
 const paths = {
   history: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 6v6h5',
@@ -36,7 +39,10 @@ function tool(label, path, action) {
   return b;
 }
 
-export function reviewShell(root, { project, docs, groups, doc, board, row, user, openDesign }) {
+export function reviewShell(
+  root,
+  { project, docs, groups, doc, board, row, user, openDesign, historyOpen, setHistoryOpen, reload }
+) {
   const shell = el('main', null, 'review-shell'),
     top = el('header', null, 'review-top'),
     tree = el('nav', null, 'review-tree'),
@@ -45,6 +51,7 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
   root.replaceChildren(shell);
   shell.append(top, tree, viewport, side);
   const divider = paneDivider(shell, 'width', { target: side, storagePrefix: 'gameui.review' });
+  divider.title = '向左拖宽，向右收窄';
   shell.append(divider);
   const back = button('×', () => openDesign(null));
   back.title = '返回项目画布';
@@ -69,7 +76,7 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
   fileMenu.append(
     button('文件管理', () => {
       fileMenu.hidePopover();
-      return openDesign(doc.id);
+      setMode('history');
     })
   );
   top.append(back, el('strong', board.name), inspect, code, controls, more, fileMenu);
@@ -129,20 +136,24 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
       };
       for (const file of docs
         .filter((d) => d.groupId === g.id)
-        .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true })))
-        for (const b of file.boards || []) {
+        .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true }))) {
+        const historical = file.id === doc.id && row.id !== file.releases[0]?.id;
+        const boards = historical
+          ? row.items.filter((item) => item.kind === 'board')
+          : file.boards || [];
+        for (const b of boards) {
           if (q && !`${file.name} ${b.name}`.toLowerCase().includes(q)) continue;
           const current =
             file.id === doc.id && (b.id === board.id || (b.key != null && b.key === board.key));
           const entry = button(
             '',
             () => {
-              if (!current) return openDesign(file.id, b.id);
+              if (!current) return openDesign(file.id, b.id, historical ? row.id : undefined);
             },
             'review-board-entry'
           );
           if (current) entry.setAttribute('aria-current', 'page');
-          const src = assetUrl(file.releases[0].id, b.id);
+          const src = assetUrl(historical ? row.id : file.releases[0].id, b.id);
           const img = image(src + '?thumb=1', '');
           img.loading = 'lazy';
           entry.onpointerenter = (event) => {
@@ -160,6 +171,7 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
           entry.append(img, el('span', b.name));
           folder.append(entry);
         }
+      }
       if (folder.childElementCount > 1) folderList.append(folder);
     }
   }
@@ -244,20 +256,38 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
     sliceBoxes,
     position
   );
-  const history = el('section');
-  history.append(el('h3', '历史版本'));
-  for (const version of doc.releases) {
-    const item = button(
-      `V${version.number}　${version.confirmed ? '已确认' : '草稿'}`,
-      async () => {
-        const other = await api(`/releases/${version.id}`);
-        const target = other.items.find((i) => i.kind === 'board' && i.key === board.key);
-        if (!target) throw Error('此版本没有该画板');
-        return openDesign(doc.id, target.id, other.id);
-      }
+  const history = el('section', null, 'review-history');
+  let selectionRequest = 0;
+  async function selectVersion(id) {
+    const request = ++selectionRequest;
+    if (id === row.id) return;
+    const other = await api(`/releases/${id}`);
+    if (!history.isConnected || history.hidden || request !== selectionRequest) return;
+    const boards = other.items.filter((item) => item.kind === 'board');
+    const target = boards.find((item) => item.key === board.key) ?? boards[0];
+    if (!target) return notice(`V${other.number} 没有可查看的画板`);
+    return openDesign(doc.id, target.id, id, { tab: 'release' });
+  }
+  function mountHistory() {
+    if (history.childElementCount) return;
+    const { rail } = releaseRail(doc, row, user, project, selectVersion, reload, () =>
+      setMode('inspect')
     );
-    item.setAttribute('aria-pressed', version.id === row.id);
-    history.append(item);
+    history.append(rail);
+    if (
+      doc.canEdit &&
+      project.permissions.includes('confirm') &&
+      row.id === doc.releases.find((r) => !r.confirmed)?.id
+    ) {
+      history.append(
+        button(
+          `确认交付 V${row.number}`,
+          () => confirmDelivery(row, doc.name, reload),
+          'review-primary'
+        )
+      );
+    }
+    loadStorage(rail, doc.id);
   }
   const commentPanel = el('section'),
     composer = el('form', null, 'review-composer'),
@@ -381,6 +411,8 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
   }
   function setMode(next) {
     mode = next;
+    selectionRequest++;
+    setHistoryOpen?.(mode === 'history');
     hovered = null;
     pendingPoint = null;
     lens.hide();
@@ -395,6 +427,7 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
     if (!styles) properties.close?.();
     properties.panel.hidden = !styles;
     history.hidden = mode !== 'history';
+    if (!history.hidden) mountHistory();
     slicePanel.hidden = mode !== 'slices';
     sliceBoxes.hidden = !slices.length || (!styles && slicePanel.hidden);
     sliceBoxes.classList.toggle('downloading', mode === 'slices');
@@ -494,7 +527,7 @@ export function reviewShell(root, { project, docs, groups, doc, board, row, user
     else if (e.key === 'Escape') setMode('inspect');
   }
   window.addEventListener('keydown', key);
-  setMode('inspect');
+  setMode(historyOpen ? 'history' : 'inspect');
   view.setDocument(board);
   comments.refresh().catch((e) => notice(e.message));
   const destroy = () => {

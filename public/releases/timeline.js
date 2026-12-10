@@ -10,10 +10,8 @@ import { branchLayout } from './branch-layout.js';
 import { railLines } from './branch-rail.js';
 import { commitPreview } from './commit-preview.js';
 
-export function timeline(body, doc, row, user, project, selectRelease, loadDocs) {
-  const workspace = el('div', null, 'release-workspace'),
-    rail = el('aside', null, 'branch-rail'),
-    detail = el('section', null, 'change-panel');
+export function releaseRail(doc, row, user, project, selectRelease, loadDocs, viewBoard) {
+  const rail = el('aside', null, 'branch-rail');
   const head = el('header'),
     tree = el('div', null, 'branch-tree');
   function actions(r, prefix) {
@@ -75,7 +73,10 @@ export function timeline(body, doc, row, user, project, selectRelease, loadDocs)
         : '底本不可见';
     const card = el('div', null, 'branch-card');
     const pick = button('', () => selectRelease(r.id), 'branch-select');
-    pick.setAttribute('aria-label', `V${r.number}，${origin}，${r.note || '未填写版本说明'}`);
+    pick.setAttribute(
+      'aria-label',
+      `V${r.number}，${origin}，${r.note || '未填写版本说明'}，${r.confirmed ? '已确认' : '草稿'}`
+    );
     if (r.id === row.id) {
       pick.setAttribute('aria-current', 'true');
       card.classList.add('selected');
@@ -130,15 +131,17 @@ export function timeline(body, doc, row, user, project, selectRelease, loadDocs)
     open.textContent = `查看 V${row.number} 画板`;
   }
   updateBoardLink();
+  if (viewBoard)
+    open.onclick = (event) => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      viewBoard();
+    };
   footer.append(open);
   rail.append(head, tree, footer);
-  workspace.append(rail, detail);
-  body.append(workspace);
-  compare(detail, doc, row);
-  return async function prepareSelection(next) {
-    const content = document.createDocumentFragment();
-    await compare(content, doc, next);
-    return () => {
+  return {
+    rail,
+    select(next) {
       const oldCard = cards.get(row.id),
         newCard = cards.get(next.id);
       oldCard.classList.remove('selected');
@@ -148,6 +151,22 @@ export function timeline(body, doc, row, user, project, selectRelease, loadDocs)
       row = next;
       list.querySelector('svg').replaceWith(railLines(layout.lanes, layout.nodes.get(row.number)));
       updateBoardLink();
+    }
+  };
+}
+
+export function timeline(body, doc, row, user, project, selectRelease, loadDocs) {
+  const workspace = el('div', null, 'release-workspace'),
+    detail = el('section', null, 'change-panel');
+  const branches = releaseRail(doc, row, user, project, selectRelease, loadDocs);
+  workspace.append(branches.rail, detail);
+  body.append(workspace);
+  compare(detail, doc, row);
+  return async function prepareSelection(next) {
+    const content = document.createDocumentFragment();
+    await compare(content, doc, next);
+    return () => {
+      branches.select(next);
       detail.replaceChildren(content);
     };
   };
