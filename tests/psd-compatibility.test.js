@@ -152,7 +152,8 @@ async function pixels(board, id) {
   assert.ok(slice, `缺少切图 ${id}`);
   const bytes = await sharp(Buffer.from(slice.bytes)).raw().toBuffer();
   return Array.from({ length: 4 }, (_, x) => {
-    const p = (-slice.y * 4 + x) * 4;
+    if (x < slice.x || x >= slice.x + slice.width || slice.y > 0) return [0, 0];
+    const p = (-slice.y * slice.width + x - slice.x) * 4;
     return [bytes[p], bytes[p + 3]];
   });
 }
@@ -303,9 +304,14 @@ test('直传 PSD：剪贴层链、组内调整和混合保留基底透明度', a
   ]);
   assert.deepEqual(
     grouped.artboards[0].slices.map((s) => s.layerId),
-    [8, 1, 2]
+    [1, 2, 6]
   );
-  assert.deepEqual(await pixels(grouped.artboards[0], 1), await pixels(board, 1));
+  assert.deepEqual(await pixels(grouped.artboards[0], 6), [
+    [20, 255],
+    [113, 255],
+    [205, 255],
+    [205, 255]
+  ]);
   assert.equal(grouped.artboards[0].layers.find((l) => l.layerId === 2).coveredBySlice, true);
 });
 
@@ -356,10 +362,10 @@ test('直传 PSD：识别矢量蒙版、隐藏和空图层，复杂调整保留�
   assert.equal(board.layers[1].type, 'group');
   assert.equal(board.layers[5].hidden, true);
   assert.equal(board.layers[5].parentId, 14);
-  assert.match(board.layers[3].sliceWarning, /依赖下方图层/);
+  assert.match(board.layers[1].sliceWarning, /vibrance/);
   assert.deepEqual(
     board.slices.map((s) => s.layerId),
-    [10, 12, 16, 17]
+    [10, 16, 17]
   );
   for (const [id, value] of [
     [16, 91],
@@ -402,4 +408,312 @@ test('直传 PSD：剪贴纹理可超出画板，画板外图层保留独立的�
     [5, 255]
   ]);
   assert.equal(artboards[1].layers[0].name, '辅助层');
+});
+
+for (const psb of [false, true]) {
+  test(`直传 ${psb ? 'PSB' : 'PSD'}：框选组保留透明留白，清除两种预览中的可见辅助框`, async () => {
+    const {
+      artboards: [board],
+      sourcePreview,
+      warnings
+    } = await importPsd(
+      [
+        { id: 9, name: '-slice-普通美术', imageData: row([42]) },
+        {
+          id: 10,
+          name: '-S-  图标  ',
+          children: [
+            {
+              id: 11,
+              name: '嵌套组',
+              children: [{ id: 12, name: '-h-前景', left: 2, imageData: row([100], [128]) }]
+            },
+            { id: 13, name: '-slice-', left: 1, imageData: row([240, 240, 240]) }
+          ]
+        }
+      ],
+      row([42, 240, 240, 240]),
+      psb
+    );
+    assert.deepEqual(warnings, []);
+    assert.deepEqual(
+      board.slices.map((s) => [s.layerId, s.name]),
+      [
+        [9, '-slice-普通美术'],
+        [12, '前景'],
+        [10, '图标']
+      ]
+    );
+    assert.deepEqual(
+      board.layers.map((l) => [l.layerId, l.name]),
+      [
+        [9, '-slice-普通美术'],
+        [10, '图标'],
+        [11, '嵌套组'],
+        [12, '前景']
+      ]
+    );
+    assert.ok(board.layers.slice(2).every((l) => l.coveredBySlice));
+    assert.equal(board.layers[2].sliceKey, undefined);
+    assert.equal(board.layers[3].sliceKey, '12');
+    const slice = board.slices.find((s) => s.layerId === 10);
+    assert.deepEqual(
+      [slice.path, slice.x, slice.y, slice.width, slice.height],
+      ['image/图标_10.png', 1, 0, 3, 1]
+    );
+    assert.deepEqual(
+      [board.layers[1].sliceKey, board.layers[1].x, board.layers[1].width],
+      ['10', 1, 3]
+    );
+    const rgba = async (bytes) => [
+      ...(await sharp(Buffer.from(bytes)).ensureAlpha().raw().toBuffer())
+    ];
+    const content = [0, 0, 0, 0, 100, 100, 100, 128, 0, 0, 0, 0];
+    assert.deepEqual(await rgba(slice.bytes), content);
+    for (const preview of [board.preview, sourcePreview])
+      assert.deepEqual(await rgba(preview), [42, 42, 42, 255, ...content]);
+  });
+}
+
+test('直传偏移画板按框裁剪，隐藏辅助框保留 Photoshop 预览像素', async () => {
+  const {
+    artboards: [board],
+    warnings
+  } = await importPsd(
+    [
+      {
+        id: 30,
+        name: '画板',
+        artboard: { rect: { left: 1, top: 0, right: 4, bottom: 1 } },
+        children: [
+          {
+            id: 31,
+            name: '-s-裁剪',
+            children: [
+              { id: 32, name: '-slice-', hidden: true, imageData: row([0, 0, 0]) },
+              { id: 33, name: '内容', imageData: row([10, 20, 30, 40], [255, 0, 127, 255]) }
+            ]
+          }
+        ]
+      }
+    ],
+    row([9, 8, 7, 6])
+  );
+  assert.deepEqual(warnings, []);
+  assert.equal(board.slices.length, 1);
+  const [slice] = board.slices;
+  assert.deepEqual([slice.layerId, slice.x, slice.y, slice.width, slice.height], [31, 0, 0, 2, 1]);
+  assert.deepEqual(
+    [...(await sharp(Buffer.from(slice.bytes)).raw().toBuffer())],
+    [0, 0, 0, 0, 30, 30, 30, 127]
+  );
+  assert.deepEqual(
+    [...(await sharp(Buffer.from(board.preview)).removeAlpha().raw().toBuffer())],
+    [8, 8, 8, 7, 7, 7, 6, 6, 6]
+  );
+});
+
+test('直传同名切图保留原始身份，普通层继续使用原始边界', async () => {
+  const imageData = row([25, 80, 20], [0, 128, 0]);
+  const marked = { name: '-s-Icon', imageData };
+  const plain = { name: 'Icon', imageData };
+  const children = [marked, plain, { name: '-h-Icon', hidden: true, children: [plain] }];
+  const {
+    artboards: [board]
+  } = await importPsd(children);
+  const {
+    artboards: [edited]
+  } = await importPsd([{ name: '新增层', imageData }, ...children]);
+  assert.deepEqual(
+    board.slices.map((s) => s.layerId),
+    edited.slices.slice(1).map((s) => s.layerId)
+  );
+  assert.equal(new Set(board.slices.map((s) => s.path)).size, 3);
+  assert.deepEqual(
+    board.slices.map((s) => [s.name, s.x, s.width, !!s.hidden]),
+    [
+      ['Icon', 1, 1, false],
+      ['Icon', 0, 3, false],
+      ['Icon', 1, 1, true]
+    ]
+  );
+});
+
+test('标记父组与嵌套的显式切图分别交付，普通子层只参与合成', async () => {
+  const {
+    artboards: [board]
+  } = await importPsd([
+    {
+      id: 91,
+      name: '-s-工具栏',
+      children: [
+        { id: 92, name: '-slice-', hidden: true, imageData: row([0, 0, 0, 0]) },
+        {
+          id: 93,
+          name: '控件',
+          children: [
+            { id: 94, name: '装饰', imageData: row([20]) },
+            { id: 95, name: '-h-图标', left: 2, imageData: row([70]) }
+          ]
+        }
+      ]
+    }
+  ]);
+  assert.deepEqual(
+    board.slices.map((s) => [s.layerId, s.name, s.x, s.width]),
+    [
+      [95, '图标', 2, 1],
+      [91, '工具栏', 0, 4]
+    ]
+  );
+});
+
+test('剪贴框选组保留整框，按基底的半透明像素遮罩，画板外保持原稿', async () => {
+  const {
+    artboards: [board],
+    sourcePreview
+  } = await importPsd(
+    [
+      {
+        id: 40,
+        name: 'Panel',
+        artboard: { backgroundType: 3, rect: { left: 1, top: 0, right: 4, bottom: 1 } },
+        children: [
+          { id: 41, name: '底', left: 2, imageData: row([40], [128]) },
+          {
+            id: 42,
+            name: '-s-覆盖',
+            clipping: true,
+            children: [
+              { id: 43, name: '-slice-', imageData: row([200, 200, 200, 200]) },
+              { id: 44, name: '内容', left: 1, imageData: row([70, 80, 90]) }
+            ]
+          }
+        ]
+      }
+    ],
+    row([15, 200, 200, 200])
+  );
+  const expected = [0, 0, 0, 0, 80, 80, 80, 128, 0, 0, 0, 0];
+  const slice = board.slices.find((s) => s.layerId === 42);
+  assert.deepEqual([slice.x, slice.width], [0, 3]);
+  const raw = async (bytes) => [
+    ...(await sharp(Buffer.from(bytes)).ensureAlpha().raw().toBuffer())
+  ];
+  const rgba = await raw(slice.bytes);
+  assert.deepEqual(
+    rgba.filter((_, i) => i % 4 === 3),
+    [0, 128, 0]
+  );
+  assert.deepEqual(rgba.slice(4, 8), expected.slice(4, 8));
+  assert.deepEqual(await raw(board.preview), expected);
+  assert.deepEqual(await raw(sourcePreview), [15, 15, 15, 255, ...expected]);
+  assert.equal(board.layers.find((l) => l.layerId === 42).coveredBySlice, true);
+});
+
+test('框选组取 Photoshop 从上往下首个精确命名的矢量框，保留同前缀的美术像素', async () => {
+  const coords = [
+    [1, 0],
+    [4, 0],
+    [4, 1],
+    [1, 1]
+  ];
+  const px = (value) => ({ value, units: 'Pixels' });
+  const shape = {
+    id: 53,
+    name: '-slice-',
+    vectorFill: { type: 'color', color: { r: 10, g: 180, b: 230 } },
+    vectorMask: {
+      paths: [
+        {
+          open: false,
+          operation: 'combine',
+          knots: coords.map(([x, y]) => ({ linked: true, points: [x, y, x, y, x, y] }))
+        }
+      ]
+    },
+    vectorOrigination: {
+      keyDescriptorList: [
+        {
+          keyOriginType: 1,
+          keyOriginShapeBoundingBox: { left: px(1), right: px(4), top: px(0), bottom: px(1) }
+        }
+      ]
+    }
+  };
+  for (const vector of [shape, { ...shape, vectorOrigination: undefined }]) {
+    const {
+      artboards: [board],
+      sourcePreview
+    } = await importPsd(
+      [
+        {
+          id: 50,
+          name: '-s-边框',
+          children: [
+            { id: 51, name: '-slice-', hidden: true, imageData: row([200]) },
+            { id: 52, name: '-slice-shadow', left: 2, imageData: row([60], [96]) },
+            vector
+          ]
+        }
+      ],
+      row([0, 230, 230, 230], [0, 255, 255, 255])
+    );
+    const [slice] = board.slices;
+    assert.deepEqual([slice.layerId, slice.x, slice.width], [50, 1, 3]);
+    assert.deepEqual(
+      board.layers.map((l) => l.name),
+      ['边框', '-slice-shadow']
+    );
+    const raw = async (bytes) => [
+      ...(await sharp(Buffer.from(bytes)).ensureAlpha().raw().toBuffer())
+    ];
+    const expected = [0, 0, 0, 0, 60, 60, 60, 96, 0, 0, 0, 0];
+    assert.deepEqual(await raw(slice.bytes), expected);
+    for (const preview of [board.preview, sourcePreview])
+      assert.deepEqual(await raw(preview), [0, 0, 0, 0, ...expected]);
+  }
+});
+
+test('没有直属框时按组的无效果边界输出；尺寸旧名须与实际宽高完全一致', async () => {
+  const {
+    artboards: [board]
+  } = await importPsd([
+    {
+      id: 60,
+      name: '-s-默认框',
+      children: [
+        { id: 61, name: '-slice-shadow', imageData: row([10, 70, 10, 10], [0, 255, 0, 0]) },
+        { id: 62, name: '-slice-48x48', left: 3, imageData: row([80]) },
+        { id: 63, name: '-SLICE-', left: 2, imageData: row([55]) }
+      ]
+    },
+    {
+      id: 70,
+      name: '-s-旧框',
+      children: [
+        { id: 71, name: '-slice-2x1', hidden: true, left: 2, imageData: row([230, 230]) },
+        { id: 72, name: '内容', imageData: row([90, 90, 90, 90]) }
+      ]
+    },
+    { id: 80, name: '-slice-', left: 1, imageData: row([20]) }
+  ]);
+  assert.deepEqual(
+    board.slices.map((s) => [s.name, s.x, s.width]),
+    [
+      ['默认框', 0, 4],
+      ['旧框', 2, 2],
+      ['-slice-', 1, 1]
+    ]
+  );
+  assert.deepEqual(await pixels(board, 60), [
+    [0, 0],
+    [70, 255],
+    [55, 255],
+    [80, 255]
+  ]);
+  assert.deepEqual(
+    board.layers.map((l) => l.layerId),
+    [60, 61, 62, 63, 70, 72, 80]
+  );
 });

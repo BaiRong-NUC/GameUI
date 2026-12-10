@@ -1,7 +1,11 @@
 ﻿import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import sharp from 'sharp';
 import { writePsdBuffer } from 'ag-psd';
+import { digest } from '../server/infra/storage.js';
+import { deliveryDigest } from '../server/imports/parse-cache.js';
 import { legacyPack } from './legacy-pack.js';
 import { checkSourcePath } from './source-path.js';
 import { unzipSync, strFromU8 } from 'fflate';
@@ -320,6 +324,63 @@ export async function checkCorrections({
     true
   );
   const alpha = await sharp(png).extractChannel('alpha').raw().toBuffer();
-  assert.equal(maskedSlice.key, '31');
+  assert.equal(maskedSlice.key, '30');
   assert.deepEqual([...alpha], [128, 0, 64, 128]);
+
+  // Simulate re-importing identical PSD bytes after a renderer upgrade. An
+  // older release keeps its original thumbnail, even when source hashes match.
+  await artist(`/releases/${maskedRelease.id}/confirm`, {});
+  const sourceItem = maskedRow.items.find((i) => i.kind === 'source');
+  const previewUrl = (id) => `/releases/${id}/assets/${sourceItem.id}/preview`;
+  const clean = await artist(previewUrl(maskedRelease.id), undefined, 200, true);
+  const db = new DatabaseSync(path.join(data, 'studio.sqlite'));
+  try {
+    const legacy = db
+      .prepare(
+        'SELECT hash FROM source_previews WHERE hash<>(SELECT hash FROM source_previews WHERE version=?) LIMIT 1'
+      )
+      .get(sourceItem.version);
+    db.prepare('UPDATE source_previews SET hash=? WHERE version=?').run(
+      legacy.hash,
+      sourceItem.version
+    );
+    const cached = db
+      .prepare('SELECT * FROM standalone_parses WHERE release=?')
+      .get(maskedRelease.id);
+    // A pre-marker parse stored the original layer names in the inspector.
+    const board = maskedRow.items.find((i) => i.kind === 'board');
+    board.layers[0].name = '-h-带蒙版的组';
+    db.prepare('UPDATE releases SET items=? WHERE id=?').run(
+      JSON.stringify(maskedRow.items),
+      maskedRelease.id
+    );
+    const parsed = JSON.parse(cached.parsed);
+    parsed.artboards[0].layers = board.layers;
+    parsed.sourcePreview = legacy.hash;
+    db.prepare('UPDATE initial_imports SET digest=? WHERE release=?').run(
+      deliveryDigest(parsed, cached.hash, digest),
+      maskedRelease.id
+    );
+    db.prepare('INSERT INTO standalone_parses VALUES(?,?,?,2,?)').run(
+      maskedRelease.id,
+      cached.hash,
+      cached.name,
+      JSON.stringify(parsed)
+    );
+  } finally {
+    db.close();
+  }
+  const oldPreview = await artist(previewUrl(maskedRelease.id), undefined, 200, true);
+  assert.notDeepEqual(oldPreview, clean);
+  maskedUpload.set('base', maskedRelease.id);
+  maskedUpload.set('doc', maskedRelease.doc);
+  const reparsed = await artist(endpoint, maskedUpload);
+  assert.equal(reparsed.reusedParse, false);
+  assert.deepEqual(await artist(previewUrl(reparsed.id), undefined, 200, true), clean);
+  assert.deepEqual(await artist(previewUrl(maskedRelease.id), undefined, 200, true), oldPreview);
+  maskedUpload.set('base', reparsed.id);
+  maskedUpload.set('editDraft', '1');
+  const cached = await artist(endpoint, maskedUpload);
+  assert.equal(cached.reusedParse, true);
+  assert.deepEqual(await artist(previewUrl(cached.id), undefined, 200, true), clean);
 }
