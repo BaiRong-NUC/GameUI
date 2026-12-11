@@ -107,6 +107,12 @@ function copyBoard(s, c, pid, uid, groupId, name, source) {
   // Layer IDs, sliceKey, slice.board and pack descriptors are local to this snapshot.
   // Keep those links intact; only database asset/version identities must be new.
   const newBoard = { ...copy(board), name };
+  s.run(
+    `INSERT INTO board_inspection_styles(version,layerDigest,exportHash,styles)
+     SELECT ?,layerDigest,exportHash,styles FROM board_inspection_styles WHERE version=?`,
+    newBoard.version,
+    board.version
+  );
   const items = [newBoard];
   for (const item of slices) {
     const slice = copy(item);

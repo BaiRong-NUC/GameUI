@@ -142,6 +142,8 @@ GAMEUI_DATA="$(mktemp -d)" GAMEUI_PORT=0 ./tool/gameui.sh start
 
 升级 Studio 前先停止使用该数据目录的服务，备份整个 `GAMEUI_DATA`，包括 `studio.sqlite`、仍存在的 `-wal`、`-shm` 和 `blobs/`。恢复时指向整套备份的副本启动，检查项目、历史交付及文件下载。更新源码后须重新启动服务。新版在已有第一版 Studio 数据库中按需建立切图包表，原交付继续可读。
 
+旧插件交付缺少图层属性时，管理员可从同一份 Photoshop 源稿按原范围、倍率重导 ZIP，再运行 `node tool/restore-inspection.mjs 数据目录 交付ID 重导.zip` 核对图层和图像。命令末尾加 `--apply` 可将匹配的属性补入标注侧栏。补录数据单独存储，原交付及其版本比较继续使用上传时的快照。
+
 旧便携版的 `hub.sqlite` 与 `files/` 属于旧应用，请随便携程序整套保留。新版可导入旧 PS 交付包和源稿。旧账号、成员、评论、人工画布排布、旧版本链及回收站由旧程序查看。单独克隆源码时需自行提供旧程序和私有素材。
 
 服务端和客户端都使用 `.js`。`package.json` 的 `type: module` 启用 ECMAScript 模块。开发验收在单独的检出目录执行 `npm ci --include=dev --include=optional`、`npm run format:check` 和 `npm test`。真实浏览器验收用 `npm run test:browser`，可通过 `GAMEUI_BROWSER` 指定 Chromium 可执行文件。

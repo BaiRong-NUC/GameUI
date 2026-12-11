@@ -3,6 +3,7 @@ import { reject, text } from '../infra/storage.js';
 import { capabilities } from '../identity/auth.js';
 import { documentStorage } from './storage-usage.js';
 import { fillLegacyBoardFrames } from './partial-boards.js';
+import { inspectionStyles } from './inspection-styles.js';
 
 export function installReleases(app, s, c) {
   s.transaction(() => {
@@ -31,6 +32,7 @@ export function installReleases(app, s, c) {
     await fillLegacyBoardFrames(s, row.items);
     res.json({
       ...row,
+      inspectionStyles: inspectionStyles(s, row.items),
       comparisonBase: prior ? { id: prior.id, number: prior.number } : null,
       summary
     });

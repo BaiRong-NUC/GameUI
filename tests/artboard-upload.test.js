@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { zipSync, strToU8 } from 'fflate';
+import { zipSync, unzipSync, strFromU8, strToU8 } from 'fflate';
 import sharp from 'sharp';
 import { service } from './service.js';
 import { designMeasurements } from '../public/boards/design-measurements.js';
 import { applyBoardScales, readDesignScale } from '../server/imports/design-scale.js';
 import { fillLegacyBoardFrames } from '../server/releases/partial-boards.js';
+import { restoreInspection } from '../tool/restore-inspection.mjs';
 
 test('历史插件交付从原清单恢复紧贴和框选标记，保留普通层与辅助框的未标记状态', async () => {
   const root = path.resolve('.test-runs');
@@ -73,7 +74,8 @@ test('仅切图的画板保留倍率，补传预览时将倍率转到画板', ()
 test('插件画板上传可用零切图替换所选画板，保留图层、源像素和未选画板', async (t) => {
   const root = path.resolve('.test-runs');
   await fs.mkdir(root, { recursive: true });
-  const server = service(await fs.mkdtemp(path.join(root, 'artboard-upload-')));
+  const directory = await fs.mkdtemp(path.join(root, 'artboard-upload-'));
+  const server = service(directory);
   await server.start();
   t.after(server.stop);
   let cookie;
@@ -226,4 +228,43 @@ test('插件画板上传可用零切图替换所选画板，保留图层、源�
   });
   const legacy = await upload([['10', true]], 'layers', undefined, update);
   assert.deepEqual(board(await request(`/releases/${legacy.id}`), '10').designScale, ios);
+
+  await t.test('从相同源稿补录历史侧栏，版本比较和复用相同预览的其他图层快照各自独立', async () => {
+    const archive = first.items.find((item) => item.kind === 'archive');
+    const response = await fetch(
+      `${server.url}/api/releases/${first.id}/assets/${archive.id}/file`,
+      { headers: { cookie } }
+    );
+    assert.equal(response.status, 200);
+    const files = unzipSync(new Uint8Array(await response.arrayBuffer()));
+    const manifest = JSON.parse(strFromU8(files['manifest.json']));
+    for (const b of manifest.artboards) b.layers[0].opacity = 0.75;
+    files['manifest.json'] = strToU8(JSON.stringify(manifest));
+    const file = path.join(directory, 'styles.zip');
+    const pairs = [[first.id, file]];
+    await fs.writeFile(file, zipSync(files));
+    assert.deepEqual(await restoreInspection(directory, pairs), [
+      { release: first.id, boards: 2, layers: 2 }
+    ]);
+    assert.equal((await request(`/releases/${first.id}`)).inspectionStyles, undefined);
+
+    const preview = manifest.artboards[1].preview;
+    const originalPng = files[preview];
+    files[preview] = await sharp(png).negate({ alpha: false }).png().toBuffer();
+    await fs.writeFile(file, zipSync(files));
+    await assert.rejects(restoreInspection(directory, pairs, true), /源稿与历史交付不符/);
+    assert.equal((await request(`/releases/${first.id}`)).inspectionStyles, undefined);
+
+    files[preview] = originalPng;
+    await fs.writeFile(file, zipSync(files));
+    await restoreInspection(directory, pairs, true);
+    await restoreInspection(directory, pairs, true);
+    const checked = await request(`/releases/${first.id}`);
+    assert.deepEqual(checked.items, first.items);
+    assert.deepEqual(checked.summary, first.summary);
+    assert.equal(checked.inspectionStyles[board(first, '10').id][110].opacity, 0.75);
+    const updated = await request(`/releases/${row.id}`);
+    assert.equal(updated.inspectionStyles[changed.id], undefined);
+    assert.equal(updated.inspectionStyles[board(row, '11').id][111].opacity, 0.75);
+  });
 });

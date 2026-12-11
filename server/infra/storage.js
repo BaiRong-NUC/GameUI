@@ -44,6 +44,9 @@ export function openStore(directory) {
     CREATE TABLE IF NOT EXISTS retired_maxima(series TEXT PRIMARY KEY,value INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS assets(id INTEGER PRIMARY KEY,doc INTEGER REFERENCES documents,kind TEXT,key TEXT,UNIQUE(doc,kind,key));
     CREATE TABLE IF NOT EXISTS versions(id INTEGER PRIMARY KEY,asset INTEGER REFERENCES assets,number INTEGER,hash TEXT NOT NULL,author INTEGER REFERENCES users,created TEXT NOT NULL,note TEXT NOT NULL,UNIQUE(asset,number));
+    CREATE TABLE IF NOT EXISTS board_inspection_styles(
+      version INTEGER NOT NULL REFERENCES versions(id) ON DELETE CASCADE,layerDigest TEXT NOT NULL,
+      exportHash TEXT NOT NULL,styles TEXT NOT NULL,PRIMARY KEY(version,layerDigest));
     CREATE TABLE IF NOT EXISTS releases(id INTEGER PRIMARY KEY,doc INTEGER REFERENCES documents,number INTEGER,author INTEGER REFERENCES users,created TEXT NOT NULL,note TEXT NOT NULL,confirmed TEXT,confirmer INTEGER REFERENCES users,items TEXT NOT NULL,UNIQUE(doc,number));`);
   function transaction(fn) {
     db.exec('BEGIN IMMEDIATE');

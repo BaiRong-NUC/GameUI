@@ -405,7 +405,14 @@ function boardsForRelease(doc, release) {
   if (!release) return [];
   // Build partial boards before applying the workspace filter. Slices belonging to a
   // deleted whole board must not bring it back as a synthetic board.
-  const snapshot = sliceBoards(release.items);
+  const snapshot = sliceBoards(release.items).map((board) => {
+    const styles = release.inspectionStyles?.[board.id];
+    if (!styles) return board;
+    return {
+      ...board,
+      layers: board.layers.map((layer) => ({ ...layer, ...styles[layer.layerId] }))
+    };
+  });
   if (!snapshot.length || release.id !== doc.releases[0]?.id) return snapshot;
   const visible = new Map(doc.boards.map((b) => [b.id, b]));
   const result = [];
