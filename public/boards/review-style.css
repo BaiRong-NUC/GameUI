@@ -211,7 +211,36 @@
   font-size: 14px;
   font-weight: 500;
 }
-.review-single-slice > span,
+.review-slice-name {
+  display: grid;
+  grid-template-columns: 4em minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 10px;
+  font-size: 14px;
+}
+.review-slice-name dt {
+  color: #757988;
+}
+.review-slice-name dd {
+  margin: 0;
+  padding: 8px;
+  border-radius: 4px;
+  background: #f7f8fa;
+  overflow-wrap: anywhere;
+}
+.review-slice-preview {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 64px;
+  max-height: 170px;
+  object-fit: contain;
+  border: 1px solid #e9edf3;
+  border-radius: 5px;
+  margin-bottom: 18px;
+  background: repeating-conic-gradient(#eff3fb 0 25%, white 0 50%) 0 0 / 16px 16px;
+}
 .review-single-slice .review-scales small {
   color: #767c89;
   font-size: 12px;

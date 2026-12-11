@@ -10,7 +10,11 @@ function sliceExport(row, selected, slice) {
   const format = select(
     [
       ['png', 'PNG'],
-      ['webp', 'WebP']
+      ['jpg', 'JPG'],
+      ['webp', 'WebP'],
+      ['avif', 'AVIF'],
+      ['svg', 'SVG'],
+      ['pdf', 'PDF']
     ],
     'png'
   );
@@ -22,15 +26,20 @@ function sliceExport(row, selected, slice) {
     ],
     localStorage.getItem('gameui.slice.platform') || 'ios'
   );
-  const compression = select([
+  const pngCompression = select([
     ['none', '不压缩'],
+    ['low', '低画质'],
+    ['normal', '普通画质'],
+    ['high', '高画质']
+  ]);
+  const webpCompression = select([
     ['standard', '标准无损'],
     ['small', '高压缩无损']
   ]);
   const sizes = el('div', null, 'review-scales');
   const download = link('下载', '', 'button review-primary');
   const settings = el('div', null, 'review-export-settings');
-  const compressionField = field('PNG 图片压缩', compression);
+  const compressionField = field('PNG 图片压缩', pngCompression);
   settings.append(
     field('下载切图样式', format),
     field('切图使用平台', platform),
@@ -52,7 +61,7 @@ function sliceExport(row, selected, slice) {
           ids: [...selected].join(','),
           format: format.value,
           platform: platform.value,
-          compression: compression.value,
+          ...(!compressionField.hidden && { compression: compressionField.control.value }),
           scales: scales.join(',')
         })
     );
@@ -100,21 +109,30 @@ function sliceExport(row, selected, slice) {
     setSizes();
   };
   format.onchange = () => {
-    const png = format.value === 'png';
-    compressionField.firstChild.textContent = `${png ? 'PNG' : 'WebP'} 图片压缩`;
-    compression.options[0].hidden = !png;
-    if (!png && compression.value === 'none') compression.value = 'standard';
+    compressionField.hidden = !['png', 'webp'].includes(format.value);
+    if (!compressionField.hidden) {
+      const png = format.value === 'png';
+      compressionField.replaceChildren(
+        png ? 'PNG 图片压缩' : 'WebP 图片压缩',
+        png ? pngCompression : webpCompression
+      );
+    }
     refresh();
   };
-  compression.onchange = refresh;
+  compressionField.onchange = refresh;
   setSizes();
   return { settings, download, refresh };
 }
 
 export function reviewSliceProperties(row, slice, canDownload, showAll) {
   const panel = el('section', null, 'review-slices review-single-slice');
-  const name = el('p', slice.name);
-  panel.append(el('h3', '切图'), el('span', '切图名称'), name);
+  const name = el('dl', null, 'review-slice-name');
+  name.append(el('dt', '切图名称'), el('dd', slice.name));
+  const preview = image(assetUrl(row.id, slice.id), `${slice.name} 切图预览`);
+  preview.className = 'review-slice-preview';
+  preview.width = slice.width;
+  preview.height = slice.height;
+  panel.append(el('h3', '切图'), name, preview);
   if (canDownload) {
     const { settings, download } = sliceExport(row, new Set([slice.id]), slice);
     panel.append(settings, download);

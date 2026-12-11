@@ -9,6 +9,49 @@ import path from 'node:path';
 import { openImage } from '../infra/image.js';
 import { Zip, ZipPassThrough } from 'fflate';
 import { pipeline } from 'node:stream/promises';
+import { PDFDocument } from 'pdf-lib';
+
+const pngOptions = new Map([
+  ['none', { compressionLevel: 0 }],
+  ['low', { palette: true, colours: 64, quality: 55 }],
+  ['normal', { palette: true, colours: 128, quality: 80 }],
+  ['high', { palette: true, colours: 256, quality: 100 }],
+  ['standard', { compressionLevel: 6 }],
+  ['small', { compressionLevel: 9 }]
+]);
+
+async function* encodeSlice(file, width, height, format, compression) {
+  const image = openImage(file).resize(width, height, { fit: 'fill' });
+  switch (format) {
+    case 'png':
+      yield* image.png(pngOptions.get(compression));
+      return;
+    case 'jpg':
+      yield* image
+        .flatten({ background: '#fff' })
+        .jpeg({ quality: 90, chromaSubsampling: '4:4:4' });
+      return;
+    case 'webp':
+      yield* image.webp({ lossless: true, effort: compression === 'small' ? 6 : 3 });
+      return;
+    case 'avif':
+      yield* image.avif({ quality: 80, effort: 4, chromaSubsampling: '4:4:4' });
+      return;
+    case 'svg': {
+      const png = await image.png().toBuffer();
+      yield Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><image width="${width}" height="${height}" xlink:href="data:image/png;base64,${png.toString('base64')}"/></svg>`
+      );
+      return;
+    }
+    case 'pdf': {
+      const pdf = await PDFDocument.create();
+      const bitmap = await pdf.embedPng(await image.png().toBuffer());
+      pdf.addPage([width, height]).drawImage(bitmap, { x: 0, y: 0, width, height });
+      yield await pdf.save();
+    }
+  }
+}
 
 export function installAssetDownloads(app, s, c) {
   app.get('/api/releases/:id/assets/:aid/preview', async (req, res) => {
@@ -99,12 +142,11 @@ export function installAssetDownloads(app, s, c) {
     ];
     if (
       configured &&
-      (!['png', 'webp'].includes(format) ||
+      (!['png', 'jpg', 'webp', 'avif', 'svg', 'pdf'].includes(format) ||
         !['web', 'ios', 'android'].includes(platform) ||
-        !(
-          ['standard', 'small'].includes(compression) ||
-          (format === 'png' && compression === 'none')
-        ) ||
+        !(format === 'png'
+          ? pngOptions.has(compression)
+          : ['standard', 'small'].includes(compression)) ||
         !scales.every((n) => [1, 1.5, 2, 3, 4].includes(n)))
     )
       reject(400, '下载配置无效');
@@ -122,7 +164,9 @@ export function installAssetDownloads(app, s, c) {
           if (
             !Number.isSafeInteger(w * h) ||
             w * h > 64000000 ||
-            (format === 'webp' && Math.max(w, h) > 16383)
+            (format === 'webp' && Math.max(w, h) > 16383) ||
+            (format === 'avif' && Math.max(w, h) > 16384) ||
+            (format === 'jpg' && Math.max(w, h) > 65500)
           )
             reject(400, '导出尺寸过大，请选择较低倍率或 PNG');
         }
@@ -148,12 +192,8 @@ export function installAssetDownloads(app, s, c) {
           const entry = new ZipPassThrough(
             `${dir}/${base}${platform === 'android' || scale === 1 ? '' : '@' + scale + 'x'}.${format}`
           );
-          const converted = openImage(c.file(item)).resize(width, height, { fit: 'fill' });
-          if (format === 'png')
-            converted.png({ compressionLevel: { none: 0, standard: 6, small: 9 }[compression] });
-          else converted.webp({ lossless: true, effort: compression === 'small' ? 6 : 3 });
           zip.add(entry);
-          for await (const chunk of converted) {
+          for await (const chunk of encodeSlice(c.file(item), width, height, format, compression)) {
             if (res.destroyed) return;
             entry.push(chunk);
           }
