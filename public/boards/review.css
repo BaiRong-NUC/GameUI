@@ -971,6 +971,26 @@
   font-size: 12px;
   color: #9da0a8;
 }
+.review-slice-access {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 14px;
+  border-radius: 9px;
+  color: #415a78;
+  background: #f3f6fb;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.review-slice-access .layer-icon {
+  color: #4a72a8;
+}
+.slice-workspace .review-slice-access {
+  padding: 12px 24px max(12px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--rule);
+  border-radius: 0;
+}
 .review-slices details {
   flex: 0 1 auto;
   overflow-y: auto;

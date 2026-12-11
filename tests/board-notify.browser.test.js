@@ -62,6 +62,7 @@ test('指定成员的画板通知、草稿共享、去重和收件箱直达', as
   let [doc] = await listDocs();
   const board = doc.boards.find((b) => b.name === 'B');
   await t.test('研发和访客可以在草稿画板评论，不能下载或修改草稿', async () => {
+    const sliceBoard = doc.boards.find((b) => b.name === 'A');
     for (const member of [dev, viewer]) {
       const page = await member.who.newPage();
       await page.goto(`/?project=${project.id}&doc=${doc.id}&version=${release.id}&tab=compare`);
@@ -70,10 +71,14 @@ test('指定成员的画板通知、草稿共享、去重和收件箱直达', as
       assert.equal(await link.count(), 0);
       assert.equal(await page.getByRole('button', { name: '更多草稿操作' }).count(), 0);
       await page.goto(
-        `/?project=${project.id}&doc=${doc.id}&version=${release.id}&board=${board.id}`
+        `/?project=${project.id}&doc=${doc.id}&version=${release.id}&board=${sliceBoard.id}`
       );
       await page.getByRole('button', { name: '添加评论 (N)' }).waitFor();
       await page.getByRole('button', { name: '切图预览' }).click();
+      await page
+        .locator('.slice-workspace')
+        .getByText(member === dev ? '草稿仅供预览，发布后可下载' : '访客仅可预览切图')
+        .waitFor();
       assert.equal(await page.locator('.review-slices a[download]').count(), 0);
       await page.close();
     }

@@ -290,7 +290,7 @@ export function reviewShell(
       reviewSliceProperties(
         row,
         boardSlices.find((s) => s.id === layer.id),
-        canDownload,
+        project.permissions,
         () => {
           sliceTab = 'slices';
           setMode('slices');
@@ -311,7 +311,7 @@ export function reviewShell(
   const downloads = reviewSlices(
     row,
     slices,
-    canDownload,
+    project.permissions,
     sliceBoxes,
     position,
     board.layers?.filter((item) => item.missingMarkedSlice && !item.hidden)

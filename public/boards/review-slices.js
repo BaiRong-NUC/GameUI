@@ -1,5 +1,7 @@
 import { apiUrl, button, el, field, image, input, link, select } from '../shared/ui.js';
 import { assetUrl } from '../assets/asset-info.js';
+import { canDownloadSlices } from '../shared/delivery-slices.js';
+import { layerIcon } from './layer-icons.js';
 
 function sliceExport(row, selected, slice) {
   const sourceFactor =
@@ -124,7 +126,16 @@ function sliceExport(row, selected, slice) {
   return { settings, download, refresh };
 }
 
-export function reviewSliceProperties(row, slice, canDownload, showAll) {
+function previewNotice(permissions) {
+  const hint = el('p', null, 'review-slice-access');
+  hint.append(
+    layerIcon('eye'),
+    el('span', permissions.includes('slice') ? '草稿仅供预览，发布后可下载' : '访客仅可预览切图')
+  );
+  return hint;
+}
+
+export function reviewSliceProperties(row, slice, permissions, showAll) {
   const panel = el('section', null, 'review-slices review-single-slice');
   const name = el('dl', null, 'review-slice-name');
   name.append(el('dt', '切图名称'), el('dd', slice.name));
@@ -133,15 +144,15 @@ export function reviewSliceProperties(row, slice, canDownload, showAll) {
   preview.width = slice.width;
   preview.height = slice.height;
   panel.append(el('h3', '切图'), name, preview);
-  if (canDownload) {
+  if (canDownloadSlices(permissions, row)) {
     const { settings, download } = sliceExport(row, new Set([slice.id]), slice);
     panel.append(settings, download);
-  } else panel.append(el('p', '当前角色可预览切图', 'muted'));
+  } else panel.append(previewNotice(permissions));
   panel.append(button('查看所有切图', showAll, 'review-slice-all'));
   return panel;
 }
 
-export function reviewSlices(row, slices, canDownload, overlay, position, missing = []) {
+export function reviewSlices(row, slices, permissions, overlay, position, missing = []) {
   const panel = el('section', null, 'review-slices');
   if (missing.length) {
     const details = el('details', null, 'review-missing-slices');
@@ -172,12 +183,13 @@ export function reviewSlices(row, slices, canDownload, overlay, position, missin
   head.append(all, el('span', '全选'), summary);
   panel.append(head, list);
   const boxes = new Map();
-  const exporter = sliceExport(row, selected);
-  const options = el('details');
-  options.open = true;
-  options.append(el('summary', '下载配置'), exporter.settings);
-  if (canDownload) panel.append(options, exporter.download);
-  else panel.append(el('p', '当前角色可预览切图', 'muted'));
+  const exporter = canDownloadSlices(permissions, row) ? sliceExport(row, selected) : null;
+  if (exporter) {
+    const options = el('details');
+    options.open = true;
+    options.append(el('summary', '下载配置'), exporter.settings);
+    panel.append(options, exporter.download);
+  } else panel.append(previewNotice(permissions));
   function refresh() {
     all.checked = selected.size === slices.length;
     all.indeterminate = selected.size > 0 && !all.checked;
@@ -186,7 +198,7 @@ export function reviewSlices(row, slices, canDownload, overlay, position, missin
       check.checked = selected.has(id);
       box.classList.toggle('unchecked', !check.checked);
     }
-    exporter.refresh();
+    exporter?.refresh();
   }
   for (const slice of [...slices].sort((a, b) =>
     a.name.localeCompare(b.name, 'zh-CN', { numeric: true })
