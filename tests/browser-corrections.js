@@ -82,17 +82,42 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
   await click(admin, '新建项目');
   await admin.getByLabel('项目名称', { exact: true }).fill('第二项目');
   await click(admin, '创建项目');
+  await admin.locator('.project-bar .crumb').filter({ hasText: '第二项目' }).waitFor();
+  const pid = new URL(admin.url()).searchParams.get('project');
+  const memberApi = new URL(`/api/projects/${pid}/`, admin.url()).href;
+  for (let i = 0; i < 3; i++)
+    assert.equal(
+      (await admin.request.post(memberApi + 'invites', { data: { role: 'viewer' } })).status(),
+      201
+    );
   await click(admin, '设置');
+  const count = admin.locator('.invites-title .settings-count');
+  await count.filter({ hasText: /^3$/ }).waitFor();
   await click(admin, '邀请成员');
   await admin.getByRole('dialog').getByRole('radio', { name: '研发' }).check();
   await admin.getByRole('dialog').getByText('查看和评论画板，可下载已发布版本的切图').waitFor();
   await admin.getByRole('dialog').screenshot({ path: path.join(dir, 'project-invite.png') });
   await click(admin, '生成邀请链接');
   const url = await admin.getByLabel('邀请链接').inputValue();
+  await count.filter({ hasText: /^4$/ }).waitFor();
   await click(admin, '关闭');
+  await admin.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
   await dev.goto(url);
   await click(dev, '以 研发验收 加入');
   await dev.locator('.project-bar .crumb').filter({ hasText: '第二项目' }).waitFor();
+  await admin.evaluate(() => {
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await count.filter({ hasText: /^3$/ }).waitFor();
+  const { invites } = await (await admin.request.get(memberApi + 'members')).json();
+  assert.equal(invites.length, 3);
+  for (const { id } of invites)
+    assert.ok((await admin.request.delete(memberApi + 'invites/' + id)).ok());
+  await count.filter({ hasText: /^0$/ }).waitFor();
   await click(admin, '邀请成员');
   await click(admin, '生成邀请链接');
   const pending = await admin.getByLabel('邀请链接').inputValue();

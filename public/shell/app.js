@@ -152,9 +152,8 @@ function syncWorkspace() {
         if (state.page === 'storage' && prev) render();
       }
       if (
-        prev &&
         state.page === 'settings' &&
-        (next.directory !== prev.directory || next.catalog !== prev.catalog)
+        (next.directory !== prev?.directory || next.catalog !== prev?.catalog)
       )
         await settings?.refresh?.();
     },

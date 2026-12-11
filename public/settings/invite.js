@@ -11,7 +11,7 @@ export function invitePanel(title, description) {
   return { context, content };
 }
 
-export function invite(pid, projectName) {
+export function invite(pid, projectName, onCreated) {
   const { context, content } = invitePanel('邀请项目成员', '加入项目 · ');
   context.append(el('strong', projectName));
 
@@ -46,6 +46,7 @@ export function invite(pid, projectName) {
       url.hash = 'invite=' + result.token;
       context.append(' · ' + roleName[data.get('role')]);
       showInviteLink(content, url);
+      await onCreated?.();
     },
     '生成中…'
   )(roles, inviteTerms());

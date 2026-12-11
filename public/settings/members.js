@@ -197,14 +197,7 @@ export function memberSettings(
   const bar = el('div', null, 'settings-tools');
   bar.append(
     selector,
-    button(
-      '邀请成员',
-      () => {
-        invite(current.id, projectLabel(current));
-        document.querySelector('#dialog').addEventListener('close', refresh, { once: true });
-      },
-      'primary'
-    )
+    button('邀请成员', () => invite(current.id, projectLabel(current), loadMembers), 'primary')
   );
   const roster = el('div');
   if (user.admin) {
