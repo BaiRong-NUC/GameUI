@@ -1,10 +1,11 @@
 import { api, button, close, el, modal, notice, time } from '../shared/ui.js';
 import { loadingState, loadFailure } from '../shared/loading.js';
 import { avatar } from './avatars.js';
+import { inboxFilters } from './inbox-filters.js';
 
 const labels = { requests: '改名请求', comments: '评论通知', updates: '更新通知' };
 
-function notificationCard(item) {
+function notificationCard(item, dismiss) {
   const card = el('article', null, 'inbox-item');
   const body = el('div', null, 'inbox-message');
   const comment = item.category === 'comments';
@@ -25,6 +26,7 @@ function notificationCard(item) {
   );
   body.append(meta, el('h3', title));
   if (item.note) body.append(el('p', item.note, 'inbox-note'));
+  const actions = el('div', null, 'inbox-actions');
   if (item.canView) {
     const params = new URLSearchParams({ project: item.pid, doc: item.doc, version: item.release });
     if (item.board) params.set('board', item.board);
@@ -34,8 +36,10 @@ function notificationCard(item) {
     }
     const link = el('a', comment ? '查看评论' : item.board ? '查看画板' : '查看设计', 'inbox-link');
     link.href = `?${params}`;
-    body.append(link);
-  } else body.append(el('small', '当前无法查看此设计', 'muted'));
+    actions.append(link);
+  } else actions.append(el('small', '当前无法查看此设计', 'muted'));
+  actions.append(button('删除通知', () => dismiss(item), 'inbox-dismiss'));
+  body.append(actions);
   card.append(avatar({ id: item.senderId, name: item.sender }), body);
   return card;
 }
@@ -77,12 +81,24 @@ export function openInbox(admin, refreshBadge) {
   tabs.setAttribute('role', 'group');
   tabs.setAttribute('aria-label', '通知分类');
   const list = el('div', null, 'inbox-list');
+  const filters = inboxFilters(() => {
+    list.scrollTop = 0;
+    return display();
+  });
+  filters.controls.hidden = true;
   const categories = admin ? ['requests', 'comments', 'updates'] : ['comments', 'updates'];
   const items = { requests: [], comments: [], updates: [] };
   const pendingReads = new Set();
   let active,
     ticket = 0;
   const visible = () => panel.isConnected && panel.closest('dialog').open;
+  async function dismiss(item) {
+    if (!window.confirm('从我的信箱删除这条通知？')) return;
+    await api(`/me/design-updates/${encodeURIComponent(item.job)}`, null, 'DELETE');
+    notice('已从我的信箱删除');
+    if (visible()) await panel.refresh();
+    await refreshBadge();
+  }
   async function decide(item, status) {
     await api(`/settings/inbox/${item.id}`, { status });
     notice(status === 'approved' ? `已改名为 ${item.requested}` : '已拒绝申请');
@@ -110,16 +126,32 @@ export function openInbox(admin, refreshBadge) {
   }
   async function display() {
     drawTabs();
-    const entries = items[active];
+    const entries = filters.filter(items[active]);
     list.replaceChildren(
-      ...entries.map((i) => (active === 'requests' ? requestCard(i, decide) : notificationCard(i)))
+      ...entries.map((i) =>
+        active === 'requests' ? requestCard(i, decide) : notificationCard(i, dismiss)
+      )
     );
     if (!entries.length) {
       const empty = el('div', null, 'inbox-empty');
       empty.append(
         el('i', null, 'inbox-icon'),
-        el('span', active === 'requests' ? '暂无待审核的改名申请' : `暂无${labels[active]}`)
+        el(
+          'span',
+          items[active].length
+            ? '没有符合条件的结果'
+            : active === 'requests'
+              ? '暂无待审核的改名申请'
+              : `暂无${labels[active]}`
+        )
       );
+      if (items[active].length)
+        empty.append(
+          button('清除筛选', () => {
+            filters.reset();
+            return display();
+          })
+        );
       list.append(empty);
     }
     if (active === 'requests' || document.hidden) return;
@@ -141,7 +173,9 @@ export function openInbox(admin, refreshBadge) {
   }
   for (const key of categories) {
     const tab = button(labels[key], () => {
+      if (active !== key) filters.reset();
       active = key;
+      filters.update(active, items[active]);
       list.scrollTop = 0;
       return display();
     });
@@ -152,7 +186,7 @@ export function openInbox(admin, refreshBadge) {
     tab.append(count);
     tabs.append(tab);
   }
-  panel.append(tabs, list);
+  panel.append(tabs, filters.controls, list);
   list.append(loadingState('正在加载信箱…', true));
   panel.refresh = async () => {
     const request = ++ticket;
@@ -169,6 +203,8 @@ export function openInbox(admin, refreshBadge) {
         categories.find((key) => unread(key)) ??
         categories.find((key) => items[key].length) ??
         categories[0];
+      filters.update(active, items[active]);
+      filters.controls.hidden = false;
       await display();
     } catch (error) {
       if (visible() && request === ticket)

@@ -109,6 +109,42 @@ test('交付标注评论删除权限', async (t) => {
   });
   const recent = await post('author', current, '新版作者标注');
   const inbox = (user) => request(user, 'GET', '/me/design-updates');
+  await t.test('个人删除未读通知后，评论、其他收件人和后续回复均可正常查看', async () => {
+    const body = '请 @author 和 @peer 查看';
+    const id = await post('admin', first.id, body);
+    const threadPath = `${comments(first.id)}/${id}`;
+    const [notification] = await inbox('author');
+    await request('peer', 'PUT', '/me/design-updates/read', { jobs: [notification.job] });
+    await server.stop();
+    const legacy = new DatabaseSync(path.join(data, 'studio.sqlite'));
+    try {
+      legacy.exec('ALTER TABLE design_recipients DROP COLUMN dismissed');
+    } finally {
+      legacy.close();
+    }
+    await server.start();
+    assert.equal((await inbox('peer'))[0].isRead, true);
+    const dismiss = '/me/design-updates/' + encodeURIComponent(notification.job);
+    const counts = () => request('author', 'GET', '/me/inbox-counts');
+    assert.equal((await counts()).comments, 1);
+    await request('peer', 'DELETE', dismiss, { uid: author.id });
+    assert.equal((await counts()).comments, 1);
+    assert.equal((await inbox('author')).length, 1);
+    await request('author', 'DELETE', dismiss);
+    await request('author', 'DELETE', dismiss);
+    assert.equal((await counts()).comments, 0);
+    assert.equal((await list('peer', first.id)).find((item) => item.id === id).body, body);
+    for (const text of ['暂时移除提及', body + '最新调整'])
+      await request('admin', 'PATCH', threadPath, { body: text });
+    assert.deepEqual(await inbox('author'), []);
+    assert.deepEqual(await inbox('peer'), []);
+    await request('admin', 'POST', `${threadPath}/replies`, { body: '@author 新回复' }, 201);
+    assert.deepEqual(
+      (await inbox('author')).map((item) => item.note),
+      ['@author 新回复']
+    );
+    await remove('admin', first.id, id);
+  });
   await t.test('@评论与回复复用画板收件箱，按完整姓名去重并随评论删除', async () => {
     const body = '请 @author 核对。@author @peer';
     const id = await post('peer', first.id, body);

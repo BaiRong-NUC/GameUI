@@ -217,10 +217,18 @@
   background: #f34d68;
   box-shadow: 0 0 0 2px white;
 }
-dialog:has(.workspace-inbox) {
+dialog[open]:has(.workspace-inbox) {
+  display: flex;
+  flex-direction: column;
   padding: 0;
   width: min(500px, calc(100vw - 24px));
-  overflow: hidden;
+  max-height: 85dvh;
+}
+#dialog-body:has(> .workspace-inbox),
+.workspace-inbox {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 dialog:has(.workspace-inbox) .dialog-head {
   margin: 0;
@@ -255,11 +263,24 @@ dialog:has(.workspace-inbox) .dialog-head {
   font-variant-numeric: tabular-nums;
 }
 .inbox-list {
-  min-height: min(166px, 38dvh);
-  max-height: min(440px, calc(82dvh - 110px));
+  max-height: 440px;
   overflow: auto;
   scrollbar-width: thin;
   overscroll-behavior: contain;
+}
+.inbox-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 12px 22px;
+  border-bottom: 1px solid var(--line);
+}
+.inbox-filters input {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.inbox-filters :is(input, select) {
+  font-size: 13px;
 }
 .inbox-item {
   display: grid;
@@ -306,12 +327,29 @@ dialog:has(.workspace-inbox) .dialog-head {
 .inbox-link:hover {
   text-decoration: underline;
 }
+.inbox-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.inbox-dismiss {
+  padding: 3px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+}
+.inbox-dismiss:hover {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
 .inbox-empty {
   display: grid;
   place-items: center;
   align-content: center;
   gap: 16px;
-  min-height: inherit;
+  min-height: min(166px, 32dvh);
   color: var(--muted);
 }
 .inbox-empty .inbox-icon {

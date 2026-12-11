@@ -164,7 +164,13 @@ export function installComments(app, s, c) {
         reject(409, '评论已在其他窗口修改，请重新打开编辑');
       s.run('UPDATE comments SET body=? WHERE id=?', body, comment.id);
       const job = `comment:${comment.id}`;
-      s.run('DELETE FROM design_updates WHERE job=?', job);
+      // Rebuild active mentions, retaining each recipient's decision to dismiss this comment.
+      s.run('DELETE FROM design_recipients WHERE job=? AND dismissed=0', job);
+      s.run(
+        `DELETE FROM design_updates WHERE job=? AND NOT EXISTS (
+        SELECT 1 FROM design_recipients WHERE job=design_updates.job)`,
+        job
+      );
       notifyMentionedMembers(s, release, comment.board, comment.uid, body, job, comment.created);
     });
     res.json({ ok: true });

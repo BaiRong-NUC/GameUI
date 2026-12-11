@@ -24,13 +24,23 @@ export function notifyMentionedMembers(s, release, board, sender, body, job, cre
   }
   if (!recipients.size) return;
   s.run(
-    'INSERT INTO design_updates(job,sender,release,created) VALUES(?,?,?,?)',
+    'INSERT INTO design_updates(job,sender,release,created) VALUES(?,?,?,?) ON CONFLICT(job) DO NOTHING',
     job,
     sender,
     release.id,
     created
   );
-  s.run('INSERT INTO board_notifications(job,board,note) VALUES(?,?,?)', job, board, body);
+  s.run(
+    `INSERT INTO board_notifications(job,board,note) VALUES(?,?,?)
+    ON CONFLICT(job) DO UPDATE SET note=excluded.note`,
+    job,
+    board,
+    body
+  );
   for (const uid of recipients)
-    s.run('INSERT INTO design_recipients(job,uid) VALUES(?,?)', job, uid);
+    s.run(
+      'INSERT INTO design_recipients(job,uid) VALUES(?,?) ON CONFLICT(uid,job) DO NOTHING',
+      job,
+      uid
+    );
 }

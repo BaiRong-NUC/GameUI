@@ -312,6 +312,11 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
   await click(member, '发送申请');
   await click(admin, '信箱');
   await admin.getByText('远山 → 远山美术', { exact: true }).waitFor();
+  const requestSearch = dialog.getByRole('searchbox', { name: '搜索信箱' });
+  await requestSearch.fill('不匹配的名字');
+  await dialog.getByText('没有符合条件的结果').waitFor();
+  await requestSearch.fill('美术');
+  await dialog.getByText('远山 → 远山美术', { exact: true }).waitFor();
   for (const width of [1280, 360]) {
     await admin.setViewportSize({ width, height: 800 });
     // The inbox can replace this card during a live refresh. Measure one rendered instance.

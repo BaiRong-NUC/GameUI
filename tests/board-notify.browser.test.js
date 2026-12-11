@@ -168,6 +168,81 @@ test('指定成员的画板通知、草稿共享、去重和收件箱直达', as
     [['研发乙', '']]
   );
 
+  await t.test('访客组合搜索和筛选，取消或删除自己的通知，重发保留其他收件人的副本', async () => {
+    const shared = {
+      ...payload,
+      recipients: [viewer.id, artist.id],
+      note: '验收 Match',
+      requestId: randomUUID().replaceAll('-', '')
+    };
+    assert.equal((await send(admin, shared)).status(), 200);
+    const otherBase = `/projects/${other.id}`;
+    await post(admin, otherBase + '/members', { data: { uid: viewer.id, role: 'viewer' } });
+    const otherRelease = await post(admin, otherBase + '/import', {
+      multipart: {
+        archive: {
+          name: 'other.zip',
+          mimeType: 'application/zip',
+          buffer: Buffer.from(pack(['A'], 'A', original, 'full'))
+        }
+      }
+    });
+    const [otherDoc] = await (
+      await admin.request.get('/api' + otherBase + '/documents?canvas=1')
+    ).json();
+    assert.equal(
+      (
+        await send(
+          admin,
+          {
+            ...shared,
+            doc: otherDoc.id,
+            release: otherRelease.id,
+            board: otherDoc.boards[0].id,
+            recipients: [viewer.id],
+            requestId: randomUUID().replaceAll('-', '')
+          },
+          otherBase
+        )
+      ).status(),
+      200
+    );
+    const page = await viewer.who.newPage();
+    await page.setViewportSize({ width: 360, height: 720 });
+    const mailbox = page.getByRole('dialog');
+    const openInbox = () => page.getByRole('button', { name: '信箱', exact: true }).click();
+    await page.goto('/');
+    await openInbox();
+    const cards = mailbox.getByRole('article');
+    await cards.nth(2).waitFor();
+    await mailbox.getByLabel('按项目筛选').selectOption(String(project.id));
+    assert.equal(await cards.count(), 2);
+    await mailbox.getByLabel('按发送人筛选').selectOption({ label: '研发乙' });
+    assert.equal(await cards.count(), 1);
+    const search = mailbox.getByRole('searchbox', { name: '搜索信箱' });
+    await search.fill('MaTcH');
+    await mailbox.getByText('没有符合条件的结果').waitFor();
+    await mailbox.getByRole('button', { name: '清除筛选' }).click();
+    assert.equal(await cards.count(), 3);
+    await search.fill('  MATCH   通知验收  ');
+    await cards.getByText('验收 Match').waitFor();
+    assert.equal(await cards.count(), 1);
+    const dismiss = cards.getByRole('button', { name: '删除通知' });
+    page.once('dialog', (d) => d.dismiss());
+    await dismiss.click();
+    assert.equal(await cards.count(), 1);
+    page.once('dialog', (d) => d.accept());
+    await dismiss.click();
+    await mailbox.getByText('没有符合条件的结果').waitFor();
+    assert.equal((await send(admin, shared)).status(), 200);
+    assert.ok((await inbox(artist.who)).some((n) => n.note === shared.note));
+    await page.reload();
+    await openInbox();
+    await cards.nth(1).waitFor();
+    assert.equal(await cards.count(), 2);
+    await page.close();
+  });
+
   await t.test('弹窗打开后软删画板会拒绝新通知，已发送的历史通知仍可追溯', async () => {
     const before = await inbox(artist.who);
     const historicalUrl = peer.url();

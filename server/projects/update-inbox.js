@@ -5,8 +5,13 @@ export function installUpdateInbox(app, s, access) {
     release INTEGER NOT NULL REFERENCES releases ON DELETE CASCADE, created TEXT NOT NULL)`);
   s.run(`CREATE TABLE IF NOT EXISTS design_recipients(job TEXT REFERENCES design_updates ON DELETE CASCADE,
     uid INTEGER REFERENCES users ON DELETE CASCADE, PRIMARY KEY(uid,job))`);
-  if (!s.all('PRAGMA table_info(design_recipients)').some((column) => column.name === 'isRead'))
+  const columns = new Set(
+    s.all('PRAGMA table_info(design_recipients)').map((column) => column.name)
+  );
+  if (!columns.has('isRead'))
     s.run('ALTER TABLE design_recipients ADD COLUMN isRead INTEGER NOT NULL DEFAULT 0');
+  if (!columns.has('dismissed'))
+    s.run('ALTER TABLE design_recipients ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0');
   s.run('CREATE INDEX IF NOT EXISTS unread_recipients ON design_recipients(uid) WHERE isRead=0');
 
   app.post('/api/projects/:pid/design-updates', (req, res) => {
@@ -63,7 +68,7 @@ export function installUpdateInbox(app, s, access) {
       FROM design_recipients a JOIN design_updates n USING(job) LEFT JOIN board_notifications b USING(job)
       JOIN releases r ON r.id=n.release JOIN documents d ON d.id=r.doc JOIN projects p ON p.id=d.pid
       JOIN members m ON m.pid=p.id AND m.uid=a.uid
-      JOIN users u ON u.id=n.sender WHERE a.uid=? ${unreadOnly ? 'AND a.isRead=0' : 'ORDER BY n.created DESC,n.rowid DESC'}`,
+      JOIN users u ON u.id=n.sender WHERE a.uid=? AND a.dismissed=0 ${unreadOnly ? 'AND a.isRead=0' : 'ORDER BY n.created DESC,n.rowid DESC'}`,
         user.id
       )
       .flatMap(({ board, boardName, note, job, isRead, ...row }) => {
@@ -102,10 +107,18 @@ export function installUpdateInbox(app, s, access) {
     )
       reject(400, '请选择要标为已读的通知');
     s.run(
-      `UPDATE design_recipients SET isRead=1 WHERE uid=? AND isRead=0
+      `UPDATE design_recipients SET isRead=1 WHERE uid=? AND isRead=0 AND dismissed=0
       AND job IN (SELECT value FROM json_each(?))`,
       req.user.id,
       JSON.stringify(jobs)
+    );
+    res.json({ ok: true });
+  });
+  app.delete('/api/me/design-updates/:job', (req, res) => {
+    s.run(
+      'UPDATE design_recipients SET dismissed=1 WHERE uid=? AND job=? AND dismissed=0',
+      req.user.id,
+      req.params.job
     );
     res.json({ ok: true });
   });
