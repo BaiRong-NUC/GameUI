@@ -17,13 +17,18 @@
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 18px;
-  background: #203d34;
-  color: white;
+  background: white;
+  border: 1px solid var(--line);
+  color: var(--ink);
   border-radius: 14px;
   padding: clamp(18px, 3vw, 42px);
 }
 .capacity-metrics span {
-  color: #cae0d6;
+  color: var(--muted);
+}
+.capacity-metrics > div + div {
+  border-left: 1px solid var(--line);
+  padding-inline-start: clamp(8px, 2vw, 32px);
 }
 .capacity-metrics strong {
   display: block;
@@ -59,7 +64,7 @@
   width: 154px;
   height: 154px;
   border-radius: 50%;
-  background: #e7ece9;
+  background: var(--hover);
 }
 .capacity-ring > div {
   display: grid;

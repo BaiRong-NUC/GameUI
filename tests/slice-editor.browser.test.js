@@ -47,11 +47,11 @@ test('图标画布透明扩边、中心点和版本导出', async (t) => {
   const page = await ctx.newPage();
   page.setDefaultTimeout(7000);
   await page.goto(`/?project=${project.id}&doc=${original.doc}`);
-  await openReviewPanel(page, '图层与切图');
+  await openReviewPanel(page, '检查与编辑');
   await page.locator('.surface img').click();
   await page.locator('.overlay .center-guides').waitFor();
   const click = (name) => page.getByRole('button', { name, exact: true }).click();
-  await page.locator('.inspector .slice-editor').waitFor();
+  await page.locator('.slice-workspace .slice-editor').waitFor();
   assert.equal(await page.locator('dialog[open]').count(), 0);
   await page.getByLabel('画布宽度（px）').fill('300');
   await page.getByLabel('画布高度（px）').fill('400');
@@ -251,7 +251,7 @@ test('图标画布透明扩边、中心点和版本导出', async (t) => {
     }
   });
   await page.goto(`/?project=${project.id}&doc=${imported.doc}&version=${imported.id}&tab=board`);
-  await openReviewPanel(page, '图层与切图');
+  await openReviewPanel(page, '检查与编辑');
   await page.locator('.surface img').click();
   const active = page.getByRole('button', { name: '紧贴切图 · 中心标记', pressed: true });
   await active.waitFor();
@@ -261,7 +261,8 @@ test('图标画布透明扩边、中心点和版本导出', async (t) => {
     activeBox.y >= list.y - 1 && activeBox.y + activeBox.height <= list.y + list.height + 1
   );
   await verifyGuides('.overlay .center-guides', '.selected-layer');
-  assert.equal(await page.locator('.layer-row').count(), 2);
+  assert.equal(await page.locator('.layer-row').count(), manifest.artboards[0].layers.length);
+  assert.equal(await page.getByRole('button', { name: /^紧贴切图 · / }).count(), 2);
   const viewport = await page.locator('.viewport').boundingBox();
   const cx = viewport.x + viewport.width / 2,
     cy = viewport.y + viewport.height / 2;

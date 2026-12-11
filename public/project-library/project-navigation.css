@@ -29,7 +29,7 @@
   flex-direction: column;
 }
 .project-dialog::backdrop {
-  background: #17251d36;
+  background: #26314930;
 }
 .project-dialog .dialog-head {
   margin-bottom: 12px;
@@ -61,7 +61,7 @@
   border-radius: 7px;
 }
 .project-row:has([aria-current]) {
-  background: #e7f0e4;
+  background: var(--accent-soft);
 }
 .project-choice,
 .project-pin {
@@ -79,12 +79,12 @@
 }
 .project-choice[aria-current]::before {
   content: '✓' / '';
-  color: var(--forest);
+  color: var(--accent);
 }
 .project-pin {
   font-size: 1.3rem;
   padding: 3px 8px;
-  color: var(--forest);
+  color: var(--accent);
 }
 .project-empty {
   padding: 20px 6px;

@@ -3,7 +3,7 @@
 }
 .account-picker summary {
   cursor: pointer;
-  color: var(--forest);
+  color: var(--accent);
   font-weight: 600;
 }
 .member-row,

@@ -112,7 +112,16 @@ test('画板历史版本 · 侧栏与完整图改名、预览、权限和确认�
   await name.fill('首发');
   await click(dialog, '保存名称');
   await rail.getByText('首发', { exact: true }).waitFor();
-  await click(page.locator('.review-history'), '确认交付 V2');
+  const confirmButton = page
+    .locator('.review-history')
+    .getByRole('button', { name: '确认交付 V2' });
+  const bounds = await confirmButton.boundingBox();
+  for (const edge of [1, bounds.height - 1]) {
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + edge);
+    assert.deepEqual(await confirmButton.boundingBox(), bounds);
+    assert.ok(await confirmButton.evaluate((node) => node.matches(':hover')));
+  }
+  await confirmButton.click();
   assert.equal(await dialog.getByLabel('版本说明').inputValue(), '原始交付说明');
   await click(dialog, '确认并发布');
   await current.getByRole('button', { name: /夜间主题.*已确认/ }).waitFor();

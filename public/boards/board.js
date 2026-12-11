@@ -1,10 +1,8 @@
-import { apiUrl, api, el, notice, button, select, image, link } from '../shared/ui.js';
-import { assetUrl, standaloneImage } from '../assets/asset-info.js';
-import { centerGuides } from '../assets/slice-editor.js';
+import { api, el, notice, button, select, image } from '../shared/ui.js';
+import { assetUrl } from '../assets/asset-info.js';
+import { paintPartialBoard, sliceInspection } from './slice-inspection.js';
 import { createCanvasView } from './canvas-view.js';
 import { boardComments, commentAuthorColor } from '../comments/board-comments.js';
-import { boardPacks } from '../releases/packs.js';
-import { layerInspector } from './layer-inspector.js';
 import { designMeasurements } from './design-measurements.js';
 
 import { paneDivider } from './pane-divider.js';
@@ -97,13 +95,7 @@ export function boardView(
   const markedOnly =
     board.inspectMarkedOnly || row.items.some((i) => i.kind === 'archive' && i.documentId);
   if (board.partial) {
-    boardSlices.sort((a, b) => (a.stackOrder ?? a.id) - (b.stackOrder ?? b.id));
-    for (const slice of boardSlices) {
-      if (slice.hidden) continue;
-      const img = image(assetUrl(row.id, slice.id) + `?v=${slice.version}`, slice.name);
-      position(img, slice);
-      previews.prepend(img);
-    }
+    paintPartialBoard(row, boardSlices, previews, position);
     boardChoice.after(
       el(
         'small',
@@ -112,66 +104,18 @@ export function boardView(
       )
     );
   }
-  const slices = markedOnly ? boardSlices.filter((s) => s.marked === true) : boardSlices;
-  const slicesByKey = new Map(slices.map((slice) => [slice.key, slice]));
-  const boardLayers = (board.layers ?? []).filter(
-    (layer) => !markedOnly || slicesByKey.has(layer.sliceKey ?? String(layer.layerId))
-  );
-  const matched = new Set(boardLayers.map((layer) => layer.sliceKey ?? String(layer.layerId)));
-  const raster = markedOnly ? undefined : standaloneImage(row);
-  const layers = [
-    ...(raster?.id === board.id ? [{ ...board, type: 'slice' }] : []),
-    ...slices.filter((i) => !matched.has(i.key)).map((i) => ({ ...i, type: 'slice' })),
-    ...boardLayers
-  ];
-  const sliceFor = (layer) =>
-    layer.kind === 'board'
-      ? raster
-      : slicesByKey.get(
-          layer.sliceKey ?? (layer.kind === 'slice' ? layer.key : String(layer.layerId))
-        );
-  const shown = new Map();
-  const unityUrl = apiUrl(`/releases/${row.id}/boards/${board.id}/unity.zip`);
-  const unityExport = link('导出 Unity 布局', unityUrl, 'button unity-export');
-  function updateUnityExport() {
-    const ids = [...shown.keys()].map((index) => sliceFor(layers[index]).id);
-    unityExport.href = ids.length ? `${unityUrl}?show=${ids.join(',')}` : unityUrl;
-  }
-  async function togglePreview(index) {
-    if (shown.has(index)) {
-      shown.get(index).remove();
-      shown.delete(index);
-      updateUnityExport();
-      return false;
-    }
-    const slice = sliceFor(layers[index]);
-    const img = image(assetUrl(row.id, slice.id) + `?v=${slice.version}`, slice.name);
-    try {
-      await img.decode();
-    } catch {
-      throw Error('切图预览加载失败，请重试。');
-    }
-    position(img, slice);
-    img.style.zIndex = layers.length - index;
-    previews.append(img);
-    shown.set(index, img);
-    updateUnityExport();
-    return true;
-  }
-  function locateLayer(index) {
-    inspect(index);
-    const bounds = sliceFor(layers[index]) || layers[index];
-    if (bounds.width > 0 && bounds.height > 0) view.centerOn(bounds);
-  }
-  const inspector = layerInspector(
+  const inspector = sliceInspection({
     board,
-    layers,
-    locateLayer,
+    row,
+    permissions,
+    boardSlices,
+    markedOnly,
     openSlice,
-    sliceFor,
-    togglePreview,
-    markedOnly
-  );
+    overlay,
+    previews,
+    position,
+    locate: (bounds) => view.centerOn(bounds)
+  });
   const layerTab = button(board.partial || markedOnly ? '切图检查' : '图层检查', () =>
     showPanel(false)
   );
@@ -205,12 +149,7 @@ export function boardView(
     (comments ? commentTab : layerTab).focus();
   };
   side.append(tabs, scroll);
-  if (!board.partial && permissions.includes('slice')) {
-    const footer = el('div', null, 'inspector-footer');
-    boardPacks(footer, row, board, permissions);
-    footer.append(unityExport);
-    side.append(footer);
-  }
+  side.append(inspector.footer);
   function showPanel(comments) {
     inspector.panel.hidden = comments;
     commentsPanel.hidden = !comments;
@@ -231,31 +170,6 @@ export function boardView(
       height: r.height / board.height
     }))
       node.style[key] = v * 100 + '%';
-  }
-  function inspect(index) {
-    showPanel(false);
-    clearSelection();
-    if (
-      index !== undefined &&
-      index === inspector.active &&
-      overlay.querySelector('.selected-layer')
-    )
-      return inspector.reveal();
-    overlay.replaceChildren();
-    const l = layers[index];
-    const slice = l && sliceFor(l);
-    const bounds = slice || l;
-    function draw(rect, center) {
-      overlay.replaceChildren();
-      const box = el('i', null, 'layer-box selected-layer');
-      box.dataset.label = l.name || l.text;
-      position(box, rect);
-      overlay.append(box);
-      centerGuides(overlay, board, rect, center);
-    }
-    if (bounds?.width > 0 && bounds.height > 0)
-      draw(bounds, bounds.center ?? { x: bounds.width / 2, y: bounds.height / 2 });
-    inspector.show(index, slice, draw);
   }
   function point(e) {
     const rect = surface.getBoundingClientRect();
@@ -367,31 +281,14 @@ export function boardView(
   surface.onclick = (e) => {
     if (mode !== 'inspect' || view.isPanning() || view.suppressContextMenu()) return;
     const p = point(e);
-    const hit = layers
-      .map((layer, i) => ({ layer, l: sliceFor(layer) || layer, i }))
-      .filter(
-        ({ layer, l, i }) =>
-          (!layer.hidden || shown.has(inspector.previewOwner(i))) &&
-          !layer.helper &&
-          p.x >= l.x &&
-          p.y >= l.y &&
-          p.x < l.x + l.width &&
-          p.y < l.y + l.height
-      )
-      .sort((a, b) => {
-        if (shown.has(a.i) && shown.has(b.i)) return a.i - b.i;
-        if (board.partial && !shown.has(a.i) && !shown.has(b.i)) return a.i - b.i;
-        return (
-          Number(shown.has(b.i)) - Number(shown.has(a.i)) ||
-          a.l.width * a.l.height - b.l.width * b.l.height ||
-          Number(a.layer.type === 'group') - Number(b.layer.type === 'group')
-        );
-      })[0];
-    inspect(hit?.i);
+    showPanel(false);
+    clearSelection();
+    inspector.inspect(inspector.hit(p));
   };
   const { refresh, clearSelection } = boardComments({
     release: row.id,
     board,
+    currentUserId,
     canComment: permissions.includes('comment'),
     list: commentList,
     pins,
@@ -401,7 +298,7 @@ export function boardView(
     selectComment(c) {
       if (mode === 'mark') setMode('inspect');
       showPanel(true);
-      inspector.show(undefined);
+      inspector.inspect(undefined);
       const box = el('i', null, 'layer-box annotation');
       position(box, { ...c, width: c.w, height: c.h });
       overlay.replaceChildren(box);
@@ -409,7 +306,8 @@ export function boardView(
     }
   });
   function outsidePress(event) {
-    if (event.button !== 0 || editor.contains(event.target)) return;
+    if (event.button !== 0 || editor.contains(event.target) || event.target.closest('dialog'))
+      return;
     if (
       activeDraft &&
       !activeDraft.save.disabled &&
@@ -423,10 +321,7 @@ export function boardView(
   showPanel(false);
   setMode('inspect');
   view.setDocument(board);
-  if (selectedSlice) {
-    const index = layers.findIndex((layer) => sliceFor(layer)?.id === selectedSlice);
-    if (index >= 0) inspect(index);
-  }
+  if (selectedSlice) inspector.selectAsset(selectedSlice);
   refresh().catch((e) => notice(e.message));
   const destroy = () => {
     document.removeEventListener('pointerdown', outsidePress, true);

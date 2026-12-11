@@ -124,6 +124,151 @@ async function openBoard(t, items, reference) {
   return { page, errors };
 }
 
+test('整板智能对象下的文字和切图内的文字可单独标注', async (t) => {
+  const items = syntheticItems(),
+    board = items[0];
+  const label = {
+    type: 'text',
+    name: '按钮文字',
+    text: '按钮文字',
+    x: 1150,
+    y: 740,
+    width: 600,
+    height: 80,
+    zOrder: 20
+  };
+  const nested = {
+    ...label,
+    layerId: 203,
+    name: '图标文字',
+    parentId: shop.group,
+    x: shop.x + 50,
+    y: shop.y + 60,
+    width: 130,
+    height: 30
+  };
+  const glyph = {
+    ...nested,
+    layerId: 204,
+    name: '独立图案',
+    type: 'smart-object',
+    y: nested.y + 85
+  };
+  board.layers.push(
+    {
+      type: 'smart-object',
+      layerId: 200,
+      zOrder: 0,
+      name: '整板装饰',
+      x: 0,
+      y: 0,
+      width: board.width,
+      height: board.height
+    },
+    label,
+    nested,
+    glyph
+  );
+  const { page } = await openBoard(t, items);
+  const rect = await page.locator('.review-surface').boundingBox();
+  for (const layer of [label, nested, glyph]) {
+    await page.mouse.click(
+      rect.x + ((layer.x + layer.width / 2) * rect.width) / board.width,
+      rect.y + ((layer.y + layer.height / 2) * rect.height) / board.height
+    );
+    assert.equal(
+      await page.locator('.review-selection').getAttribute('data-layer-name'),
+      layer.name
+    );
+    assert.equal(await page.locator('.review-guide').count(), 4);
+  }
+  const picker = page.getByTitle('选择此处的图层');
+  await picker.click();
+  const menu = page.locator('.review-overlapping-layers, #review-overlapping-layers').last();
+  await menu.getByRole('button', { name: /整板装饰/ }).click();
+  assert.equal(await page.locator('.review-selection').getAttribute('data-layer-id'), '200');
+  await picker.click();
+  await menu.getByRole('button', { name: /独立图案/ }).click();
+  assert.equal(await page.locator('.review-selection').getAttribute('data-layer-id'), '204');
+});
+
+test('独立 PSD 的紧贴切图使用各自的标注与导出范围，多行文字和代码保留原始段落', async (t) => {
+  const board = {
+    ...syntheticItems()[0],
+    width: 600,
+    height: 480,
+    reviewMarkedOnly: true,
+    designScale: { platform: 'ios', factor: 1 },
+    layers: []
+  };
+  const sprite = {
+    id: 81,
+    kind: 'slice',
+    board: board.key,
+    key: '501',
+    name: '高光',
+    x: 60,
+    y: 80,
+    width: 48,
+    height: 28,
+    marked: true,
+    mode: 'tight'
+  };
+  const logical = { x: 56, y: 75, width: 61, height: 42 };
+  const text = 'Keep optional ads for\rrewards';
+  const range = { from: 0, to: text.length + 1, font: 'TitanOne', fontSize: 48, tracking: 20 };
+  board.layers = [
+    {
+      ...sprite,
+      kind: undefined,
+      type: 'shape',
+      layerId: 501,
+      sliceKey: '501',
+      contentBounds: logical
+    },
+    {
+      name: '说明',
+      type: 'text',
+      layerId: 502,
+      x: 100,
+      y: 200,
+      width: 360,
+      height: 120,
+      text,
+      textStyles: [{ ...range, to: 1 }, { ...range, from: 1 }, { ...range }]
+    }
+  ];
+  const { page, errors } = await openBoard(t, [board, sprite]);
+  const image = await page.locator('.review-surface').boundingBox();
+  const at = (x, y) =>
+    page.mouse.click(
+      image.x + (x * image.width) / board.width,
+      image.y + (y * image.height) / board.height
+    );
+  await at(58, 77);
+  const selection = page.locator('.review-selection');
+  assert.equal(await selection.getAttribute('data-layer-id'), '501');
+  const rect = await selection.boundingBox();
+  assert.ok(Math.abs(rect.width - (logical.width * image.width) / board.width) < 0.1);
+  const panel = page.locator('.review-properties');
+  assert.ok(await panel.getByText('61pt', { exact: true }).isVisible());
+  assert.ok(await panel.getByText('42pt', { exact: true }).isVisible());
+  await panel.getByRole('button', { name: '查看所有切图' }).click();
+  await page.locator('.review-slice-list').getByText('48px × 28px', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '标注', exact: true }).click();
+  await at(220, 250);
+  const content = panel.locator('.review-text-content');
+  assert.equal(await content.count(), 1);
+  assert.equal(await content.innerText(), 'Keep optional ads for\nrewards');
+  assert.equal(await content.evaluate((n) => getComputedStyle(n).whiteSpace), 'pre-wrap');
+  assert.equal(await panel.getByText('TitanOne', { exact: true }).count(), 1);
+  const code = await panel.locator('pre').innerText();
+  assert.ok(code.includes('Keep optional ads for\\rrewards'));
+  assert.equal(code.match(/addAttributes:/g)?.length, 1);
+  assert.ok(code.includes(`NSMakeRange(0, ${text.length})`));
+  assert.deepEqual(errors, []);
+});
+
 test('标记切图按导出框选择，在画布缩放和单位换算后仍能测量画板及相邻切图', async (t) => {
   // The normal test is self-contained. A local capture can optionally replay the same assertions.
   const reference =

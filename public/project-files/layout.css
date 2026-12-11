@@ -8,9 +8,9 @@
   display: block;
 }
 .doc-link.selected {
-  background: #344d3c;
-  color: #ecffdc;
-  border-color: #48624f;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent-border);
 }
 .file-heading,
 .heading-actions {

@@ -1,6 +1,7 @@
 import { createReadStream } from 'node:fs';
 import { Unzip, UnzipInflate } from 'fflate';
 import { isPluginSliceMarked, pluginSliceMode } from '../imports/layers.js';
+import { isMarked, publishedName } from '../imports/psd-markers.js';
 
 // Older selected-layer releases kept the original canvas dimensions only in the ZIP.
 // Read just its manifest. PNG entries pass through without decompression.
@@ -53,7 +54,59 @@ async function archiveFrames(file) {
   return frames;
 }
 
+// Old direct PSD imports stored leaf PNGs and the original layer names. A marked
+// group's child PNG or the flattened board cannot stand in for its group export.
+function recoverPsdMarks(items) {
+  for (const board of items.filter((i) => i.kind === 'board' && !i.reviewMarkedOnly)) {
+    const layers = board.layers ?? [];
+    // Schema 1 ZIPs may also attach a PSD. Their manifest reader retains only
+    // basic rectangles and text; it never assigns PNG keys or PSD appearance.
+    if (
+      !layers.some(
+        (layer) =>
+          layer.sliceKey != null ||
+          layer.sliceWarning ||
+          layer.opacity != null ||
+          layer.type === 'group'
+      )
+    )
+      continue;
+    const byKey = new Map(layers.map((layer) => [String(layer.sliceKey ?? layer.layerId), layer]));
+    const framedGroups = new Set(
+      layers.filter((l) => l.type === 'group' && /^-s-/i.test(l.name)).map((l) => l.layerId)
+    );
+    const available = new Set();
+    for (const slice of items.filter((i) => i.kind === 'slice' && i.board === board.key)) {
+      const layer = byKey.get(String(slice.key));
+      const source = layer && isMarked(layer) ? layer : slice;
+      slice.marked ??= isMarked(source);
+      if (!slice.marked) continue;
+      if (isMarked(source)) slice.mode ??= /^-s-/i.test(source.name) ? 'frame' : 'tight';
+      slice.name = publishedName(slice);
+      if (layer) available.add(layer);
+    }
+    for (const layer of layers) {
+      if (
+        framedGroups.has(layer.parentId) &&
+        (layer.name === '-slice-' || layer.name === `-slice-${layer.width}x${layer.height}`)
+      )
+        layer.helper = true;
+      if (!isMarked(layer)) continue;
+      if (!available.has(layer)) layer.missingMarkedSlice = true;
+      layer.name = publishedName(layer);
+    }
+    board.reviewMarkedOnly = true;
+  }
+}
+
 export async function fillLegacyBoardFrames(s, items) {
+  if (
+    !items.some((i) => i.kind === 'archive') &&
+    items.some((i) => i.kind === 'source' && /\.ps[db]$/i.test(i.name))
+  ) {
+    recoverPsdMarks(items);
+    return;
+  }
   const boards = new Set(items.filter((i) => i.kind === 'board').map((i) => i.key));
   let pending = items.filter(
     (i) =>

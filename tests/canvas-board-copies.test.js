@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
+import { writePsdBuffer } from 'ag-psd';
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import { boardMoveFixture } from './scope-fixture.js';
 import { legacyPack } from './legacy-pack.js';
@@ -273,5 +274,74 @@ test('复制当前可见单板到目标组，隔离身份并共享可回收的�
     const fresh = await upload(pid, moved);
     assert((await admin(`/releases/${fresh.id}`)).items.every((i) => i.id > last));
     await copy([a.id], null, undefined, 404);
+  });
+  await t.test('旧 PSD 保留普通层预览，按原名恢复切图，缺少组 PNG 的信息随副本保留', async () => {
+    const pixel = { width: 1, height: 1, data: Uint8Array.of(155, 85, 203, 255) };
+    const bytes = writePsdBuffer({
+      ...pixel,
+      imageData: pixel,
+      children: [
+        { id: 41, name: '星星', imageData: pixel },
+        {
+          id: 42,
+          name: '按钮',
+          children: [
+            { id: 43, name: '底色', imageData: pixel },
+            { id: 44, name: '-slice-', imageData: pixel }
+          ]
+        }
+      ]
+    });
+    const form = new FormData();
+    form.set('source', new Blob([bytes]), '旧版布局.psd');
+    form.set('format', 'image');
+    const { id } = await admin(base + '/import', post(form));
+    const snapshot = db.prepare('SELECT items FROM releases WHERE id=?');
+    const items = JSON.parse(snapshot.get(id).items);
+    const board = items.find((i) => i.kind === 'board');
+    const slices = items.filter((i) => i.kind === 'slice');
+    delete board.reviewMarkedOnly;
+    for (const slice of slices) {
+      delete slice.marked;
+      delete slice.mode;
+    }
+    board.layers.find((l) => l.layerId === 41).name = '-h-星星';
+    board.layers.find((l) => l.layerId === 42).name = '-s-按钮';
+    const stored = JSON.stringify(items);
+    db.prepare('UPDATE releases SET items=? WHERE id=?').run(stored, id);
+    async function verify(release) {
+      const { items } = await admin(`/releases/${release}`);
+      const board = items.find((i) => i.kind === 'board');
+      assert.equal(board.reviewMarkedOnly, true);
+      assert.deepEqual(
+        board.layers.filter((l) => l.missingMarkedSlice).map((l) => l.name),
+        ['按钮']
+      );
+      assert.deepEqual(
+        board.layers.filter((l) => l.helper).map((l) => l.layerId),
+        [44]
+      );
+      const marked = items.filter((i) => i.kind === 'slice' && i.marked);
+      assert.deepEqual(
+        marked.map((i) => [i.key, i.name, i.mode]),
+        [['41', '星星', 'tight']]
+      );
+      assert.deepEqual(Object.keys(unzipSync(await admin(`/releases/${release}/slices.zip`))), [
+        marked[0].path
+      ]);
+      const plain = items.find((i) => i.key === '43');
+      await admin(`/releases/${release}/assets/${plain.id}/preview`);
+      await admin(`/releases/${release}/assets/${plain.id}/file`, { status: 400 });
+      assert.equal(
+        (await admin(`/releases/${release}/assets/${plain.id}/history`))[0].downloadable,
+        false
+      );
+    }
+    await verify(id);
+    const {
+      boards: [copied]
+    } = await copy([board.id], null);
+    await verify(copied.release);
+    assert.equal(snapshot.get(id).items, stored);
   });
 });

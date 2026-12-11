@@ -7,8 +7,11 @@ import { floatingCommentEditor } from '../comments/floating-editor.js';
 import { createCanvasView } from './canvas-view.js';
 import { paneDivider } from './pane-divider.js';
 import { reviewProperties } from './review-properties.js';
+import { reviewHitTest } from './review-hit.js';
+import { deliverySlices } from '../shared/delivery-slices.js';
 import { measureRegion } from './review-measure.js';
-import { reviewSlices } from './review-slices.js';
+import { reviewSlices, reviewSliceProperties } from './review-slices.js';
+import { paintPartialBoard, sliceInspection } from './slice-inspection.js';
 import { pixelLoupe } from './review-loupe.js';
 import { signature } from '../identity/signature.js';
 import { releaseRail } from '../releases/timeline.js';
@@ -55,13 +58,16 @@ export function reviewShell(
     groups,
     doc,
     board,
+    boards: documentBoards,
     row,
     user,
     openDesign,
     openVersion,
     mountFileActions,
-    historyOpen,
-    setHistoryOpen,
+    tab,
+    selectedSlice,
+    openSlice,
+    setBoardTab,
     reload
   }
 ) {
@@ -75,7 +81,7 @@ export function reviewShell(
   const divider = paneDivider(shell, 'width', { target: side, storagePrefix: 'gameui.review' });
   divider.title = '向左拖宽，向右收窄';
   shell.append(divider);
-  const back = button('×', () => openDesign(null));
+  const back = button('×', () => editor.discard(() => openDesign(null)));
   back.title = '返回项目画布';
   back.setAttribute('aria-label', back.title);
   const inspect = button('标注', () => setMode('inspect')),
@@ -95,13 +101,7 @@ export function reviewShell(
   more.title = '更多操作';
   more.setAttribute('aria-label', more.title);
   const fileMenu = actionMenu(more, 'review-file-menu');
-  fileMenu.append(
-    button('文件管理', () => {
-      fileMenu.hidePopover();
-      setMode('history');
-    })
-  );
-  mountFileActions?.(fileMenu);
+  mountFileActions?.(fileMenu, (action) => editor.discard(action));
   top.append(back, el('strong', board.name), inspect, code, controls, more, fileMenu);
   const search = input('boards', 'search');
   search.placeholder = '搜索画板';
@@ -162,9 +162,7 @@ export function reviewShell(
         a.name.localeCompare(b.name, 'zh-CN', { numeric: true })
       )) {
         const historical = file.id === doc.id && row.id !== file.releases[0]?.id;
-        const boards = historical
-          ? row.items.filter((item) => item.kind === 'board')
-          : file.boards || [];
+        const boards = file.id === doc.id && documentBoards ? documentBoards : file.boards || [];
         for (const b of boards) {
           if (!(b.groupIds ?? [file.groupId]).includes(g.id)) continue;
           if (q && !`${file.name} ${b.name}`.toLowerCase().includes(q)) continue;
@@ -173,24 +171,33 @@ export function reviewShell(
           const entry = button(
             '',
             () => {
-              if (!current) return openDesign(file.id, b.id, historical ? row.id : undefined);
+              if (!current)
+                editor.discard(() =>
+                  openDesign(file.id, b.id, historical ? row.id : undefined, {
+                    tab: mode === 'slices' ? sliceTab : null
+                  })
+                );
             },
             'review-board-entry'
           );
           if (current) entry.setAttribute('aria-current', 'page');
           entry.dataset.boardId = b.id;
+          if (b.partial) entry.dataset.partialKey = b.key;
           entry.dataset.releaseId = historical ? row.id : file.releases[0].id;
           entry.classList.toggle(
             'has-comments',
             Number(entry.dataset.releaseId) === row.id && commentedBoards
-              ? commentedBoards.has(b.id)
+              ? commentedBoards.has(b.partial ? b.key : b.id)
               : Boolean(b.hasComments)
           );
-          const src = assetUrl(historical ? row.id : file.releases[0].id, b.id);
-          const img = image(src + '?thumb=1', '');
+          const thumb = b.partial ? b.previewId : b.id;
+          const img = image(
+            thumb ? assetUrl(historical ? row.id : file.releases[0].id, thumb) + '?thumb=1' : null,
+            ''
+          );
           img.loading = 'lazy';
           entry.onpointerenter = (event) => {
-            if (event.pointerType === 'touch' || window.innerWidth <= 600) return;
+            if (!thumb || event.pointerType === 'touch' || window.innerWidth <= 600) return;
             const width = Math.min(200, (330 * b.width) / b.height);
             const height = (width * b.height) / b.width;
             preview.style.width = `${width}px`;
@@ -211,30 +218,27 @@ export function reviewShell(
   drawTree();
   search.oninput = drawTree;
   const surface = el('div', null, 'surface review-surface'),
-    img = image(assetUrl(row.id, board.id), board.name),
+    img = board.partial ? null : image(assetUrl(row.id, board.id), board.name),
+    previews = el('div', null, 'layer-previews'),
+    partialArt = el('div', null, 'layer-previews partial-art'),
     overlay = el('div', null, 'overlay'),
     sliceBoxes = el('div', null, 'overlay review-slice-bounds'),
     pins = el('div', null, 'pins');
   shell.style.setProperty('--comment-color', commentAuthorColor(user.id));
   const caption = el('div', null, 'review-board-name');
-  const boardMenuButton = el('button', '···');
-  boardMenuButton.type = 'button';
-  boardMenuButton.setAttribute('aria-label', '画板操作');
-  const boardMenu = actionMenu(boardMenuButton, 'review-board-menu');
-  boardMenu.append(
-    button('历史版本', () => {
-      boardMenu.hidePopover();
-      setMode('history');
-    })
-  );
-  caption.append(boardMenuButton, el('span', `${board.name} · ${releaseName(row)}`));
-  shell.append(boardMenu);
-  surface.append(img, caption, sliceBoxes, overlay, pins);
+  caption.textContent = `${board.name} · ${releaseName(row)}`;
+  if (img) surface.append(img);
+  else {
+    shell.classList.add('partial-board');
+    surface.append(partialArt);
+  }
+  surface.append(previews, caption, sliceBoxes, overlay, pins);
   viewport.append(surface);
-  const lens = pixelLoupe(img, viewport);
+  const lens = img && pixelLoupe(img, viewport);
   let mode = 'inspect',
     drawing = false,
     layer,
+    candidates = [],
     hovered;
   const commentPrefs = `gameui.comments.${user.id}.${project.id}`;
   const boardPrefs = `${commentPrefs}.${row.id}.${board.key}`;
@@ -246,7 +250,7 @@ export function reviewShell(
     getVersion: () => board,
     fitMargins: () => (window.innerWidth > 900 ? { width: 0.62, height: 0.78 } : undefined),
     isDrawing: () => drawing,
-    reservePointer: (event) => !!event.target.closest('.floating-comment-editor'),
+    reservePointer: (event) => !!event.target.closest('.floating-comment-editor, .comment-bubble'),
     isOverview: () => true,
     onPanStart: () => hover(null)
   });
@@ -262,61 +266,82 @@ export function reviewShell(
   function measure() {
     measureRegion(overlay, board, layer, hovered, properties.length, position);
   }
-  const properties = reviewProperties(board, measure);
   const archive = row.items.find((i) => i.kind === 'archive');
-  const nativePsd =
-    !archive && row.items.some((i) => i.kind === 'source' && /\.ps[db]$/i.test(i.name));
-  const markedOnly =
-    board.reviewMarkedOnly || board.inspectMarkedOnly || archive?.documentId || nativePsd;
-  const slices = row.items.filter(
-    (i) =>
-      i.kind === 'slice' && i.board === board.key && !i.hidden && (!markedOnly || i.marked === true)
-  );
-  const layers = (board.layers || []).filter(
-    (l) => !l.hidden && !l.helper && l.width > 0 && l.height > 0
-  );
-  const frames = new Map(slices.filter((s) => s.marked).map((s) => [String(s.key), s]));
-  const layerById = new Map(layers.map((l) => [String(l.layerId), l]));
-  const frameOf = (l) => frames.get(String(l.sliceKey ?? l.layerId));
-  function insideExportedGroup(layer) {
-    const visited = new Set();
-    let parent = layer;
-    while (parent.parentId != null && !visited.has(parent.parentId)) {
-      visited.add(parent.parentId);
-      parent = layerById.get(String(parent.parentId));
-      if (!parent) break;
-      if (frameOf(parent)) return true;
-    }
-    return false;
-  }
-  // A marked group and its painted children share one export frame on the artboard.
-  const inspectable = layers
-    .filter((l) => frameOf(l) || !insideExportedGroup(l))
-    .map((l) => {
-      const frame = frameOf(l);
-      return frame ? { ...l, ...frame } : l;
-    });
-  const represented = new Set(layers.map((l) => String(l.sliceKey ?? l.layerId)));
-  // Photoshop numbers painted layers front to back. A smaller copy behind a layer
-  // can have nearly identical bounds, as with the two car layers on the home board.
-  const hasPaintOrder = (item) =>
-    (item.type !== 'group' || item.marked) && Number.isFinite(item.zOrder);
-  const stackedLayers = inspectable.filter(hasPaintOrder).sort((a, b) => a.zOrder - b.zOrder);
-  const area = (item) => item.width * item.height;
-  const regions = [
-    ...inspectable.filter((item) => !hasPaintOrder(item)),
-    ...slices.filter((s) => !represented.has(String(s.key)))
-  ].sort((a, b) => area(a) - area(b) || Number(a.type === 'group') - Number(b.type === 'group'));
-  const slicePanel = reviewSlices(
+  const nativePsd = board.reviewMarkedOnly;
+  const boardSlices = row.items.filter((i) => i.kind === 'slice' && i.board === board.key);
+  const properties = reviewProperties(board, measure, {
+    sliceProperties: (layer) =>
+      reviewSliceProperties(
+        row,
+        boardSlices.find((s) => s.id === layer.id),
+        project.permissions.includes('slice'),
+        () => {
+          sliceTab = 'slices';
+          setMode('slices');
+        }
+      ),
+    selectLayer(next) {
+      layer = next;
+      hovered = null;
+      properties.show(layer, mode === 'code', candidates);
+      measure();
+    },
+    photoshop: !!(nativePsd || board.inspectMarkedOnly || archive?.documentId),
+    preference: `gameui.review.platform.${user.id}.${project.id}`
+  });
+  if (board.partial) paintPartialBoard(row, boardSlices, partialArt, position);
+  const slices = deliverySlices(row.items).filter((i) => i.board === board.key && !i.hidden);
+  const hitsAt = reviewHitTest(board, slices, nativePsd, boardSlices);
+  const downloads = reviewSlices(
     row,
     slices,
     project.permissions.includes('slice'),
     sliceBoxes,
-    position
+    position,
+    board.layers?.filter((item) => item.missingMarkedSlice && !item.hidden)
   );
+  const slicePanel = el('section', null, 'slice-workspace');
+  const switcher = el('div', null, 'slice-tabs');
+  const downloadsTab = button('下载切图', () => selectSliceTab('slices'));
+  const inspectorTab = button('检查与编辑', () => selectSliceTab('layers'));
+  switcher.append(downloadsTab, inspectorTab);
+  slicePanel.append(switcher, downloads);
+  let inspection,
+    sliceTab = tab === 'layers' ? 'layers' : 'slices';
+  function selectSliceTab(next) {
+    sliceTab = next;
+    const editing = next === 'layers';
+    if (editing && !inspection) {
+      inspection = sliceInspection({
+        board,
+        row,
+        permissions: project.permissions,
+        boardSlices,
+        markedOnly: board.inspectMarkedOnly || archive?.documentId,
+        openSlice,
+        overlay,
+        previews,
+        position,
+        locate: (bounds) => view.centerOn(bounds)
+      });
+      slicePanel.append(inspection.panel, inspection.footer);
+    }
+    overlay.replaceChildren();
+    if (inspection) {
+      inspection.panel.hidden = !editing;
+      inspection.footer.hidden = !editing || !inspection.footer.childElementCount;
+      if (editing) inspection.restore();
+    }
+    previews.hidden = !editing;
+    sliceBoxes.hidden = editing || !slices.length;
+    downloadsTab.setAttribute('aria-pressed', !editing);
+    inspectorTab.setAttribute('aria-pressed', editing);
+    downloads.hidden = editing;
+    setBoardTab?.(next);
+  }
   const history = el('section', null, 'review-history');
   function selectVersion(id) {
-    if (id !== row.id) return openVersion(id, 'release');
+    if (id !== row.id) return editor.discard(() => openVersion(id, 'release'));
   }
   function mountHistory() {
     if (history.childElementCount) return;
@@ -350,8 +375,11 @@ export function reviewShell(
     release: row.id,
     board,
     canComment,
+    currentUserId: user.id,
     threads: reviewThreads({
       endpoint,
+      viewport,
+      surface,
       canComment,
       members,
       version: row.number,
@@ -359,19 +387,23 @@ export function reviewShell(
     }),
     list: commentList,
     pins,
+    beforeSelect: (action) => editor.discard(action),
     updateCommentedBoards(ids) {
       commentedBoards = ids;
       for (const entry of folderList.querySelectorAll(`[data-release-id="${row.id}"]`))
-        entry.classList.toggle('has-comments', ids.has(Number(entry.dataset.boardId)));
+        entry.classList.toggle(
+          'has-comments',
+          ids.has(entry.dataset.partialKey ?? Number(entry.dataset.boardId))
+        );
     },
     updateCount(n) {
       commentPanel.dataset.count = n;
     },
     selectComment(c) {
-      if (!setMode('comments')) return;
+      if (drawing) applyMode('comments');
       const box = el('i', null, 'layer-box annotation');
       position(box, { ...c, width: c.w, height: c.h });
-      overlay.append(box);
+      surface.append(box);
       const target = box.getBoundingClientRect(),
         frame = viewport.getBoundingClientRect();
       if (
@@ -395,7 +427,13 @@ export function reviewShell(
     async done(saved) {
       setMode(saved ? 'comments' : mode);
       buttons.get('mark')?.focus({ preventScroll: true });
-      if (saved) await comments.refresh();
+      if (saved) {
+        pins.hidden = false;
+        localStorage.setItem(`${commentPrefs}.hidden`, false);
+        updateVisibility(buttons.get('visibility'));
+        comments.showNew();
+        await comments.refresh();
+      }
     }
   });
   function updateVisibility(control) {
@@ -412,9 +450,10 @@ export function reviewShell(
     ['slices', '切图下载'],
     ['loupe', '吸管']
   ]) {
-    if (key === 'mark' && !project.permissions.includes('comment')) continue;
+    if ((key === 'mark' && !canComment) || (key === 'loupe' && !lens)) continue;
     const control = tool(title, paths[key], () => {
       if (key === 'visibility') {
+        comments.clearSelection();
         pins.hidden = !pins.hidden;
         localStorage.setItem(`${commentPrefs}.hidden`, pins.hidden);
         updateVisibility(control);
@@ -474,13 +513,16 @@ export function reviewShell(
   }
   function setMode(next, keepDrawing = false) {
     if (next === 'mark' && drawing) return true;
-    if (!keepDrawing && !editor.discard()) return false;
+    if (!keepDrawing) return editor.discard(() => applyMode(next));
+    return applyMode(next, true);
+  }
+  function applyMode(next, keepDrawing = false) {
     drawing = next === 'mark' || keepDrawing;
     if (next !== 'mark') mode = next;
     else if (mode === 'loupe') mode = 'comments';
-    setHistoryOpen?.(mode === 'history');
+    if (mode !== 'slices') setBoardTab?.(mode === 'history' ? 'release' : 'board');
     hovered = null;
-    lens.hide();
+    lens?.hide();
     comments.clearSelection();
     overlay.replaceChildren();
     for (const [key, b] of buttons)
@@ -497,12 +539,15 @@ export function reviewShell(
     slicePanel.hidden = mode !== 'slices';
     sliceBoxes.hidden = !slices.length || (!styles && slicePanel.hidden);
     sliceBoxes.classList.toggle('downloading', mode === 'slices');
+    previews.hidden = true;
+    if (mode === 'slices') selectSliceTab(sliceTab);
     commentPanel.hidden = mode !== 'comments';
+    comments.showPanel(!commentPanel.hidden);
     sessionStorage.setItem(`${boardPrefs}.open`, !commentPanel.hidden);
     shell.classList.toggle('sampling', mode === 'loupe');
     surface.style.cursor = drawing || mode === 'loupe' ? 'crosshair' : '';
     if (styles) {
-      properties.show(layer, mode === 'code');
+      properties.show(layer, mode === 'code', candidates);
       measure();
     }
     if (next === 'mark') notice('点击画板或拖框添加评论');
@@ -517,15 +562,6 @@ export function reviewShell(
       y: Math.floor(((e.clientY - r.top) * board.height) / r.height)
     };
   }
-  function hit(point) {
-    if (!point) return null;
-    const { x, y } = point;
-    const contains = (l) => x >= l.x && y >= l.y && x < l.x + l.width && y < l.y + l.height;
-    const front = stackedLayers.find(contains);
-    const region = regions.find(contains);
-    if (front && (!region || area(front) <= area(region))) return front;
-    return region ?? null;
-  }
   function hover(next) {
     if (next === hovered) return;
     hovered = next;
@@ -539,31 +575,39 @@ export function reviewShell(
       !view.isPanning() &&
       ['inspect', 'code'].includes(mode)
     )
-      hover(e.target.closest('.pin') ? null : hit(point(e)));
+      hover(e.target.closest('.pin') ? null : hitsAt(point(e))[0]);
   };
   surface.onpointerleave = () => {
     if (hovered) hover(null);
   };
   viewport.onclick = (e) => {
     if (
-      e.target.closest('.pin, .review-board-name') ||
+      e.target.closest('.pin, .review-board-name, .comment-bubble, .floating-comment-editor') ||
       view.isPanning() ||
       view.suppressContextMenu()
     )
       return;
     const location = point(e);
-    if (drawing || !['inspect', 'code'].includes(mode)) return;
-    layer = hit(location);
+    comments.clearSelection();
+    if (drawing) return;
+    if (mode === 'slices' && sliceTab === 'layers') {
+      inspection.inspect(location ? inspection.hit(location) : undefined);
+      return;
+    }
+    if (!['inspect', 'code', 'comments'].includes(mode)) return;
+    candidates = hitsAt(location);
+    layer = candidates[0];
+    if (mode === 'comments' && (!layer || !setMode('inspect'))) return;
     hovered = null;
     showSide(!!layer);
-    if (layer) properties.show(layer, mode === 'code');
+    if (layer) properties.show(layer, mode === 'code', candidates);
     else properties.close?.();
     measure();
   };
   viewport.onpointermove = (e) => {
     if (mode === 'loupe') lens.sample(e);
   };
-  viewport.onpointerleave = lens.hide;
+  viewport.onpointerleave = lens?.hide;
   function key(e) {
     if (
       e.defaultPrevented ||
@@ -586,10 +630,20 @@ export function reviewShell(
   }
   window.addEventListener('keydown', key);
   const commentsOpen = sessionStorage.getItem(`${boardPrefs}.open`) === 'true';
-  setMode(historyOpen ? 'history' : commentsOpen ? 'comments' : 'inspect');
+  setMode(
+    tab === 'release'
+      ? 'history'
+      : ['slices', 'layers'].includes(tab)
+        ? 'slices'
+        : commentsOpen
+          ? 'comments'
+          : 'inspect'
+  );
   view.setDocument(board);
+  if (selectedSlice) inspection?.selectAsset(selectedSlice);
   comments.refresh().catch((e) => notice(e.message));
   const destroy = () => {
+    comments.destroy();
     editor.destroy();
     window.removeEventListener('keydown', key);
     properties.close?.();

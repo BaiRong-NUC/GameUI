@@ -6,6 +6,7 @@ import { reviewFile, filePanelActions } from './review-file.js';
 import { roleName } from '../identity/roles.js';
 import { projectCanvas } from '../boards/project-canvas.js';
 import { reviewShell } from '../boards/review-shell.js';
+import { sliceEditor } from '../assets/slice-editor.js';
 import { sliceBoards } from '../assets/asset-info.js';
 import { projectLibrary } from '../project-library/library.js';
 import { memberSettings } from '../settings/members.js';
@@ -235,10 +236,8 @@ async function refreshAccess() {
       .querySelector('.people-trigger')
       ?.replaceWith(projectPeople(current, user.admin ? refreshAccess : undefined));
     const label = navigation.projectLabel(current);
-    const title = root.querySelector('.project-rail-title');
-    if (title) title.textContent = title.title = label;
     const crumb = root.querySelector('.project-bar .crumb');
-    if (crumb) crumb.textContent = '设计工作台　 /　 ' + label;
+    if (crumb) crumb.textContent = crumb.title = label;
     scheduleContent();
   }
   root.querySelector('.account-bar')?.replaceWith(profile(current));
@@ -311,7 +310,10 @@ function applyLocation(selection) {
     state.overview = !query.has('doc');
     state.board = query.get('board');
     state.release = Number(query.get('version')) || null;
-    if (!state.overview && ['assets', 'compare', 'release', 'layers'].includes(query.get('tab')))
+    if (
+      !state.overview &&
+      ['assets', 'compare', 'release', 'layers', 'slices'].includes(query.get('tab'))
+    )
       state.tab = query.get('tab') === 'release' && !state.board ? 'compare' : query.get('tab');
     navigation.visit(pid);
     if (state.overview)
@@ -502,8 +504,8 @@ async function readDocs(result, retryMissingRelease, background) {
       state.board,
       result?.boardKey ?? previousBoard?.key
     );
-    if ((!board || board.partial) && state.tab === 'release') state.tab = 'compare';
-    if (!board && state.tab === 'layers') state.tab = 'assets';
+    if (!board && state.tab === 'release') state.tab = 'compare';
+    if (!board && ['layers', 'slices'].includes(state.tab)) state.tab = 'assets';
     state.board = board?.id;
     state.release = release?.id;
     row = current;
@@ -583,6 +585,7 @@ function mountProjectCanvas(content) {
   }
 }
 function render(selectedSlice) {
+  const fileFocus = files?.focusedControl();
   cleanup();
   cleanup = () => {};
   root.replaceChildren();
@@ -640,7 +643,29 @@ function render(selectedSlice) {
       reload: () => loadDocs(),
       tab: state.tab,
       selectedSlice,
-      mountFileActions: (menu) => filePanelActions(menu, context),
+      openSlice:
+        doc?.canEdit &&
+        row &&
+        row.id === doc.releases[0]?.id &&
+        (row.confirmed
+          ? !doc.releases.some((r) => !r.confirmed)
+          : project.role === 'owner' || row.author === user.id)
+          ? (item, draw) =>
+              sliceEditor(
+                row,
+                item,
+                (result, selectedSlice) => {
+                  if (selectedSlice)
+                    return openDesign(doc.id, board?.id, result.id, {
+                      tab: 'layers',
+                      boardKey: board?.key,
+                      selectedSlice
+                    });
+                },
+                draw
+              )
+          : null,
+      mountFileActions: (menu, run) => filePanelActions(menu, context, run),
       selectComparedVersion(next) {
         generation++;
         const currentDoc = docs.find((d) => d.id === doc.id);
@@ -666,12 +691,10 @@ function render(selectedSlice) {
       status: loadError || (loadingDocs && (state.board ? '正在打开画板…' : '正在打开设计文件…')),
       retry: loadError && (() => loadDocs())
     };
-    if (board && !board.partial && ['board', 'release'].includes(state.tab)) {
+    if (board && ['board', 'release', 'slices', 'layers'].includes(state.tab)) {
       cleanup = reviewShell(root, {
         ...context,
-        historyOpen: state.tab === 'release',
-        setHistoryOpen(open) {
-          const tab = open ? 'release' : 'board';
+        setBoardTab(tab) {
           if (state.tab === tab) return;
           state.tab = tab;
           rememberView(doc, { push: true });
@@ -686,28 +709,25 @@ function render(selectedSlice) {
   root.append(app);
   app.append(side, main);
   const projectLabel = navigation.projectLabel(project);
-  const context = el('div', null, 'project-rail-context');
   const back = button('项目库', () => navigate(null), 'project-rail-back');
   back.setAttribute('aria-label', '返回项目库');
   back.title = '返回项目库';
-  context.append(back);
   const host = el('div', null, 'file-host');
-  side.append(brand(), context, host, profile(project));
-  files.mount(host, loadingDocs ? null : docs, groups);
+  side.append(host);
+  files.mount(host, loadingDocs ? null : docs, groups, fileFocus);
   const header = el('header', null, 'topbar project-bar'),
-    crumb = el('span', '设计工作台　 /　 ' + projectLabel, 'crumb');
+    crumb = el('span', projectLabel, 'crumb');
+  crumb.title = projectLabel;
+  const projectNav = el('nav', null, 'project-crumbs');
+  projectNav.setAttribute('aria-label', '项目导航');
+  projectNav.append(back, crumb);
   const headerMeta = el('div', null, 'project-header-meta');
   headerMeta.append(projectPeople(project, user.admin ? refreshAccess : undefined));
   headerMeta.append(button('信箱', () => nameInbox(boot, user.admin)));
   if (canManage) headerMeta.append(settingsButton());
-  header.append(crumb, headerMeta);
+  headerMeta.append(profile(project));
+  header.append(projectNav, el('div', null, 'canvas-context'), files.trigger, headerMeta);
   main.append(header);
-  const mobile = el('div', null, 'mobile-project-tools');
-  mobile.append(
-    button('返回项目库', () => navigate(null)),
-    files.trigger
-  );
-  main.append(mobile);
   const content = el('div', null, 'content');
   main.append(content);
   if (loadingDocs || loadError) {

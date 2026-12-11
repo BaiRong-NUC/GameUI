@@ -1,3 +1,4 @@
+import { openReviewPanel } from './canvas-sidebar.js';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 
@@ -8,10 +9,13 @@ export async function checkCommentNavigation({ admin, artist, dev, dir, click })
       return (await response.json()).user.name;
     })
   );
-  const version = dev.getByLabel('交付版本');
-  const release = await version.inputValue();
-  const boards = dev.getByLabel('画板', { exact: true });
-  const boardId = Number(await boards.inputValue());
+  const active = dev.locator('.review-board-entry[aria-current=page]').first();
+  const release = await active.getAttribute('data-release-id');
+  const boardId = Number(await active.getAttribute('data-board-id'));
+  async function selectBoard(id) {
+    await dev.locator(`.review-board-entry[data-board-id="${id}"]`).first().click();
+    await openReviewPanel(dev, '评论列表');
+  }
   const endpoint = new URL(`/api/releases/${release}/comments`, dev.url()).href;
   const details = await (await dev.request.get(endpoint.replace(/\/comments$/, ''))).json();
   const board = details.items.find((i) => i.id === boardId);
@@ -65,7 +69,7 @@ export async function checkCommentNavigation({ admin, artist, dev, dir, click })
   }
   async function bounds() {
     return row.evaluate((node) => {
-      const inspector = node.closest('.inspector').getBoundingClientRect();
+      const inspector = node.closest('.review-side').getBoundingClientRect();
       const r = node.getBoundingClientRect();
       return {
         top: r.top,
@@ -79,7 +83,7 @@ export async function checkCommentNavigation({ admin, artist, dev, dir, click })
     await filter.selectOption(String(all.find((c) => String(c.uid) !== uid).uid));
     await filter.selectOption(filtered ? uid : '');
     await checkVisible(filtered ? own : all);
-    await dev.locator('.inspector-scroll').evaluate((n) => (n.scrollTop = 0));
+    await dev.locator('.review-side').evaluate((n) => (n.scrollTop = 0));
     await pin.scrollIntoViewIfNeeded();
     const before = await bounds();
     assert.ok(before.top >= before.max, '目标行起初必须完全低于可读视口');
@@ -104,14 +108,14 @@ export async function checkCommentNavigation({ admin, artist, dev, dir, click })
       authorColor
     );
     assert.deepEqual(await pan(), position);
-    assert.equal(await dev.locator('.inspector textarea').count(), 0);
+    assert.equal(await dev.locator('.review-side textarea').count(), 0);
     await dev.screenshot({ path: path.join(dir, `comments-${scene}-after.png`) });
     console.log(scene, { target, before, after });
   }
 
   await dev.reload();
   await pin.waitFor();
-  await dev.getByRole('tab', { name: '评论 37', exact: true }).click();
+  await openReviewPanel(dev, '评论列表');
   assert.equal(await filter.inputValue(), '');
   authorColor = await background(pin);
   const colors = await rows
@@ -126,9 +130,9 @@ export async function checkCommentNavigation({ admin, artist, dev, dir, click })
     artistName
   ]);
   assert.equal(await rows.locator('.danger-action').count(), own.length);
-  await click(dev, '标注');
+  await click(dev, '添加评论 (N)');
   await navigate('desktop', false);
-  await click(dev, '平移');
+  await openReviewPanel(dev, '评论列表');
   await navigate('desktop', true);
   const start = await pin.boundingBox();
   const offset = () => surface.getAttribute('style');
@@ -141,9 +145,10 @@ export async function checkCommentNavigation({ admin, artist, dev, dir, click })
   await navigate('desktop-keyboard', true, 'Space');
   const size = dev.viewportSize();
   await dev.setViewportSize({ width: 390, height: 844 });
+  await click(dev, '缩放比例');
   await click(dev, '适配');
   assert.ok(
-    (await dev.locator('.inspector').boundingBox()).y >=
+    (await dev.locator('.review-side').boundingBox()).y >=
       (await dev.locator('.viewport').boundingBox()).y + 330
   );
   await navigate('narrow', false);
@@ -151,26 +156,28 @@ export async function checkCommentNavigation({ admin, artist, dev, dir, click })
   await navigate('narrow-keyboard', true, 'Enter');
 
   // Remove an earlier visible comment, then the selected one, while the list is filtered.
-  dev.once('dialog', (d) => d.accept());
   await rows.nth(1).locator('.comment-more').click();
   await rows.nth(1).locator('.danger-action').click();
+  await dev.getByRole('dialog').getByRole('button', { name: '删除', exact: true }).click();
   await dev.getByRole('button', { name: `定位第 36 条评论，${devName}` }).waitFor();
   const renumbered = dev.locator(`.pin[data-comment-id="${target}"]`);
   assert.equal(await renumbered.textContent(), '36');
   assert.equal(await renumbered.getAttribute('aria-current'), 'true');
   await renumbered.click();
+  await dev.locator('.comment-bubble').waitFor({ state: 'hidden' });
+  await renumbered.click();
   assert.equal(await preview.evaluate((n) => n === document.activeElement), true);
-  dev.once('dialog', (d) => d.dismiss());
   await row.locator('.comment-more').click();
   await row.locator('.danger-action').click();
+  await dev.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click();
   assert.equal(await preview.getAttribute('aria-current'), 'true');
-  dev.once('dialog', (d) => d.accept());
   await row.locator('.comment-more').click();
   await row.locator('.danger-action').click();
+  await dev.getByRole('dialog').getByRole('button', { name: '删除', exact: true }).click();
   await row.waitFor({ state: 'detached' });
   assert.equal(
     await dev
-      .locator('.annotation, .inspector [aria-current=true], .pin[aria-current=true]')
+      .locator('.annotation, .comment-preview[aria-current=true], .pin[aria-current=true]')
       .count(),
     0
   );
@@ -178,32 +185,40 @@ export async function checkCommentNavigation({ admin, artist, dev, dir, click })
   await rows.last().locator('.comment-preview').click();
   await dev.locator('.layer-box.annotation').waitFor();
 
-  await boards.selectOption(String(other.id));
+  await dev.setViewportSize(size);
+  await selectBoard(other.id);
   await filter.locator('option', { hasText: adminName }).waitFor({ state: 'attached' });
   assert.equal(await filter.inputValue(), '');
   assert.deepEqual(await filter.locator('option').allTextContents(), ['全部成员', adminName]);
   assert.equal(await rows.count(), 1);
   await post(dev, other.id, 2, 2, body);
-  await boards.selectOption(String(boardId));
-  await boards.selectOption(String(other.id));
-  await dev.getByRole('tab', { name: /^评论/ }).click();
+  await selectBoard(boardId);
+  await selectBoard(other.id);
+  await openReviewPanel(dev, '评论列表');
   await filter.selectOption(uid);
   await pins.click();
-  dev.once('dialog', (d) => d.accept());
   await rows.locator('.comment-more').click();
   await rows.locator('.danger-action').click();
+  await dev.getByRole('dialog').getByRole('button', { name: '删除', exact: true }).click();
   await filter.locator(`option[value="${uid}"]`).waitFor({ state: 'detached' });
   assert.equal(await filter.inputValue(), '');
-  assert.deepEqual(await rows.allTextContents(), [`1${adminName}仅在第二画板出现的作者`]);
+  assert.equal(await rows.count(), 1);
+  assert.equal(
+    await rows.locator('.comment-preview').getAttribute('aria-label'),
+    `1 ${adminName} · 仅在第二画板出现的作者`
+  );
   assert.deepEqual(await pins.allTextContents(), ['1']);
+  await openReviewPanel(dev, '版本比较');
+  const version = dev.getByLabel('交付版本');
   await version.selectOption({ index: 1 });
-  await dev.getByRole('tab', { name: '评论 0', exact: true }).click();
-  await dev.getByText('选择「标注」后，点击或拖框写下评论。').waitFor();
+  await openReviewPanel(dev, '评论列表');
+  await dev.getByText('该设计图无评论').waitFor();
   assert.deepEqual(await filter.locator('option').allTextContents(), ['全部成员']);
   assert.equal(await pins.count(), 0);
-  await dev.setViewportSize(size);
+  await openReviewPanel(dev, '版本比较');
   await version.selectOption(release);
-  await boards.selectOption(String(boardId));
+  await openReviewPanel(dev, '评论列表');
+  await selectBoard(boardId);
   await dev.locator('.pin').first().waitFor();
-  await dev.getByRole('tab', { name: /^评论/ }).click();
+  await openReviewPanel(dev, '评论列表');
 }

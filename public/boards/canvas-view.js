@@ -46,15 +46,17 @@ export function createCanvasView({
     if (!v) return;
     autoFit = true;
     const coverage = fitMargins?.() ?? { width: 0.9, height: 0.86 };
+    const left = coverage.left ?? 0;
+    const width = Math.max(1, viewport.clientWidth - left);
     state.scale = Math.max(
       0.01,
       Math.min(
         8,
-        (viewport.clientWidth * coverage.width) / v.width,
+        (width * coverage.width) / v.width,
         (viewport.clientHeight * coverage.height) / v.height
       )
     );
-    state.x = (viewport.clientWidth - v.width * state.scale) / 2;
+    state.x = left + (width - v.width * state.scale) / 2;
     state.y = (viewport.clientHeight - v.height * state.scale) / 2;
     paint();
   }
@@ -72,6 +74,8 @@ export function createCanvasView({
     viewport,
     'pointerdown',
     (e) => {
+      // A new press starts a separate click, even immediately after a pan.
+      suppressClickUntil = 0;
       if (!getVersion() || ![0, 1, 2].includes(e.button) || reservePointer?.(e)) return;
       if (e.target.closest('.pin')) return;
       if (e.button === 0 && e.target.closest('.doc-artboard') && !space) return;

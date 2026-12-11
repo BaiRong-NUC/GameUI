@@ -1,7 +1,7 @@
 ﻿import { api, button, el } from '../shared/ui.js';
 import { formatBytes } from '../releases/storage-usage.js';
 
-const colors = ['#237761', '#4489bd', '#d78d44', '#8771bc', '#c26778', '#509b9e'];
+const colors = ['#3479ef', '#5fadc9', '#d78d44', '#8771bc', '#c26778', '#509b9e'];
 function percent(bytes, total) {
   const value = total ? (bytes / total) * 100 : 0;
   return value > 0 && value < 0.01 ? '<0.01%' : `${Number(value.toFixed(2))}%`;
@@ -74,7 +74,7 @@ export function storageDashboard() {
           [
             { name: '项目文件', bytes: data.projectBytes, color: colors[0] },
             { name: '服务器内文件', bytes: data.other, color: '#929aa2' },
-            { name: '可用空间', bytes: data.free, color: '#cbe6da' }
+            { name: '可用空间', bytes: data.free, color: '#d5e5ff' }
           ],
           data.total,
           '总容量',

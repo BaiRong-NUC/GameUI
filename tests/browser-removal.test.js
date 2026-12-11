@@ -1,4 +1,4 @@
-import { openReviewPanel } from './canvas-sidebar.js';
+import { openReviewPanel, returnToCanvas } from './canvas-sidebar.js';
 import { openLegacyImport } from './legacy-upload.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -194,7 +194,7 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   assert.equal(new URL(root.url()).searchParams.has('board'), false);
   await root.reload();
   await root.locator('.review-shell').getByText('此设计文件暂无交付版本。').waitFor();
-  await click(root, '返回项目画布');
+  await returnToCanvas(root);
   await click(root, '登录页.png');
   await root.locator('.review-shell').getByText('此设计文件暂无交付版本。').waitFor();
   await openLegacyImport(root);
@@ -294,7 +294,7 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
     ).status(),
     404
   );
-  await click(root, '返回项目画布');
+  await returnToCanvas(root);
   await click(root, '查看项目成员，共 2 人');
   await dialog.locator('.person-line').getByText('root', { exact: true }).waitFor();
   await click(root, '关闭');
@@ -521,7 +521,7 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
       .setInputFiles({ ...(await file(color)), name: color + '.png' });
     await click(root, '导入为草稿');
     await root.locator('.review-surface').waitFor();
-    await click(root, '返回项目画布');
+    await returnToCanvas(root);
     await root
       .locator('.file-group')
       .filter({ hasText: '登录流程' })
@@ -552,7 +552,7 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
     200
   );
   await peer.reload();
-  await click(peer, '返回项目画布');
+  await returnToCanvas(peer);
   await peer
     .locator('.file-line')
     .getByRole('button', { name: '删除文件 登录页.png · #2 · root', exact: true })

@@ -344,6 +344,17 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
   assert.ok(
     !cleaned.find((i) => i.kind === 'board').layers.some((l) => l.layerId === guide.layerId)
   );
+  const explicitZip = await fetch(`${server.url}/api/releases/${cleanMarks.id}/slices.zip`, {
+    headers: { cookie }
+  });
+  assert.equal(explicitZip.status, 200);
+  assert.deepEqual(
+    Object.keys(unzipSync(new Uint8Array(await explicitZip.arrayBuffer()))).sort(),
+    cleaned
+      .filter((i) => i.kind === 'slice')
+      .map((i) => i.path)
+      .sort()
+  );
   const groups = `/projects/${project.id}/groups`;
   const rootGroup = await (await pluginRequest(groups, { name: '界面' }, token)).json();
   const child = await (

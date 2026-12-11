@@ -2,6 +2,8 @@ import { capabilities } from '../identity/auth.js';
 import { matchExtension, storedExtensions } from '../imports/source-name.js';
 import { reject } from '../infra/storage.js';
 import { itemFor } from '../releases/catalog.js';
+import { fillLegacyBoardFrames } from '../releases/partial-boards.js';
+import { deliverySlices } from '../../public/shared/delivery-slices.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { openImage } from '../infra/image.js';
@@ -40,7 +42,11 @@ export function installAssetDownloads(app, s, c) {
     const row = c.release(req, req.params.id),
       item = itemFor(row, req.params.aid);
     c.document(req, row.doc, item.kind === 'slice' ? 'slice' : 'source');
-    if (item.kind === 'slice' && item.hidden) reject(400, '隐藏图层不参与导出');
+    if (item.kind === 'slice') {
+      if (item.hidden) reject(400, '隐藏图层不参与导出');
+      await fillLegacyBoardFrames(s, row.items);
+      if (!deliverySlices(row.items).includes(item)) reject(400, '该图层未标记为切图');
+    }
     const hash = c.hash(item),
       file = s.blob(hash);
     let name = path.basename(item.path);
@@ -72,7 +78,8 @@ export function installAssetDownloads(app, s, c) {
   });
   app.get('/api/releases/:id/slices.zip', async (req, res) => {
     const row = c.release(req, req.params.id, 'slice');
-    let slices = row.items.filter((i) => i.kind === 'slice');
+    await fillLegacyBoardFrames(s, row.items);
+    let slices = deliverySlices(row.items);
     if (req.query.ids) {
       const ids = String(req.query.ids).split(',').map(Number);
       slices = slices.filter((i) => ids.includes(i.id));
@@ -164,7 +171,7 @@ export function installAssetDownloads(app, s, c) {
     }
     zip.end();
   });
-  app.get('/api/releases/:id/assets/:aid/history', (req, res) => {
+  app.get('/api/releases/:id/assets/:aid/history', async (req, res) => {
     const row = c.release(req, req.params.id),
       item = itemFor(row, req.params.aid),
       { role } = c.document(req, row.doc);
@@ -180,6 +187,7 @@ export function installAssetDownloads(app, s, c) {
       const i = items.find((i) => i.id === item.id);
       if (!i || seen.has(i.version)) continue;
       seen.add(i.version);
+      if (i.kind === 'slice') await fillLegacyBoardFrames(s, items);
       const v = s.one(
         'SELECT v.number,v.created,v.note,u.name author,u.removed AS authorRemoved FROM versions v JOIN users u ON u.id=v.author WHERE v.id=?',
         i.version
@@ -197,6 +205,7 @@ export function installAssetDownloads(app, s, c) {
         release: r.id,
         releaseNumber: r.number,
         path: i.path,
+        ...(i.kind === 'slice' && { downloadable: !i.hidden && deliverySlices(items).includes(i) }),
         hidden: !!i.hidden,
         hasPreview: !['archive', 'source'].includes(i.kind) || !!i.hasPreview
       });

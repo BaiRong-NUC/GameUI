@@ -57,14 +57,20 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
     children: [
       {
         id: 50,
-        name: '主图标',
+        name: '-h-主图标',
         imageData: { width: 1, height: 1, data: Uint8Array.of(30, 80, 90, 255) }
       },
       {
         id: 51,
-        name: '备用图标',
+        name: '-h-备用图标',
         hidden: true,
         imageData: { width: 1, height: 1, data: Uint8Array.of(200, 70, 20, 255) }
+      },
+      {
+        id: 52,
+        name: '隐藏装饰',
+        hidden: true,
+        imageData: { width: 1, height: 1, data: Uint8Array.of(80, 100, 20, 255) }
       }
     ]
   });
@@ -80,7 +86,7 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
   db.close();
   const page = await ctx.newPage();
   await page.goto(`/?project=${id}&doc=${hiddenDraft.doc}`);
-  await openReviewPanel(page, '图层与切图');
+  await openReviewPanel(page, '检查与编辑');
   const eye = page.getByRole('button', { name: '预览隐藏图层 备用图标' });
   async function checkUnity(shown) {
     const url = await page.getByRole('link', { name: '导出 Unity 布局' }).getAttribute('href');
@@ -100,6 +106,21 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
     }
   }
   await checkUnity(false);
+  const plainEye = page.getByRole('button', { name: '预览隐藏图层 隐藏装饰' });
+  await plainEye.click();
+  await page.locator('.layer-previews img').evaluate((img) => img.decode());
+  const layout = await ctx.request.get(
+    await page.getByRole('link', { name: '导出 Unity 布局' }).getAttribute('href')
+  );
+  const plainExport = unzipSync(await layout.body());
+  const decoration = JSON.parse(strFromU8(plainExport['manifest.json'])).elements.find(
+    (e) => e.name === '隐藏装饰'
+  );
+  assert.deepEqual(
+    [...(await sharp(Buffer.from(plainExport[decoration.sprite])).ensureAlpha().raw().toBuffer())],
+    [80, 100, 20, 255]
+  );
+  await plainEye.click();
   await eye.click();
   await page.locator('.layer-previews img').waitFor();
   assert.equal(await eye.getAttribute('aria-pressed'), 'true');
@@ -109,6 +130,10 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
   await checkUnity(false);
   await openReviewPanel(page, '源稿与素材');
   assert.equal(await page.getByLabel('切图筛选').inputValue(), 'all');
+  assert.equal(
+    await page.locator('.asset-grid .asset-card').filter({ hasText: '隐藏装饰' }).count(),
+    0
+  );
   for (const name of ['主图标', '备用图标'])
     await page.locator('.asset-card').getByRole('heading', { name, exact: true }).waitFor();
   const hiddenCard = page.locator('.asset-card').filter({ hasText: '备用图标' });
@@ -125,7 +150,7 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
   await hiddenCard.waitFor();
   assert.ok(await pick.isChecked());
   await boardHeading.click();
-  await openReviewPanel(page, '图层与切图');
+  await openReviewPanel(page, '检查与编辑');
   await openReviewPanel(page, '源稿与素材');
   await boardHeading.waitFor();
   assert.equal(await boardHeading.evaluate((heading) => heading.parentElement.open), false);
@@ -388,21 +413,22 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
   legacyDb.close();
   await page.goto(`/?project=${id}&doc=${partial.doc}&tab=board`);
   for (const name of ['首页', '商城']) {
-    await page.locator('select[aria-label="画板"]').selectOption({ label: name }, { force: true });
+    await page.locator('.review-tree').getByRole('button', { name, exact: true }).click();
     const img = page.locator('.partial-board .layer-previews').getByAltText(name + '图标');
     const position = await img.evaluate(async (node) => {
       await node.decode();
       return [node.style.left, node.style.top, node.style.width, node.style.height];
     });
     assert.deepEqual(position, ['11%', '25%', '2%', '1%']);
-    await page.getByRole('tab', { name: '评论 0' }).waitFor();
+    await page.locator('.review-comments[data-count="0"]').waitFor({ state: 'attached' });
     if (name === '首页') {
-      await page.getByRole('button', { name: '标注', exact: true }).click();
+      await page.getByRole('button', { name: '添加评论 (N)', exact: true }).click();
       await page.locator('.surface').click({ position: { x: 20, y: 20 } });
-      await page.getByRole('textbox', { name: '标注说明' }).fill('首页图标稍微上移');
-      await page.getByRole('button', { name: '保存标注' }).click();
-      await page.getByRole('tab', { name: '评论 1' }).waitFor();
+      await page.getByRole('textbox', { name: '评论内容' }).fill('首页图标稍微上移');
+      await page.getByRole('button', { name: '发送评论' }).click();
+      await page.getByText('首页图标稍微上移', { exact: true }).waitFor();
     } else {
+      await openReviewPanel(page, '检查与编辑');
       await page.getByRole('button', { name: '紧贴切图 · 商城图标' }).click();
       await page.locator('.slice-editor input[name="width"]').fill('4');
       await page.locator('.slice-editor input[name="x"]').fill('1');
@@ -417,8 +443,8 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
   await page.reload();
   await page.locator('.partial-board .layer-previews').getByAltText('商城图标').waitFor();
   assert.equal(new URL(page.url()).searchParams.get('board'), partialBoard);
-  await page.locator('select[aria-label="画板"]').selectOption({ label: '首页' }, { force: true });
-  await page.getByRole('tab', { name: '评论 1' }).click();
+  await page.locator('.review-tree').getByRole('button', { name: '首页', exact: true }).click();
+  await openReviewPanel(page, '评论列表');
   await page.getByText('首页图标稍微上移', { exact: true }).waitFor();
   for (const scope of ['layers', 'full']) {
     const name = `预览-${scope}.psd`;
@@ -507,10 +533,16 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
     }
   });
   await page.goto(`/?project=${id}&doc=${grouped.doc}`);
-  await openReviewPanel(page, '图层与切图');
+  await openReviewPanel(page, '检查与编辑');
   await page.getByRole('button', { name: '展开 宝箱', exact: true }).click();
   const groupEye = (name) => page.getByRole('button', { name: `预览隐藏图层 ${name}` });
-  assert.deepEqual(await page.locator('.layer-name').allTextContents(), ['宝箱', '备用装饰']);
+  assert.deepEqual(await page.locator('.layer-name').allTextContents(), [
+    '宝箱',
+    '箱体',
+    '金边',
+    '备用装饰',
+    '装饰图案'
+  ]);
   await groupEye('宝箱').click();
   await page.locator('.layer-previews img').waitFor();
   const unityPath = await page.locator('.unity-export').getAttribute('href');
@@ -569,7 +601,9 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
     .locator('.asset-card')
     .filter({ has: page.getByRole('heading', { name: '加号' }) });
   await card.getByRole('button', { name: '编辑切图' }).click();
-  await page.getByRole('dialog').getByRole('heading', { name: '编辑切图 · 加号' }).waitFor();
+  await page.locator('.layer-details').getByRole('heading', { name: '编辑切图 · 加号' }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get('board'), 'slices:11');
+  assert.equal(await page.locator('.layer-row[aria-pressed="true"]').innerText(), '加号');
 
   // Model a legacy delivery containing only its original attachment in this isolated database.
   const sourceOnly = new DatabaseSync(path.join(dir, 'studio.sqlite'));

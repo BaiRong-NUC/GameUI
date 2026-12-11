@@ -74,7 +74,8 @@ export function projectCanvas(
   const heading = el('header', null, 'canvas-heading');
   heading.append(el('h1', title), el('span', `${boards.length} 个画板`));
   parent.append(viewport);
-  viewport.append(heading, plane);
+  parent.parentElement.querySelector('.canvas-context').replaceChildren(heading);
+  viewport.append(plane);
   if (!boards.length) {
     viewport.append(el('p', '此范围还没有画板预览', 'canvas-empty'));
     if (!history.length) return () => {};
@@ -95,9 +96,15 @@ export function projectCanvas(
     board: plane,
     label,
     getVersion: () => (boards.length ? bounds : null),
+    fitMargins: () => {
+      const panel = parent.closest('.canvas-shell').querySelector('.sidebar');
+      const inset = panel.offsetWidth
+        ? panel.getBoundingClientRect().right - viewport.getBoundingClientRect().left + 16
+        : 0;
+      return { left: inset, width: 0.9, height: 0.86 };
+    },
     reservePointer: (event) =>
-      event.target.closest('.board-align-tools, .canvas-heading') ||
-      (event.shiftKey && event.button === 0),
+      event.target.closest('.board-align-tools') || (event.shiftKey && event.button === 0),
     isDrawing: () => false
   });
   function position(card, b) {

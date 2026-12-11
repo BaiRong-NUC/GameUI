@@ -49,7 +49,7 @@ function sourceSnapshots(s, c, req, pid, ids) {
       items.push(board);
     }
     for (const item of row.items) {
-      if (item.kind === 'archive') items.push(item);
+      if (item.kind === 'archive' || item.kind === 'source') items.push(item);
       if (item.kind !== 'slice' || !byKey.has(item.board)) continue;
       if (item.key == null)
         item.key = s.one(

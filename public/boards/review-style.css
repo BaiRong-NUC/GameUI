@@ -39,6 +39,46 @@
   padding: 0;
   background: transparent;
 }
+.review-style-section dd:has(.review-layer-picker) {
+  padding: 0;
+}
+.review-layer-picker > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background: transparent;
+  border: 0;
+  padding: 8px;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+.review-layer-picker > button::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border: solid #8b91a1;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  flex: none;
+}
+.review-layer-picker .action-menu {
+  width: min(320px, calc(100vw - 16px));
+  max-height: min(50dvh, 360px);
+  overflow: auto;
+}
+.review-layer-picker .action-menu button {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.review-layer-picker .action-menu small {
+  margin: 0;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
 .review-style-pair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -47,6 +87,17 @@
 .review-style-alignment {
   grid-template-columns: minmax(0, 1fr);
   row-gap: 4px;
+}
+.review-props dt.review-text-excerpt {
+  grid-column: 1 / -1;
+  padding-block: 10px 0;
+  color: #525970;
+  overflow-wrap: anywhere;
+}
+.review-text-content,
+.review-text-excerpt {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .review-style-pair > div > span,
 .review-style-section small {
@@ -70,6 +121,19 @@
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
+}
+.review-photoshop-details {
+  padding: 16px 0;
+  border-bottom: 1px solid #eceef2;
+  font-size: 13px;
+  color: #737988;
+}
+.review-photoshop-details > summary {
+  cursor: pointer;
+}
+.review-photoshop-details .review-style-section:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
 }
 .review-style-color {
   grid-column: 1 / -1;
@@ -138,4 +202,33 @@
 }
 .review-color-menu button:is(:hover, :focus-visible, [aria-pressed='true']) {
   background: #f0f1f4;
+}
+.review-single-slice {
+  padding: 24px 0;
+}
+.review-single-slice h3 {
+  margin: 0 0 20px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.review-single-slice > span,
+.review-single-slice .review-scales small {
+  color: #767c89;
+  font-size: 12px;
+}
+.review-single-slice > p {
+  margin: 8px 0 20px;
+  overflow-wrap: anywhere;
+}
+.review-single-slice .review-scales small {
+  margin-left: auto;
+}
+.review-single-slice.review-slices .review-primary {
+  margin: 18px 0 8px;
+}
+.review-single-slice .review-slice-all {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--blue);
 }

@@ -17,7 +17,7 @@
   height: 24px;
   padding: 0 4px;
   font: 650 12px/1 sans-serif;
-  box-shadow: 0 2px 4px #26352940;
+  box-shadow: 0 2px 4px #26344a24;
 }
 .pin::after {
   content: '';
@@ -31,7 +31,7 @@
   background: var(--comment-color);
   box-shadow:
     0 0 0 2px var(--comment-color),
-    0 2px 5px #26352940;
+    0 2px 5px #26344a24;
   color: white;
   border-color: white;
 }
@@ -69,7 +69,7 @@
   resize: vertical;
 }
 .annotation-form textarea:focus {
-  outline: 1px solid #6f9f80;
+  outline: 1px solid var(--accent-border);
   outline-offset: 0;
 }
 .annotation-actions {

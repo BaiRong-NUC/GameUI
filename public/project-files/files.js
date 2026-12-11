@@ -51,7 +51,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
   const active = el('div', null, 'file-filters');
   const list = el('nav', null, 'file-list');
   list.setAttribute('aria-label', '设计文件列表');
-  const trigger = button('', openDrawer, 'file-drawer-trigger');
+  const trigger = button('设计文件', openDrawer, 'file-drawer-trigger');
   trigger.setAttribute('aria-haspopup', 'dialog');
   const drawer = el('dialog', null, 'file-drawer');
   drawer.setAttribute('aria-label', '设计文件');
@@ -391,6 +391,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
     };
     entry.dataset.boardId = board.id;
     entry.dataset.boardGroup = groupId;
+    entry.id = `file-board-${board.id}-${groupId ?? 'none'}`;
     entry.setAttribute('aria-label', `选择画板 ${board.name}`);
     entry.setAttribute('aria-pressed', String(selectedBoards.has(board.id)));
     entry.append(
@@ -414,7 +415,17 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
     row.append(entry, manage, menu);
     return row;
   }
+  // A live project update may redraw the tree between focusing a destination
+  // and pressing Paste. The same board can have one row in each of several groups.
+  function focusedControl() {
+    const focused = document.activeElement;
+    return list.contains(focused) && focused.id ? focused.id : undefined;
+  }
+  function restoreFocus(id) {
+    if (id) list.querySelector(`#${CSS.escape(id)}`)?.focus({ preventScroll: true });
+  }
   function draw() {
+    const focus = focusedControl();
     list.replaceChildren();
     const filtering = Boolean(query);
     const sections = creator
@@ -522,6 +533,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
         'file-group-toggle'
       );
       toggle.dataset.group = group.id;
+      toggle.id = `file-toggle-${group.id ?? 'none'}`;
       toggle.setAttribute('aria-expanded', String(expanded));
       toggle.setAttribute('aria-label', group.name + '，' + count + ' 个文件');
       const folder = lineIcon(
@@ -554,6 +566,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
       if (author) groupChoice.append(author);
       groupChoice.append(el('small', boardCounts.get(group.id)?.size || 0));
       groupChoice.dataset.canvasGroup = group.id ?? 'none';
+      groupChoice.id = `file-group-${group.id ?? 'none'}`;
       groupChoice.setAttribute('aria-label', group.name);
       const selected =
         new URLSearchParams(location.search).get('group') === String(group.id ?? 'none');
@@ -611,9 +624,11 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
           return fetchFiles();
         })
       );
+    restoreFocus(focus);
   }
   return {
     trigger,
+    focusedControl,
     get selectedBoards() {
       return selectedBoards;
     },
@@ -630,11 +645,9 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
         choice.closest('.file-group').classList.toggle('canvas-group-selected', selected);
       }
     },
-    mount(container, docs, groupList) {
+    mount(container, docs, groupList, focus) {
       host = container;
       if (!drawer.open) host.append(pane);
-      trigger.textContent = '设计文件 · 全部画板';
-      trigger.title = trigger.textContent;
       groups = groupList;
       if (docs && creator && !groups.some((g) => creatorKey(g) === creator)) creator = '';
       if (!docs) {
@@ -645,6 +658,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
         sourceDocs = docs;
         fetchFiles();
       } else draw();
+      restoreFocus(focus);
     },
     destroy() {
       destroyed = true;

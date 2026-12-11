@@ -3,13 +3,20 @@
 }
 :root {
   color-scheme: light;
-  --ink: #202b25;
-  --muted: #65736b;
-  --line: #d7ded7;
-  --paper: #f4f7f5;
-  --forest: #256144;
-  --rail: #172720;
-  --lime: #c9ed9f;
+  --ink: #303548;
+  --muted: #70798b;
+  --line: #e1e5ed;
+  --paper: #f7f8fb;
+  --hover: #f0f2f6;
+  --accent: #2878ff;
+  --accent-hover: #1e63d7;
+  --accent-soft: #edf3ff;
+  --accent-border: #91b6fa;
+  --danger: #da405a;
+  --danger-hover: #bd3049;
+  --danger-soft: #fff0f3;
+  --backdrop: rgb(34 43 62 / 28%);
+  accent-color: var(--accent);
   font:
     14px/1.55 Inter,
     'Microsoft YaHei UI',
@@ -49,8 +56,8 @@ button,
 }
 button:hover,
 .button:hover {
-  border-color: #799488;
-  background: #f0f5ed;
+  border-color: var(--accent-border);
+  background: var(--hover);
 }
 button:disabled {
   opacity: 0.5;
@@ -58,19 +65,20 @@ button:disabled {
 }
 .primary,
 .button.primary {
-  background: var(--forest);
-  border-color: var(--forest);
+  background: var(--accent);
+  border-color: var(--accent);
   color: white;
 }
-.primary:hover {
-  background: #194b34;
+.primary:hover,
+.button.primary:hover {
+  background: var(--accent-hover);
   color: white;
 }
 input:not([type='range']):not([type='checkbox']),
 select,
 textarea {
   max-width: 100%;
-  border: 1px solid #c6d0c8;
+  border: 1px solid var(--line);
   border-radius: 6px;
   background: white;
   color: var(--ink);
@@ -81,7 +89,7 @@ select:focus,
 textarea:focus,
 button:focus-visible,
 a:focus-visible {
-  outline: 3px solid #87bb9c;
+  outline: 2px solid var(--accent-border);
   outline-offset: 2px;
 }
 h1,
@@ -116,7 +124,7 @@ h3 {
   letter-spacing: 0.12em;
 }
 .eyebrow {
-  color: var(--forest);
+  color: var(--accent);
 }
 .brand {
   display: flex;
@@ -133,14 +141,14 @@ h3 {
 .brand small {
   align-self: flex-end;
   margin: 0 0 2px -3px;
-  color: var(--lime);
+  color: var(--accent);
   font-size: 12px;
   letter-spacing: -0.3px;
 }
 .brand-mark {
   width: 24px;
   height: 25px;
-  background: var(--lime);
+  background: var(--accent);
   clip-path: polygon(0 17%, 53% 0, 100% 18%, 48% 36%, 48% 55%, 100% 37%, 100% 77%, 48% 100%, 0 81%);
 }
 .empty {
@@ -150,7 +158,7 @@ h3 {
 .text-link {
   padding: 0;
   background: none;
-  color: var(--forest);
+  color: var(--accent);
   font-weight: 600;
   text-decoration: underline;
   border: 0;
@@ -176,7 +184,7 @@ form .error:empty {
   display: none;
 }
 .error {
-  color: #9e422d;
+  color: var(--danger);
 }
 .dialog-head {
   display: flex;
@@ -184,9 +192,19 @@ form .error:empty {
   justify-content: space-between;
   margin-bottom: 14px;
 }
+.dialog-head h2 {
+  font-size: 18px;
+  font-weight: 580;
+}
 .dialog-head button {
+  width: 30px;
+  height: 30px;
+  padding: 0;
   border: 0;
-  font-size: 22px;
+  border-radius: 50%;
+  color: var(--muted);
+  font-weight: 450;
+  font-size: 20px;
   line-height: 1;
 }
 dialog {
@@ -197,35 +215,35 @@ dialog {
   border-radius: 14px;
   padding: 24px;
   color: var(--ink);
-  box-shadow: 0 25px 80px #18291e38;
+  box-shadow: 0 25px 80px #27344c29;
 }
 dialog::backdrop {
-  background: #17251d73;
+  background: var(--backdrop);
 }
 #dialog-body > p {
   margin: 10px 0;
 }
 .danger-action {
-  color: #99422e;
+  color: var(--danger);
   background: transparent;
   border-color: transparent;
 }
 .danger-action:hover {
-  color: #802e21;
-  background: #faf0ec;
-  border-color: #e9c5b7;
+  color: var(--danger-hover);
+  background: var(--danger-soft);
+  border-color: #ffd3da;
 }
 #toast {
   position: fixed;
   bottom: 25px;
   left: 50%;
   translate: -50% 5px;
-  background: #f8faf9;
+  background: var(--paper);
   color: var(--ink);
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 10px 16px;
-  box-shadow: 0 4px 18px #17251d22;
+  box-shadow: 0 4px 18px #26344a24;
   width: max-content;
   max-width: calc(100vw - 24px);
   overflow-wrap: anywhere;

@@ -79,12 +79,12 @@ dialog:has(.delivery-import, .delivery-review) .dialog-head {
   white-space: normal;
 }
 .delivery-types [aria-pressed='true'] {
-  background: var(--forest);
+  background: var(--accent);
   color: white;
 }
 .delivery-review .delivery-types [aria-pressed='true'] {
-  background: var(--diff-bg, #dfefe3);
-  color: var(--diff-ink, var(--forest));
+  background: var(--diff-bg, var(--accent-soft));
+  color: var(--diff-ink, var(--accent));
 }
 .delivery-fields .import-picker[data-kind='image'] {
   flex-direction: column;
@@ -92,11 +92,11 @@ dialog:has(.delivery-import, .delivery-review) .dialog-head {
   gap: 8px;
   text-align: center;
 }
-.review-file {
+.delivery-review .review-file {
   display: grid;
   overflow-wrap: anywhere;
 }
-.review-file strong {
+.delivery-review .review-file strong {
   font-size: 18px;
 }
 .delivery-review h3 {
@@ -144,13 +144,13 @@ dialog:has(.delivery-import, .delivery-review) .dialog-head {
   border-top: 1px solid var(--line);
 }
 .review-kind {
-  color: var(--forest);
-  background: #e5efe8;
+  color: var(--accent);
+  background: var(--accent-soft);
   padding: 2px 8px;
   border-radius: 5px;
 }
 .review-more > summary {
-  color: var(--forest);
+  color: var(--accent);
   cursor: pointer;
   padding: 6px 12px;
 }

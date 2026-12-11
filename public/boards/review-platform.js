@@ -7,12 +7,23 @@ const platforms = {
 };
 let nextId = 0;
 
-export function createReviewPlatform(board, changed) {
+export function createReviewPlatform(board, changed, { photoshop, preference } = {}) {
   const sourceKey = Object.hasOwn(platforms, board.designScale?.platform)
     ? board.designScale.platform
     : 'pixel';
   const sourceFactor = board.designScale?.factor || 1;
-  let applied = { key: sourceKey, ratio: 2, width: board.width, widthUnit: 'px', rem: 12 };
+  const saved = preference && localStorage.getItem(preference);
+  const initial =
+    photoshop && (!board.designScale || (sourceKey === 'web' && sourceFactor === 1))
+      ? 'ios'
+      : sourceKey;
+  let applied = {
+    key: Object.hasOwn(platforms, saved) ? saved : initial,
+    ratio: 2,
+    width: board.width,
+    widthUnit: 'px',
+    rem: 12
+  };
   const element = document.createElement('div');
   element.className = 'review-platform-picker';
   const id = `review-platform-settings-${++nextId}`;
@@ -159,6 +170,8 @@ export function createReviewPlatform(board, changed) {
     updateApply();
     if (apply.disabled) return;
     applied = selection();
+    if (preference && Object.hasOwn(platforms, applied.key))
+      localStorage.setItem(preference, applied.key);
     close();
     toggle.focus();
     changed?.();

@@ -1,0 +1,161 @@
+.review-history > button.review-primary {
+  width: calc(100% - 16px);
+  margin: 12px 8px;
+}
+.review-history > button.review-primary:hover {
+  background: #1d60d8;
+}
+.review-surface:has(.review-selection) {
+  outline: 1px solid #268aff;
+}
+#dialog:has(.delivery-review, .version-graph),
+#dialog:has(.comment-action-dialog) {
+  color: var(--ink);
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow:
+    0 16px 52px #25314630,
+    0 3px 12px #25314614;
+  &::backdrop {
+    background: #202b4147;
+  }
+  & .dialog-head h2 {
+    font-size: 18px;
+    font-weight: 550;
+  }
+  & #close {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: #667084;
+    font-weight: 400;
+  }
+  & #close:hover {
+    background: #f1f4f8;
+  }
+  & button:focus-visible,
+  & textarea:focus {
+    outline: 2px solid #80acff;
+    outline-offset: 1px;
+  }
+  & textarea {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid #dbe1eb;
+    border-radius: 7px;
+    color: var(--ink);
+    resize: vertical;
+  }
+  & .delivery-footer button {
+    min-width: 80px;
+    border-radius: 7px;
+  }
+  & .primary:hover {
+    background: #2066de;
+  }
+  & .delivery-types {
+    border: 0;
+    border-radius: 8px;
+    padding: 3px;
+    background: #f2f4f7;
+  }
+  & .delivery-types button {
+    font-weight: 500;
+  }
+  & .delivery-types button[aria-pressed='true'] {
+    color: #2069da;
+    background: white;
+    box-shadow: 0 1px 4px #27345012;
+  }
+  & .review-kind,
+  & .branch-confirmed {
+    background: #eaf2ff;
+    color: #2167d1;
+  }
+  & .version-graph header {
+    background: #fff;
+  }
+  & .graph-viewport {
+    background-color: #f7f8fb;
+    background-image: radial-gradient(#d7deea 0.85px, transparent 0.85px);
+  }
+  & .single-version .graph-viewport {
+    background: #f7f8fb;
+  }
+  & .graph-node {
+    border-color: #dce2ec;
+    color: #444e60;
+    background: white;
+  }
+  & .graph-node[aria-current] {
+    color: #234a83;
+    background: #f2f6ff;
+    border-color: #90b5f7;
+    box-shadow: inset 3px 0 #3c7cec;
+  }
+  & .graph-node:is(button):hover {
+    border-color: #699df2;
+  }
+  & :is(.graph-meta, .graph-storage-edge, .graph-more, .lane-grip) {
+    color: #62728a;
+  }
+  & :is(.graph-edge, .graph-stem, .lane-divider) {
+    border-color: #adbbcf;
+  }
+  &
+    button:not(
+      .primary,
+      .comment-delete,
+      .comment-submit,
+      .graph-node,
+      [aria-pressed='true']
+    ):hover {
+    background: #eff3fa;
+  }
+}
+#dialog:has(.comment-action-dialog) {
+  width: min(480px, calc(100vw - 24px));
+  padding: 23px 24px;
+}
+#dialog:has(.comment-action-dialog) .dialog-head {
+  margin: 0 0 16px;
+}
+.comment-action-dialog {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+}
+.comment-action-dialog p {
+  color: #697184;
+}
+.comment-action-dialog .error {
+  color: #bf3544;
+}
+.comment-action-dialog .error:empty {
+  display: none;
+}
+.comment-action-dialog textarea {
+  min-height: 90px;
+}
+.comment-dialog-actions {
+  display: flex;
+  justify-content: end;
+  gap: 12px;
+  margin-top: 22px;
+}
+.comment-dialog-actions button {
+  border-radius: 30px;
+  min-width: 80px;
+  padding: 8px 17px;
+}
+.comment-dialog-actions .comment-delete {
+  background: #fa6077;
+  border-color: transparent;
+  color: white;
+}
+.comment-dialog-actions .comment-delete:hover {
+  background: #e54964;
+}

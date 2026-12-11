@@ -54,8 +54,8 @@
   font-size: 12px;
 }
 .people-trigger .people-more {
-  background: #eaf1ec;
-  color: var(--forest);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .people-search {
   width: 100%;
@@ -75,8 +75,8 @@
 :is(.person-line, .profile-identity, .member-identity, .account-name, .account-project)
   :is(.lead-badge, .admin-badge) {
   width: fit-content;
-  color: var(--forest);
-  background: #e7f1e9;
+  color: var(--accent);
+  background: var(--accent-soft);
   border-radius: 6px;
   padding: 2px 7px;
   font-weight: 600;
@@ -108,7 +108,7 @@
   height: 18px;
   min-height: 0;
   flex: none;
-  accent-color: var(--forest);
+  accent-color: var(--accent);
 }
 label.person-line {
   cursor: pointer;

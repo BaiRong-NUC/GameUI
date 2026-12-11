@@ -1,7 +1,7 @@
 .sidebar .project-picker {
-  color: #f4f7f2;
-  background: #283e32;
-  border-color: #415748;
+  color: var(--ink);
+  background: var(--paper);
+  border-color: var(--line);
   width: 100%;
 }
 @media (max-width: 600px) {

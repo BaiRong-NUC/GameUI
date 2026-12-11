@@ -1,4 +1,5 @@
 import { layerStyles, styleMargin } from './psd-styles.js';
+import { psdEffectInsets } from '../../public/shared/psd-effect-insets.js';
 
 export const isMarked = (layer) => /^-[hs]-/i.test(layer.name);
 export const visible = (layer) => !layer.hidden && !layer.sliceHelper;
@@ -47,53 +48,101 @@ export function extent(layer, styled = false) {
 }
 
 function boundsNoEffects(layer) {
-  if (hasArea(layer)) return layer;
-  // A shape-only record can have an original rectangle without raster channels.
-  const descriptors = layer.vectorOrigination?.keyDescriptorList;
-  if (descriptors?.length === 1 && !descriptors[0].keyShapeInvalidated) {
-    const box = descriptors[0].keyOriginShapeBoundingBox;
+  const shape = inspectionContentBounds(layer, { x: 0, y: 0 });
+  if (shape)
+    return {
+      left: shape.x,
+      top: shape.y,
+      right: shape.x + shape.width,
+      bottom: shape.y + shape.height
+    };
+  return hasArea(layer) ? layer : extent(layer);
+}
+
+// Live shapes store their actual path separately from the padded PSD channel
+// rectangle. Preserve the latter for raster exports, and use the path for specs.
+export function inspectionContentBounds(layer, board) {
+  const mask = layer.vectorMask;
+  if (mask?.disable || mask?.invert || mask?.fillStartsWithAllPixels) return;
+  const origins = layer.vectorOrigination?.keyDescriptorList;
+  const origin =
+    origins?.length === 1 &&
+    !origins[0].keyShapeInvalidated &&
+    origins[0].keyOriginShapeBoundingBox;
+  let bounds;
+  if (
+    origin &&
+    ['left', 'top', 'right', 'bottom'].every(
+      (k) => origin[k]?.units === 'Pixels' && Number.isFinite(origin[k].value)
+    )
+  ) {
+    bounds = ['left', 'top', 'right', 'bottom'].map((k) => origin[k].value);
+  } else {
+    // Some guides only store the four straight sides. Open lines with round
+    // caps use the bounds of their endpoints expanded by half the stroke.
+    const p = mask?.paths?.length === 1 ? mask.paths[0] : undefined;
     if (
-      box &&
-      [box.left, box.top, box.right, box.bottom].every(
-        (edge) => edge?.units === 'Pixels' && Number.isFinite(edge.value)
+      !p?.knots?.length ||
+      (p.open ? layer.vectorStroke?.lineCapType !== 'round' : p.knots.length !== 4)
+    )
+      return;
+    const points = p.knots.map((k) => k.points);
+    if (
+      !points.every(
+        ([a, b, x, y, c, d]) =>
+          Number.isFinite(x) && Number.isFinite(y) && a === x && c === x && b === y && d === y
       )
     )
-      return {
-        left: Math.floor(box.left.value),
-        top: Math.floor(box.top.value),
-        right: Math.ceil(box.right.value),
-        bottom: Math.ceil(box.bottom.value)
-      };
+      return;
+    const xs = points.map((point) => point[2]),
+      ys = points.map((point) => point[3]);
+    bounds = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   }
-  // Some vector rectangles retain only the four straight path segments.
-  const mask = layer.vectorMask;
-  const path = mask?.paths?.length === 1 && mask.paths[0];
-  if (
-    path &&
-    !mask.disable &&
-    !mask.invert &&
-    !mask.fillStartsWithAllPixels &&
-    !path.open &&
-    path.knots.length === 4
-  ) {
-    const points = path.knots.map((k) => k.points);
-    if (
-      points.every(
-        ([ax, ay, x, y, bx, by]) =>
-          Number.isFinite(x) && Number.isFinite(y) && ax === x && bx === x && ay === y && by === y
-      )
-    ) {
-      const x = points.map((p) => p[2]),
-        y = points.map((p) => p[3]);
-      return {
-        left: Math.floor(Math.min(...x)),
-        top: Math.floor(Math.min(...y)),
-        right: Math.ceil(Math.max(...x)),
-        bottom: Math.ceil(Math.max(...y))
-      };
-    }
-  }
-  return extent(layer);
+  const stroke = layer.vectorStroke;
+  const width =
+    stroke?.strokeEnabled && stroke.lineWidth?.units === 'Pixels' ? stroke.lineWidth.value : 0;
+  const pad = width * ({ outside: 1, center: 0.5 }[stroke?.lineAlignment] || 0);
+  // Rasterized vector paths resolve subpixel coordinates before rounding out
+  // to full pixels. A near-integer path edge needn't cover an extra column.
+  const [left, top, right, bottom] = bounds.map((n, i) => {
+    const edge = Math.round((i < 2 ? n - pad : n + pad) * 32) / 32;
+    return i < 2 ? Math.floor(edge) : Math.ceil(edge);
+  });
+  if (right > left && bottom > top)
+    return { x: left - board.x, y: top - board.y, width: right - left, height: bottom - top };
+}
+
+// The plugin uses the Photoshop descriptor as the PNG canvas for a tight leaf.
+// Clipping and arbitrary masks can change its silhouette independently of the channel.
+export function tightEffectFrame(layer, parents, globalAngle) {
+  if (layer.children || !hasArea(layer) || !/^-h-/i.test(layer.name)) return;
+  const masked = (l) => [l.mask, l.realMask].some((mask) => mask && !mask.disabled);
+  if (masked(layer) || parents.some((p) => masked(p) || (p.vectorMask && !p.vectorMask.disable)))
+    return;
+  const shape =
+    (layer.vectorFill || layer.vectorStroke) && inspectionContentBounds(layer, { x: 0, y: 0 });
+  if (layer.vectorMask && !layer.vectorMask.disable && !shape) return;
+  const channel = {
+    x: layer.left,
+    y: layer.top,
+    width: layer.right - layer.left,
+    height: layer.bottom - layer.top
+  };
+  const insets = psdEffectInsets({
+    ...channel,
+    type: shape ? 'shape' : 'layer',
+    contentBounds: shape,
+    styleDetails: layer.effects,
+    globalAngle
+  });
+  if (!insets.some(Boolean)) return;
+  const { x, y, width, height } = shape || channel;
+  return {
+    left: x - insets[0],
+    top: y - insets[1],
+    right: x + width + insets[2],
+    bottom: y + height + insets[3]
+  };
 }
 
 function legacyGuide(layer) {

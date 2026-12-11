@@ -143,7 +143,22 @@ test('交付标注评论删除权限', async (t) => {
     const threadPath = `${comments(first.id)}/${id}`;
     const load = async (user) =>
       (await request(user, 'GET', comments(first.id) + '?threads=1')).find((c) => c.id === id);
-    assert.equal((await load('author')).isRead, true);
+    assert.equal((await load('author')).isRead, false);
+    for (const other of ['admin', 'peer'])
+      await request(other, 'PATCH', threadPath, { body: '代改', uid: author.id }, 403);
+    await request('author', 'PATCH', threadPath, { body: '   ' }, 400);
+    await request('author', 'PATCH', threadPath, {
+      body: '更正后的内容',
+      previous: '旧交付的讨论'
+    });
+    await request(
+      'author',
+      'PATCH',
+      threadPath,
+      { body: '过期的改动', previous: '旧交付的讨论' },
+      409
+    );
+    assert.equal((await load('peer')).body, '更正后的内容');
     assert.equal((await load('peer')).isRead, false);
     await request('peer', 'PUT', threadPath + '/read', { read: true, uid: author.id });
     assert.equal((await load('peer')).isRead, true);

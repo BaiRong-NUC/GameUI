@@ -1,4 +1,4 @@
-import { api, button, el, handle } from '../shared/ui.js';
+import { api, button, close, el, handle, modal } from '../shared/ui.js';
 import { memberMentions } from './member-mentions.js';
 
 export function floatingCommentEditor({
@@ -18,9 +18,7 @@ export function floatingCommentEditor({
   text.required = true;
   text.placeholder = '写下评论，@ 团队成员';
   text.setAttribute('aria-label', '评论内容');
-  const cancel = button('取消', () => {
-    if (discard()) done(false);
-  });
+  const cancel = button('取消', () => discard(() => done(false)));
   const send = el('button', '确认', 'comment-submit');
   send.type = 'submit';
   send.setAttribute('aria-label', '发送评论');
@@ -69,20 +67,33 @@ export function floatingCommentEditor({
       draw();
       return;
     }
-    const start = drag.point;
-    const region =
-      Math.hypot(e.clientX - drag.clientX, e.clientY - drag.clientY) >= 4 &&
-      start.x !== end.x &&
-      start.y !== end.y;
-    draft = region
-      ? {
-          x: Math.min(start.x, end.x),
-          y: Math.min(start.y, end.y),
-          w: Math.abs(start.x - end.x),
-          h: Math.abs(start.y - end.y)
-        }
-      : { ...start, w: 0, h: 0 };
+    draft = regionAt(e);
     draw();
+  }
+  function regionAt(e) {
+    const start = drag.point,
+      end = coordinates(e);
+    if (
+      Math.hypot(e.clientX - drag.clientX, e.clientY - drag.clientY) < 4 ||
+      start.x === end.x ||
+      start.y === end.y
+    )
+      return { ...start, w: 0, h: 0 };
+    return {
+      x: Math.min(start.x, end.x),
+      y: Math.min(start.y, end.y),
+      w: Math.abs(start.x - end.x),
+      h: Math.abs(start.y - end.y)
+    };
+  }
+  function compose(region) {
+    draft = region;
+    surface.append(mark);
+    title.textContent = draft.w ? '区域评论' : '点评论';
+    form.hidden = false;
+    send.disabled = !text.value.trim();
+    draw();
+    text.focus({ preventScroll: true });
   }
   function place() {
     if (form.hidden || !draft) return;
@@ -118,11 +129,43 @@ export function floatingCommentEditor({
     mark.remove();
     form.hidden = true;
   }
-  function discard() {
-    if (saving || (draft && text.value.trim() && !window.confirm('放弃尚未发送的评论？')))
-      return false;
-    reset();
-    return true;
+  function discard(proceed) {
+    if (saving) return false;
+    if (!draft || !text.value.trim()) {
+      reset();
+      return proceed();
+    }
+    const body = modal('放弃这条评论？');
+    const dialog = body.closest('dialog');
+    const content = el('div', null, 'comment-action-dialog');
+    const actions = el('div', null, 'comment-dialog-actions');
+    let accepted = false;
+    const keep = button('继续编辑', close);
+    actions.append(
+      keep,
+      button(
+        '放弃草稿',
+        () => {
+          accepted = true;
+          close();
+        },
+        'comment-delete'
+      )
+    );
+    content.append(el('p', '放弃后，已输入的文字和标注区域将被清除。'), actions);
+    body.append(content);
+    keep.focus();
+    dialog.addEventListener(
+      'close',
+      handle(() => {
+        if (!form.isConnected) return;
+        if (!accepted) return text.focus({ preventScroll: true });
+        reset();
+        return proceed();
+      }),
+      { once: true }
+    );
+    return false;
   }
   surface.addEventListener('pointerdown', (e) => {
     if (
@@ -140,29 +183,45 @@ export function floatingCommentEditor({
       surface.setPointerCapture(e.pointerId);
       return;
     }
-    if (!discard()) return;
+    if (saving) return;
+    const replacing = !!(draft && text.value.trim());
+    if (!replacing) reset();
     e.preventDefault();
-    drag = { id: e.pointerId, point: coordinates(e), clientX: e.clientX, clientY: e.clientY };
+    drag = {
+      replacing,
+      id: e.pointerId,
+      point: coordinates(e),
+      clientX: e.clientX,
+      clientY: e.clientY
+    };
     surface.setPointerCapture(e.pointerId);
-    surface.append(mark);
-    updateRect(e);
+    if (!replacing) {
+      surface.append(mark);
+      updateRect(e);
+    }
   });
   surface.addEventListener('pointermove', (e) => {
-    if (drag?.id === e.pointerId) updateRect(e);
+    if (drag?.id === e.pointerId && !drag.replacing) updateRect(e);
   });
   surface.addEventListener('pointerup', (e) => {
     if (drag?.id !== e.pointerId) return;
-    updateRect(e);
-    drag = null;
-    title.textContent = draft.w ? '区域评论' : '点评论';
-    form.hidden = false;
-    send.disabled = !text.value.trim();
-    place();
-    text.focus({ preventScroll: true });
+    if (drag.replacing) {
+      const region = regionAt(e);
+      drag = null;
+      discard(() => compose(region));
+    } else {
+      updateRect(e);
+      drag = null;
+      compose(draft);
+    }
   });
   for (const event of ['pointercancel', 'lostpointercapture'])
     surface.addEventListener(event, (e) => {
       if (drag?.id !== e.pointerId) return;
+      if (drag.replacing) {
+        drag = null;
+        return;
+      }
       if (drag.edge) {
         draft = drag.original;
         drag = null;
@@ -176,7 +235,7 @@ export function floatingCommentEditor({
   form.onkeydown = (e) => {
     if (e.key !== 'Escape') return;
     e.preventDefault();
-    if (discard()) done(false);
+    discard(() => done(false));
   };
   form.onsubmit = handle(async (e) => {
     e.preventDefault();

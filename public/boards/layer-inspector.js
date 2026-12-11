@@ -183,7 +183,9 @@ export function layerInspector(
           'p',
           previewOwners.has(index)
             ? `此图层随「${layers[previewOwners.get(index)].name}」一起预览和导出。`
-            : '此版本缺少该图层的独立切图。旧版直传稿可重新导入 PSD 或 PSB。',
+            : markedOnly
+              ? '此隐藏图层仅提供属性。'
+              : '此版本缺少该图层的独立切图。',
           'muted'
         )
       );

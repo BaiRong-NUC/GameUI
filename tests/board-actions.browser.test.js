@@ -277,6 +277,10 @@ test('画板行命令、跨组粘贴和全局快捷键在普通 HTTP 下操作�
   assert.deepEqual(dropped[0].result, dropped[1].result);
   await page.unroute(copies);
   await row(page, a.id, child.id).focus();
+  // A collaborator's update redraws both the project and its file tree.
+  await post(admin, base + '/groups', { data: { name: '协作刷新' } });
+  await page.getByRole('button', { name: '协作刷新', exact: true }).waitFor();
+  assert.ok(await row(page, a.id, child.id).evaluate((node) => node === document.activeElement));
   const single = await command(
     'canvas-board-copies',
     { ids: [a.id], groupId: child.id, requestId: dropped[0].requestId },

@@ -265,6 +265,66 @@ test('多图层 PSD 在透明底上生成带描边和投影的 PNG，坐标包�
   assert.deepEqual(pixel(5, 3), [150, 150, 150, 255]);
 });
 
+test('紧贴切图的投影保留 Photoshop 效果边界，画板边缘只裁掉越界部分', async () => {
+  const width = 48,
+    height = 40;
+  const imageData = { width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) };
+  const icon = {
+    id: 71,
+    name: '-h-图标',
+    left: 15,
+    top: 12,
+    imageData: row([80, 80, 80]),
+    effects: {
+      dropShadow: [
+        {
+          enabled: true,
+          angle: 90,
+          useGlobalLight: false,
+          distance: { units: 'Pixels', value: 5 },
+          size: { units: 'Pixels', value: 9 },
+          opacity: 1,
+          blendMode: 'normal',
+          color: { r: 0, g: 0, b: 0 }
+        }
+      ]
+    }
+  };
+  const source = writePsdBuffer({
+    width,
+    height,
+    imageData,
+    children: [
+      { id: 70, name: '底色', imageData },
+      icon,
+      { ...icon, id: 72, name: '-h-边缘', left: 2, top: 2 }
+    ]
+  });
+  const {
+    artboards: [board],
+    warnings
+  } = await runWorker(new URL('../server/imports/standalone-worker.js', import.meta.url), {
+    name: '投影.psd',
+    source
+  });
+  assert.deepEqual(warnings, []);
+  for (const [id, expected, center] of [
+    [71, [7, 9, 20, 18], [8, 3]],
+    [72, [0, 0, 14, 17], [2, 2]]
+  ]) {
+    const slice = board.slices.find((s) => s.layerId === id);
+    assert.deepEqual([slice.x, slice.y, slice.width, slice.height], expected);
+    const { data, info } = await sharp(Buffer.from(slice.bytes))
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    assert.deepEqual([info.width, info.height], expected.slice(2));
+    const p = (center[1] * info.width + center[0]) * 4;
+    assert.deepEqual([...data.subarray(p, p + 4)], [80, 80, 80, 255]);
+    assert.equal(data.at(-1), 0);
+  }
+});
+
 test('直传 PSD：剪贴层链、组内调整和混合保留基底透明度', async () => {
   const base = { id: 1, name: '-h-底图', imageData: row([100, 100, 100, 100], [0, 128, 255, 255]) };
   const clips = [
@@ -641,7 +701,31 @@ test('框选组取 Photoshop 从上往下首个精确命名的矢量框，保留
       ]
     }
   };
-  for (const vector of [shape, { ...shape, vectorOrigination: undefined }]) {
+  const padded = { ...shape, imageData: row([0, 0, 0, 0], [0, 255, 255, 255]) };
+  const stroked = {
+    ...padded,
+    vectorOrigination: {
+      keyDescriptorList: [
+        {
+          keyOriginType: 1,
+          keyOriginShapeBoundingBox: { left: px(2), right: px(3), top: px(0), bottom: px(1) }
+        }
+      ]
+    },
+    vectorStroke: {
+      fillEnabled: true,
+      strokeEnabled: true,
+      lineAlignment: 'outside',
+      lineWidth: px(1)
+    }
+  };
+  for (const vector of [
+    shape,
+    { ...shape, vectorOrigination: undefined },
+    padded,
+    { ...padded, vectorOrigination: undefined },
+    stroked
+  ]) {
     const {
       artboards: [board],
       sourcePreview

@@ -1,6 +1,7 @@
 ﻿.workspace-bar {
-  background: var(--rail);
-  color: #fff;
+  background: white;
+  color: var(--ink);
+  border-bottom: 1px solid var(--line);
 }
 .workspace-bar-inner {
   max-width: 1680px;
@@ -18,8 +19,7 @@
   gap: 4px;
 }
 .account-bar,
-.project-header-meta,
-.mobile-project-tools {
+.project-header-meta {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -27,11 +27,11 @@
 .workspace-bar button {
   background: transparent;
   border: 0;
-  color: #c5d3ca;
+  color: var(--muted);
 }
 .workspace-bar button:hover {
-  color: white;
-  background: #ffffff0d;
+  color: var(--accent);
+  background: var(--paper);
 }
 .workspace-nav > * {
   display: inline-flex;
@@ -39,8 +39,11 @@
   padding: 0 12px;
   position: relative;
   border-radius: 0;
-  font-weight: 650;
+  font-weight: 550;
   white-space: nowrap;
+}
+.workspace-nav [aria-current] {
+  color: var(--accent);
 }
 .workspace-nav [aria-current]::after {
   content: '';
@@ -48,7 +51,7 @@
   inset: auto 12px 0;
   height: 3px;
   border-radius: 2px 2px 0 0;
-  background: var(--lime);
+  background: var(--accent);
 }
 .workspace-bar .account-bar {
   min-width: 0;
@@ -62,7 +65,7 @@
 }
 .workspace-bar .account-bar .exit {
   margin-left: 4px;
-  border-left: 1px solid #ffffff2e;
+  border-left: 1px solid var(--line);
   padding-inline: 12px 4px;
   border-radius: 0;
 }
@@ -92,16 +95,13 @@
 .project-header-meta {
   justify-content: flex-end;
 }
-.mobile-project-tools {
-  display: none;
-}
 :where(button, input, select, a):focus-visible {
-  outline: 2px solid #427e52;
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 .workspace-bar :focus-visible,
 .sidebar :focus-visible {
-  outline-color: #c9ed9f;
+  outline-color: var(--accent-border);
 }
 @media (max-width: 600px) {
   .workspace-bar-inner {
@@ -134,8 +134,7 @@
     min-height: 44px;
   }
   .workspace-bar button,
-  .project-bar button,
-  .mobile-project-tools button {
+  .project-bar button {
     min-height: 44px;
   }
   .account-bar {
@@ -148,17 +147,6 @@
   .project-header-meta {
     flex: 1;
     flex-wrap: wrap;
-  }
-  .mobile-project-tools {
-    display: flex;
-    padding: 8px 14px;
-    gap: 6px;
-  }
-  .mobile-project-tools button {
-    min-width: 0;
-  }
-  .mobile-project-tools button:first-child {
-    flex: none;
   }
 }
 .account-bar .profile-name {

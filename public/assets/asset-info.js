@@ -16,6 +16,7 @@ export function sliceBoards(items) {
       });
     const board = boards.get(item.board);
     if (board.partial) {
+      if (!item.hidden) board.previewId ??= item.id;
       board.width = Math.max(board.width, item.boardWidth || item.x + item.width);
       board.height = Math.max(board.height, item.boardHeight || item.y + item.height);
     }

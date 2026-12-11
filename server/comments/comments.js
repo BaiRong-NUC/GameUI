@@ -68,7 +68,7 @@ export function installComments(app, s, c) {
           .map((r) => [r.comment, r.lastReply])
       );
       for (const thread of comments) {
-        const lastSeen = reads.get(thread.id) ?? (thread.uid === req.user.id ? 0 : -1);
+        const lastSeen = reads.get(thread.id) ?? -1;
         thread.isRead = lastSeen >= (thread.replies.at(-1)?.id ?? 0);
       }
     }
@@ -90,7 +90,16 @@ export function installComments(app, s, c) {
         body,
         created
       );
-      setReadThrough(thread.id, req.user.id, id);
+      // Replying in an open thread preserves the sender's explicit read state.
+      s.run(
+        `UPDATE comment_reads SET lastReply=? WHERE comment=? AND uid=? AND lastReply>=
+        (SELECT coalesce(max(id),0) FROM comment_replies WHERE comment=? AND id<?)`,
+        id,
+        thread.id,
+        req.user.id,
+        thread.id,
+        id
+      );
       notifyMentionedMembers(
         s,
         release,
@@ -120,6 +129,27 @@ export function installComments(app, s, c) {
         reject(400, '无效的评论阅读状态');
       if (setReadThrough(thread.id, req.user.id, read ? lastReply : -1).changes)
         notifyComments(release.id);
+    });
+    res.json({ ok: true });
+  });
+  app.patch('/api/releases/:id/comments/:commentId', (req, res) => {
+    s.transaction(() => {
+      const release = c.release(req, req.params.id, 'comment');
+      const comment = s.one(
+        'SELECT * FROM comments WHERE release=? AND id=?',
+        release.id,
+        req.params.commentId
+      );
+      if (!comment) reject(404, '当前交付中没有此评论');
+      if (comment.uid !== req.user.id) reject(403, '只能编辑自己的评论');
+      const body = text(req.body?.body, '评论内容', 1500);
+      if (body === comment.body) return;
+      if (req.body.previous !== undefined && req.body.previous !== comment.body)
+        reject(409, '评论已在其他窗口修改，请重新打开编辑');
+      s.run('UPDATE comments SET body=? WHERE id=?', body, comment.id);
+      const job = `comment:${comment.id}`;
+      s.run('DELETE FROM design_updates WHERE job=?', job);
+      notifyMentionedMembers(s, release, comment.board, comment.uid, body, job, comment.created);
     });
     res.json({ ok: true });
   });

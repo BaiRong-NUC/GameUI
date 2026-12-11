@@ -9,7 +9,7 @@
 .compare-preview {
   display: grid;
   place-items: center;
-  background: repeating-conic-gradient(#e2e8df 0% 25%, #eef2ec 0% 50%) 50% / 18px 18px;
+  background: repeating-conic-gradient(#e6e9ef 0% 25%, #f5f6f9 0% 50%) 50% / 18px 18px;
   position: relative;
 }
 .compare-card > :not(.compare-preview) {
@@ -40,8 +40,8 @@
   --diff-bg: #ffe6e8;
 }
 [data-change='retained'] {
-  --diff-ink: #56645d;
-  --diff-bg: #edf1ee;
+  --diff-ink: var(--muted);
+  --diff-bg: var(--hover);
 }
 .change-badge,
 select[data-change],
@@ -88,14 +88,14 @@ option[data-change],
 }
 .version-graph a {
   margin-left: auto;
-  color: var(--forest);
+  color: var(--accent);
   font-size: 13px;
 }
 .graph-viewport {
   max-height: 18rem;
   overflow: auto;
   padding: 1rem;
-  background: #f7faf8;
+  background: var(--paper);
 }
 .graph-canvas {
   position: relative;
@@ -105,11 +105,11 @@ option[data-change],
   position: absolute;
   width: 1rem;
   box-sizing: content-box;
-  border-bottom: 2px solid #799c87;
+  border-bottom: 2px solid var(--accent-border);
 }
 .graph-edge {
   width: 7rem;
-  border-left: 2px solid #799c87;
+  border-left: 2px solid var(--accent-border);
 }
 .graph-storage-total,
 .timeline-storage,
@@ -150,8 +150,8 @@ option[data-change],
 }
 .graph-node[aria-current] {
   color: white;
-  background: var(--forest);
-  border-color: var(--forest);
+  background: var(--accent);
+  border-color: var(--accent);
 }
 .compare-controls select {
   max-width: min(260px, 100%);
@@ -201,7 +201,7 @@ option[data-change],
   overflow-wrap: anywhere;
 }
 button.remove-release {
-  color: #9b302e;
+  color: var(--danger);
 }
 @media (max-width: 850px) {
   .compare-grid {
@@ -227,7 +227,7 @@ button.remove-release {
   height: 100px;
   display: grid;
   place-items: center;
-  background: #eef1ed;
+  background: var(--hover);
   overflow: hidden;
   margin: 6px 0;
 }

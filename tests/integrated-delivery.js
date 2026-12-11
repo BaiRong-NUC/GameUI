@@ -6,7 +6,7 @@ import path from 'node:path';
 import { strFromU8, unzipSync, zipSync } from 'fflate';
 import sharp from 'sharp';
 import { fixture } from './fixture.js';
-import { openCanvasBoard, openReviewPanel } from './canvas-sidebar.js';
+import { openCanvasBoard, openReviewPanel, returnToCanvas } from './canvas-sidebar.js';
 
 export async function checkIntegratedDelivery({ admin, member, dir, click, chooseProject, shot }) {
   await checkProjectAccess({ admin, member, click, chooseProject, shot });
@@ -18,7 +18,7 @@ export async function checkIntegratedDelivery({ admin, member, dir, click, choos
 
 async function checkProjectAccess({ admin, member, click, chooseProject, shot }) {
   await click(admin, '关闭');
-  await click(member, '返回项目画布');
+  await returnToCanvas(member);
   await click(member, '返回项目库');
   await click(member, '清空搜索');
   const choices = member.locator('.project-choice');
@@ -89,12 +89,18 @@ async function publishFourVersions({ admin, dir, click }) {
       if (await full.count()) await full.check();
       await click(admin, '确认保存草稿');
     }
-    await admin.locator('.review-surface').waitFor();
-    await openReviewPanel(admin, '图层与切图');
+    await admin
+      .locator('.review-board-name')
+      .filter({ hasText: `版本${index + 1}` })
+      .waitFor();
+    await openReviewPanel(admin, '历史版本');
     await click(admin, `确认交付 V${index + 1}`);
-    await admin.getByLabel('版本说明').fill(`联合验收 V${index + 1}`);
+    await admin
+      .getByRole('dialog')
+      .getByRole('textbox', { name: '版本说明' })
+      .fill(`联合验收 V${index + 1}`);
     await click(admin, '确认并发布');
-    await admin.getByText('● 已确认交付').waitFor();
+    await admin.locator('.history-card.selected .branch-select[aria-label*="已确认"]').waitFor();
   }
   return { shared, expected };
 }
@@ -102,8 +108,8 @@ async function publishFourVersions({ admin, dir, click }) {
 async function checkCanvas({ admin, member, click, shot }) {
   await member.reload();
   await openCanvasBoard(member);
-  await openReviewPanel(member, '图层与切图');
-  await member.getByText('联合验收 V4', { exact: true }).waitFor();
+  await openReviewPanel(member, '检查与编辑');
+  await member.locator('.review-board-name').getByText(/版本4/).waitFor();
   const surface = member.locator('.surface');
   await surface.locator('img').evaluate((img) => img.decode());
   const initialZoom = Number(await surface.getAttribute('data-scale'));
@@ -113,49 +119,50 @@ async function checkCanvas({ admin, member, click, shot }) {
     (z) => Number(document.querySelector('.surface').dataset.scale) > z,
     initialZoom
   );
+  await click(member, '缩放比例');
   await click(member, '适配');
   const startX = Number(await surface.getAttribute('data-pan-x'));
   const viewport = await member.locator('.viewport').boundingBox();
-  await click(member, '平移');
   await member.mouse.move(viewport.x + 20, viewport.y + 20);
-  await member.mouse.down();
+  await member.mouse.down({ button: 'middle' });
   await member.mouse.move(viewport.x + 70, viewport.y + 40, { steps: 4 });
-  await member.mouse.up();
+  await member.mouse.up({ button: 'middle' });
   assert.ok(Number(await surface.getAttribute('data-pan-x')) > startX);
+  await click(member, '缩放比例');
   await click(member, '适配');
   await member.getByLabel('选择图层').getByRole('button').first().click();
   await member.locator('.props dd').first().waitFor();
-  await click(member, '标注');
+  await click(member, '添加评论 (N)');
   const rect = await surface.boundingBox();
   await member.mouse.move(rect.x + rect.width * 0.3, rect.y + rect.height * 0.4);
   await member.mouse.down();
   await member.mouse.move(rect.x + rect.width * 0.5, rect.y + rect.height * 0.6, { steps: 4 });
   await member.mouse.up();
-  await member.getByPlaceholder('写下这处标注的说明').fill('核对两版共用图标');
-  await click(member, '保存标注');
+  await member.getByLabel('评论内容').fill('核对两版共用图标');
+  await click(member, '发送评论');
   await member.getByRole('button', { name: /远山 · 核对两版共用图标/ }).click();
-  await member.locator('.overlay .annotation').waitFor();
-  await click(member, '第 1 条评论的更多操作');
+  await member.locator('.review-surface .annotation').waitFor();
+  await click(member.locator('.comment-bubble'), '第 1 条评论的更多操作');
   await shot(member, '13-canvas-comment');
-  member.once('dialog', (confirm) => confirm.dismiss());
   await click(member, '删除第 1 条评论');
+  await member.getByRole('dialog').getByRole('button', { name: '取消' }).click();
   await member.locator('.pin').waitFor();
-  await click(member, '标注');
+  await click(member, '添加评论 (N)');
   await surface.click();
-  await member.getByPlaceholder('写下这处标注的说明').fill('临时标注，待管理员清理');
-  await click(member, '保存标注');
+  await member.getByLabel('评论内容').fill('临时标注，待管理员清理');
+  await click(member, '发送评论');
   await member.getByRole('button', { name: /临时标注，待管理员清理/ }).waitFor();
   await admin.reload();
-  await admin.getByRole('tab', { name: /^评论/ }).click();
+  await openReviewPanel(admin, '评论列表');
   await admin.getByRole('button', { name: /临时标注，待管理员清理/ }).click();
-  admin.once('dialog', (confirm) => confirm.accept());
-  await click(admin, '第 2 条评论的更多操作');
+  await click(admin.locator('.comment-bubble'), '第 2 条评论的更多操作');
   await click(admin, '删除第 2 条评论');
+  await admin.getByRole('dialog').getByRole('button', { name: '删除', exact: true }).click();
   await admin
     .getByRole('button', { name: /临时标注，待管理员清理/ })
     .waitFor({ state: 'detached' });
   assert.equal(await admin.locator('.pin').count(), 1);
-  assert.equal(await admin.locator('.overlay .annotation').count(), 0);
+  assert.equal(await admin.locator('.review-surface .annotation').count(), 0);
 }
 
 async function removeMiddleVersion({ admin, member, click, shot }) {
@@ -209,14 +216,14 @@ async function removeMiddleVersion({ admin, member, click, shot }) {
     [4, 3, 1].map((n) => `交付 V${n} · 已确认`)
   );
   await shot(admin, '15-remaining-versions');
-  await openReviewPanel(member, '图层与切图');
-  await member.getByRole('tab', { name: /^评论/ }).click();
+  await openReviewPanel(member, '评论列表');
   await member.getByRole('button', { name: /远山 · 核对两版共用图标/ }).click();
-  await member.locator('.overlay .annotation').waitFor();
+  await member.locator('.review-surface .annotation').waitFor();
 }
 
 async function checkDownloads({ member, click, dir, shot, shared, expected }) {
   const hashes = {};
+  await openReviewPanel(member, '源稿与素材');
   for (const version of [3, 4]) {
     await member.getByLabel('交付版本').selectOption({ label: `交付 V${version} · 已确认` });
     await member.getByText(`联合验收 V${version}`, { exact: true }).waitFor();

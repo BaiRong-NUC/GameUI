@@ -7,17 +7,16 @@ import { confirmDelivery } from '../releases/confirm.js';
 import { canRemoveRelease, removeReleaseButton } from '../releases/release-removal.js';
 import { assetView } from '../assets/assets.js';
 import { sliceEditor } from '../assets/slice-editor.js';
-import { boardView } from '../boards/board.js';
+import { deliverySlices } from '../shared/delivery-slices.js';
 
-const panels = { layers: '图层与切图', assets: '源稿与素材', compare: '版本比较' };
+const panels = { assets: '源稿与素材', compare: '版本比较' };
 
-export function filePanelActions(menu, { board, openFilePanel }) {
+export function filePanelActions(menu, { openFilePanel }, run) {
   if (menu.querySelector('[data-file-panel]')) return;
   for (const [key, label] of Object.entries(panels)) {
-    if (key === 'layers' && !board) continue;
     const action = button(label, () => {
       menu.hidePopover();
-      return openFilePanel(key);
+      return run(() => openFilePanel(key));
     });
     action.dataset.filePanel = key;
     menu.append(action);
@@ -25,30 +24,24 @@ export function filePanelActions(menu, { board, openFilePanel }) {
 }
 
 export function reviewFile(root, context) {
-  const {
-    project,
-    user,
-    doc,
-    board,
-    boards,
-    openDesign,
-    openFilePanel,
-    openVersion,
-    reload,
-    selectedSlice
-  } = context;
+  const { project, user, doc, board, boards, openDesign, openFilePanel, openVersion, reload } =
+    context;
   let { row, tab } = context;
   const perms = project.permissions;
   const shell = el('main', null, 'review-shell review-file');
   const top = el('header', null, 'review-top');
-  const back = button('×', () => openDesign(null));
-  back.title = '返回项目画布';
-  back.setAttribute('aria-label', back.title);
+  let pendingVersion;
+  function openTab(next) {
+    return pendingVersion ? openVersion(pendingVersion, next) : openFilePanel(next);
+  }
+  const back = board
+    ? button('返回画板', () => openTab('board'))
+    : button('返回项目画布', () => openDesign(null));
+  back.className = 'review-return';
   top.append(back);
   const content = el('section', null, 'review-file-content');
   shell.append(top, content);
   root.append(shell);
-  if (doc) top.append(el('h1', doc.name));
   if (context.status || !row) {
     const message = el('p', context.status || '此设计文件暂无交付版本。', 'review-file-empty');
     message.setAttribute('role', 'status');
@@ -56,18 +49,15 @@ export function reviewFile(root, context) {
     if (context.retry) content.append(button('重试', context.retry));
     return () => {};
   }
-  // Partial deliveries have per-board slices and comments but no composite image.
-  if (tab === 'board') tab = board ? 'layers' : 'assets';
+  if (tab === 'board') tab = 'assets';
   if (tab === 'release') tab = 'compare';
-  if (tab === 'layers' && !board) tab = 'assets';
-  if (board && !board.partial) top.append(button('返回画板', () => openFilePanel('board')));
   for (const [key, label] of Object.entries(panels)) {
-    if (key === 'layers' && !board) continue;
-    const choice = button(label, () => openFilePanel(key), 'review-tab');
+    const choice = button(label, () => openTab(key), 'review-tab');
     choice.setAttribute('aria-pressed', String(key === tab));
     top.append(choice);
   }
-  const title = el('div');
+  const title = el('div', null, 'review-file-heading');
+  title.append(el('h1', doc.name));
   const actions = el('div', null, 'heading-actions');
   const body = el('section', null, 'review-file-body');
   if (doc.creatorName)
@@ -85,6 +75,7 @@ export function reviewFile(root, context) {
     const current = () =>
       request === selectionRequest && body.isConnected && !shell.inert && location.href === origin;
     version.value = row.id;
+    pendingVersion = id === row.id ? null : id;
     if (id === row.id) return;
     try {
       const next = await api('/releases/' + id);
@@ -106,6 +97,8 @@ export function reviewFile(root, context) {
       if (!current()) return;
       if ([401, 403, 404].includes(error.status)) return reload();
       throw error;
+    } finally {
+      if (request === selectionRequest) pendingVersion = null;
     }
   }
   function updateHeading() {
@@ -143,7 +136,7 @@ export function reviewFile(root, context) {
       tab !== 'assets' &&
       row.confirmed &&
       perms.includes('slice') &&
-      row.items.some((item) => item.kind === 'slice' && !item.hidden)
+      deliverySlices(row.items).some((item) => !item.hidden)
     )
       actions.append(
         link(
@@ -167,46 +160,12 @@ export function reviewFile(root, context) {
     );
     if (row.sourceNumber && row.parentNumber !== 0)
       meta.append(el('span', `源自 V${row.sourceNumber}`, 'lineage'));
-    title.insertBefore(meta, title.children[1] ?? null);
+    title.append(meta);
   }
   updateHeading();
-  const canEditSlice =
-    doc.canEdit &&
-    row.id === doc.releases[0].id &&
-    (row.confirmed
-      ? !doc.releases.some((r) => !r.confirmed)
-      : project.role === 'owner' || row.author === user.id);
-  const openSlice = canEditSlice
-    ? (item, draw) =>
-        sliceEditor(
-          row,
-          item,
-          (result, selectedSlice) => {
-            if (body.isConnected)
-              return openDesign(doc.id, board.id, result.id, { tab: 'layers', selectedSlice });
-          },
-          draw
-        )
-    : null;
-  if (tab === 'layers') {
-    return boardView(
-      body,
-      row,
-      perms,
-      boards,
-      board,
-      user.id,
-      (id) => openFilePanel('layers', id),
-      openSlice,
-      selectedSlice
-    );
-  }
   if (tab === 'assets') {
     const inspectSlice = (item) => {
-      const board =
-        item.kind === 'board'
-          ? item
-          : row.items.find((b) => b.kind === 'board' && b.key === item.board);
+      const board = item.kind === 'board' ? item : boards.find((b) => b.key === item.board);
       if (!board) {
         modal(item.name).append(
           sliceEditor(
@@ -224,7 +183,7 @@ export function reviewFile(root, context) {
       return openFilePanel('layers', board.id, item.id);
     };
     if (!board) body.append(el('p', '此版本没有画板预览。', 'muted'));
-    assetView(body, row, boards, perms, version, canEditSlice ? inspectSlice : null, user.id);
+    assetView(body, row, boards, perms, version, context.openSlice ? inspectSlice : null, user.id);
   }
   if (tab === 'compare') {
     prepareSelection = timeline(body, doc, row, user, project, pickRelease, reload);

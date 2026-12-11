@@ -30,10 +30,10 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
   await artist.screenshot({ path: path.join(dir, 'history.png') });
   await click(artist, '返回最新版 V2');
   assert.equal(await artist.getByRole('button', { name: /导入新版|新增设计文件/ }).count(), 0);
-  await openReviewPanel(artist, '图层与切图');
+  await openReviewPanel(artist, '检查与编辑');
   assert.equal(await artist.getByRole('button', { name: '挂接普通切图包' }).count(), 0);
   await dev.reload();
-  await openReviewPanel(dev, '图层与切图');
+  await openReviewPanel(dev, '检查与编辑');
   const [unity] = await Promise.all([
     dev.waitForEvent('download'),
     dev.getByRole('link', { name: '导出 Unity 布局' }).click()
@@ -44,6 +44,7 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
   assert.equal(JSON.parse(strFromU8(zip['manifest.json'])).design, 'preview.webp');
   assert.ok(!zip['design.png']);
   if (files.source) {
+    const previousDocument = new URL(artist.url()).searchParams.get('doc');
     await openLegacyImport(artist, 'new');
     await artist
       .getByRole('dialog')
@@ -51,7 +52,9 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
       .waitFor();
     await artist.getByLabel('独立设计文件').setInputFiles(files.source);
     await click(artist, '导入为草稿');
-    await artist.locator('.review-surface').waitFor();
+    await artist.waitForURL(
+      (url) => url.searchParams.has('doc') && url.searchParams.get('doc') !== previousDocument
+    );
     await openReviewPanel(artist, '源稿与素材');
     await artist.getByText('● 草稿待确认').waitFor();
     await artist
@@ -61,7 +64,10 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
     await openReviewPanel(artist, '源稿与素材');
     assert.equal(await artist.getByRole('button', { name: '编辑源稿附件' }).count(), 0);
     await click(artist, '确认交付 V1');
-    await artist.getByLabel('版本说明').fill('独立 PSD 入库');
+    await artist
+      .getByRole('dialog')
+      .getByRole('textbox', { name: '版本说明' })
+      .fill('独立 PSD 入库');
     await click(artist, '确认并发布');
     await artist.getByText('● 已确认交付').waitFor();
     assert.equal(await artist.getByRole('button', { name: '编辑源稿附件' }).count(), 0);

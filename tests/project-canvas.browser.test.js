@@ -494,8 +494,13 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   const properties = page.locator('.review-properties');
   await properties.getByText('50.00%', { exact: true }).waitFor();
   const selection = page.locator('.review-selection');
-  assert.deepEqual(await selection.locator('b').allTextContents(), ['36pt', '11pt']);
-  assert.equal(await page.locator('.review-guide').count(), 0);
+  assert.equal(await selection.getAttribute('data-layer-name'), '副标题');
+  assert.deepEqual(await page.locator('.review-guide b').allTextContents(), [
+    '12pt',
+    '12pt',
+    '10pt',
+    '69pt'
+  ]);
   const snippet = properties.locator('pre code');
   assert.match(await snippet.innerText(), /UILabel/);
   assert.ok((await snippet.locator('span').count()) > 1);
@@ -527,7 +532,7 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   await page.getByRole('button', { name: '选择开发平台' }).click();
   await page.getByRole('spinbutton', { name: '目标宽度' }).fill('240');
   await page.keyboard.press('Escape');
-  assert.deepEqual(await selection.locator('b').allTextContents(), ['36pt', '11pt']);
+  assert.equal(await selection.getAttribute('data-layer-name'), '副标题');
   const choosePlatform = async (key) => {
     await page.getByRole('button', { name: '选择开发平台' }).click();
     const form = page.getByRole('form', { name: '开发平台设置' });
@@ -535,10 +540,14 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
     await form.getByRole('button', { name: '确定' }).click();
   };
   await choosePlatform('mini');
-  await selection.getByText('450rpx', { exact: true }).waitFor();
+  await properties.locator('dd').getByText('450rpx', { exact: true }).waitFor();
   await choosePlatform('pixel');
   await page.mouse.click(b.x + (b.width * 30) / 120, b.y + (b.height * 120) / 180);
-  await properties.getByText('Home 图标', { exact: true }).waitFor();
+  await properties
+    .locator('.review-style-section')
+    .getByText('Home 图标', { exact: true })
+    .filter({ visible: true })
+    .waitFor();
   await properties.getByText('100.00%', { exact: true }).waitFor();
   assert.deepEqual(await properties.locator('.review-style-corners span').allTextContents(), [
     '1px',
@@ -784,16 +793,17 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
       .waitFor();
 
     await page.goto(`${documentUrl}&tab=layers`);
-    const picker = page.getByRole('combobox', { name: '画板', exact: true });
-    await picker.waitFor();
-    assert.deepEqual(await picker.locator('option').allTextContents(), ['主画板定稿', '备用板']);
-    const fallbackId = await picker.getByRole('option', { name: '备用板' }).getAttribute('value');
+    const choices = page.locator(`.review-tree [data-release-id="${latest.id}"]`);
+    await choices.first().waitFor();
+    assert.deepEqual((await choices.allTextContents()).sort(), ['主画板定稿', '备用板'].sort());
+    const fallbackId = await choices.filter({ hasText: '备用板' }).getAttribute('data-board-id');
     const historyLength = await page.evaluate(() => history.length);
     await boardMenu('主画板定稿', '删除');
     await dialog.getByRole('button', { name: '删除', exact: true }).click();
     await page.waitForURL((url) => url.searchParams.get('board') === fallbackId);
-    assert.deepEqual(await picker.locator('option').allTextContents(), ['备用板']);
-    assert.equal(await picker.inputValue(), fallbackId);
+    await choices.filter({ hasText: '主画板定稿' }).waitFor({ state: 'detached' });
+    assert.deepEqual(await choices.allTextContents(), ['备用板']);
+    assert.equal(await choices.getAttribute('aria-current'), 'page');
     assert.equal(await page.evaluate(() => history.length), historyLength);
     await page.goBack();
     await page.getByRole('heading', { name: '备用图标', exact: true }).waitFor();

@@ -11,7 +11,6 @@ const fraction = (v, fallback = 1) => {
   return clamp(v?._value !== undefined || v?.units === 'Percent' ? n / 100 : n);
 };
 const enumValue = (v) => v?._value ?? v;
-const round = (n) => Number(n.toFixed(3)) || 0;
 
 export function reviewColor(value, opacity = 1) {
   if (typeof value === 'string' && /^#(?:[\da-f]{6}|[\da-f]{8})$/i.test(value)) {
@@ -136,7 +135,11 @@ export function reviewEffects(item) {
     shadows = [],
     strokes = [],
     other = [];
-  const opacity = fraction(item.opacity);
+  const rawOpacity = fraction(item.opacity);
+  // Photoshop stores layer opacity in a byte but exposes whole percentages.
+  const opacity = Number.isInteger(rawOpacity * 255)
+    ? Math.round(rawOpacity * 100) / 100
+    : rawOpacity;
   const radii =
     Array.isArray(item.cornerRadii) &&
     item.cornerRadii.length === 4 &&
@@ -172,63 +175,60 @@ export function reviewEffects(item) {
       vector.lineAlignment ?? vector.strokeStyleLineAlignment,
       color
     );
+    if (vector.fillEnabled === false && color)
+      fills.push({ kind: 'color', source: 'stroke', color });
   }
   stroke(item.strokeWidth, 'center', reviewColor(item.strokeColor));
   const data = item.styleDetails || {};
-  if (!data.disabled && data.masterFXSwitch !== false)
-    for (const [key, entries] of Object.entries(data)) {
-      if (['_obj', 'scale', 'disabled', 'globalLightingAngle'].includes(key)) continue;
-      const kind = key.replace(/Multi$/, '');
-      if (!key.endsWith('Multi') && Array.isArray(data[kind + 'Multi'])) continue;
-      for (const effect of [].concat(entries)) {
-        if (
-          !effect ||
-          typeof effect !== 'object' ||
-          effect.enabled === false ||
-          effect.present === false
-        )
-          continue;
-        const alpha = fraction(effect.opacity);
-        const color = reviewColor(effect.color, alpha);
-        if (kind === 'dropShadow' || kind === 'innerShadow') {
-          const local = number(effect.localLightingAngle ?? effect.angle);
-          const global = effect.useGlobalAngle ?? effect.useGlobalLight;
-          const angle =
-            ((global
-              ? number(item.globalAngle ?? data.globalLightingAngle, local ?? 120)
-              : (local ?? 120)) *
-              Math.PI) /
-            180;
-          const distance = number(effect.distance, 0);
-          const blur = number(effect.blur ?? effect.size, 0);
-          const choke = effect.chokeMatte ?? effect.choke ?? effect.spread;
-          const percent = choke?._unit === 'percentUnit' || choke?.units === 'Percent';
-          shadows.push({
-            inset: kind === 'innerShadow',
-            x: round(-Math.cos(angle) * distance),
-            y: round(Math.sin(angle) * distance),
-            blur,
-            spread: percent ? (blur * number(choke, 0)) / 100 : number(choke, 0),
-            color
-          });
-        } else if (kind === 'frameFX' || kind === 'stroke') {
-          stroke(effect.size, effect.position ?? effect.style, color);
-        } else if (
-          ['solidFill', 'gradientOverlay', 'gradientFill'].includes(kind) &&
-          fill(effect, alpha, 'overlay')
-        ) {
-          continue;
-        } else {
-          other.push({
-            name: names[kind] || kind,
-            size: number(effect.size ?? effect.blur),
-            color,
-            highlight: reviewColor(effect.highlightColor, fraction(effect.highlightOpacity)),
-            shade: reviewColor(effect.shadowColor, fraction(effect.shadowOpacity))
-          });
-        }
+  // The handoff inspector includes configured effects when the Photoshop master
+  // visibility switch is off. The board preview retains Photoshop's visibility.
+  for (const [key, entries] of Object.entries(data)) {
+    if (['_obj', 'scale', 'disabled', 'globalLightingAngle'].includes(key)) continue;
+    const kind = key.replace(/Multi$/, '');
+    if (!key.endsWith('Multi') && Array.isArray(data[kind + 'Multi'])) continue;
+    for (const effect of [].concat(entries)) {
+      if (
+        !effect ||
+        typeof effect !== 'object' ||
+        effect.enabled === false ||
+        effect.present === false
+      )
+        continue;
+      const alpha = fraction(effect.opacity);
+      const color = reviewColor(effect.color, alpha);
+      if (kind === 'dropShadow' || kind === 'innerShadow') {
+        const distance = number(effect.distance, 0);
+        const blur = number(effect.blur ?? effect.size, 0);
+        const choke = effect.chokeMatte ?? effect.choke ?? effect.spread;
+        const percent = choke?._unit === 'percentUnit' || choke?.units === 'Percent';
+        const spread = percent ? (blur * number(choke, 0)) / 100 : number(choke, 0);
+        // Lanhu's Offset fields and generated code use distance and spread.
+        shadows.push({
+          inset: kind === 'innerShadow',
+          x: distance,
+          y: spread,
+          blur,
+          spread,
+          color
+        });
+      } else if (kind === 'frameFX' || kind === 'stroke') {
+        stroke(effect.size, effect.position ?? effect.style, color);
+      } else if (
+        ['solidFill', 'gradientOverlay', 'gradientFill'].includes(kind) &&
+        fill(effect, alpha, 'overlay')
+      ) {
+        continue;
+      } else {
+        other.push({
+          name: names[kind] || kind,
+          size: number(effect.size ?? effect.blur),
+          color,
+          highlight: reviewColor(effect.highlightColor, fraction(effect.highlightOpacity)),
+          shade: reviewColor(effect.shadowColor, fraction(effect.shadowOpacity))
+        });
       }
     }
+  }
   if (!item.styleDetails && typeof item.effects === 'string') {
     for (const key of item.effects.split('、').filter(Boolean))
       other.push({ name: names[key] || key });

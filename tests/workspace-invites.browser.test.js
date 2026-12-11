@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { chromium } from 'playwright-core';
 import { service } from './service.js';
-import { openCanvasBoard, openReviewPanel } from './canvas-sidebar.js';
+import { openCanvasBoard, openReviewPanel, returnToCanvas } from './canvas-sidebar.js';
 import { boardMoveFixture } from './scope-fixture.js';
 import { checkIntegratedDelivery } from './integrated-delivery.js';
 import { checkCommentNavigation } from './browser-comment-navigation.js';
@@ -73,7 +73,10 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
     await click(admin, '新建项目');
     await admin.getByLabel('项目名称', { exact: true }).fill(name);
     await click(admin, '创建项目');
-    await admin.getByText('设计工作台　 /　 ' + name, { exact: true }).waitFor();
+    await admin
+      .getByRole('navigation', { name: '项目导航' })
+      .getByText(name, { exact: true })
+      .waitFor();
   }
   const projectB = new URL(admin.url()).searchParams.get('project');
   const { pack, original } = await boardMoveFixture();
@@ -108,7 +111,7 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
   await shot(retry, '04-invite-used');
   await retry.close();
   async function chooseProject(page, name) {
-    if (await page.locator('.review-shell').count()) await click(page, '返回项目画布');
+    if (await page.locator('.review-shell').count()) await returnToCanvas(page);
     if (!(await page.getByRole('heading', { name: '项目库', exact: true }).count())) {
       const library = page.getByRole('button', { name: '项目库', exact: true });
       if (await library.count()) await library.click();
@@ -116,7 +119,10 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
     }
     await page.getByLabel('搜索项目名称').fill(name);
     await page.getByRole('button', { name, exact: true }).dblclick();
-    await page.getByText('设计工作台　 /　 ' + name, { exact: true }).waitFor();
+    await page
+      .getByRole('navigation', { name: '项目导航' })
+      .getByText(name, { exact: true })
+      .waitFor();
   }
   async function findAccount() {
     await admin.getByText('添加已有账号', { exact: true }).click();
@@ -223,8 +229,8 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
   await chooseProject(member, '项目 B');
   await member.getByText('远山 · 访客', { exact: true }).waitFor();
   await openCanvasBoard(member);
-  await openReviewPanel(member, '图层与切图');
-  await member.getByText('项目 B 已发布资料', { exact: true }).waitFor();
+  await openReviewPanel(member, '版本比较');
+  await member.locator('.release-meta').getByText('项目 B 已发布资料', { exact: true }).waitFor();
   await shot(member, '09-member-project-b');
   await click(admin, '设置');
   await click(admin, '邀请成员');
@@ -236,26 +242,25 @@ test('浏览器 · 注册、跨项目授权与撤权、评论画布、删除中�
   await legacy.getByText('项目邀请用户 · 研发', { exact: true }).waitFor();
   await shot(legacy, '10-project-invite');
   await checkIntegratedDelivery({ admin, member, dir, click, chooseProject, shot });
-  await openReviewPanel(member, '图层与切图');
+  await openReviewPanel(member, '检查与编辑');
   await checkCommentNavigation({ admin, artist: legacy, dev: member, dir: evidence || dir, click });
   const authors = member.getByLabel('按用户筛选');
   await authors.selectOption({ label: '远山' });
   await chooseProject(member, '项目 B');
   await openCanvasBoard(member);
-  await openReviewPanel(member, '图层与切图');
-  await member.getByRole('tab', { name: /^评论/ }).click();
-  await member.getByText('此画板暂无标注。').waitFor();
+  await openReviewPanel(member, '评论列表');
+  await member.getByText('该设计图无评论').waitFor();
   assert.deepEqual(await authors.locator('option').allTextContents(), ['全部成员']);
   assert.equal(await member.locator('.pin, .comment-row, .overlay .annotation').count(), 0);
   await shot(member, '17-project-b-empty-comments');
   await chooseProject(member, '项目 A');
   await openCanvasBoard(member);
-  await openReviewPanel(member, '图层与切图');
+  await openReviewPanel(member, '评论列表');
   await member.getByRole('button', { name: /定位第 35 条评论/ }).waitFor();
   assert.equal(await authors.inputValue(), '');
   assert.equal(await member.locator('.comment-row').count(), 35);
   await shot(member, '18-project-a-comments');
-  await click(admin, '返回项目画布');
+  await returnToCanvas(admin);
   await click(admin, '设置');
   await admin.getByLabel('搜索账号').fill('远山');
   const account = admin.locator('.account-card:visible');

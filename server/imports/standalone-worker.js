@@ -2,7 +2,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { openImage } from '../infra/image.js';
 import { readPsd, initializeCanvas } from 'ag-psd';
 import { previewWithoutHelpers, psdSlices } from './psd-slices.js';
-import { prepareFrames, publishedName } from './psd-markers.js';
+import { inspectionContentBounds, prepareFrames, publishedName } from './psd-markers.js';
 import { profileChunk } from './psd-color.js';
 import { psdComposite } from './psd-composite.js';
 import { psbInput } from './psb-input.js';
@@ -44,7 +44,10 @@ function boardLayers(nodes, board, globalAngle) {
         width,
         height
       };
-      if (l.publishedBounds) Object.assign(item, l.publishedBounds);
+      if (l.publishedBounds) {
+        if (!l.sliceFrame && !l.children) item.contentBounds = { x, y, width, height };
+        Object.assign(item, l.publishedBounds);
+      }
       if (parent) Object.assign(item, { parentId: parent.layerId, depth });
       if (l.sliceKey) item.sliceKey = l.sliceKey;
       if (
@@ -67,6 +70,8 @@ function boardLayers(nodes, board, globalAngle) {
       if ((l.vectorFill || l.text) && Number.isFinite(l.fillOpacity))
         item.fillOpacity = l.fillOpacity;
       if (item.type === 'shape') {
+        const contentBounds = inspectionContentBounds(l, board);
+        if (contentBounds) item.contentBounds = contentBounds;
         const origins = l.vectorOrigination?.keyDescriptorList;
         const origin = origins?.length === 1 && origins[0];
         Object.assign(

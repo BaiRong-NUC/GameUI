@@ -1,6 +1,7 @@
 import { el } from '../shared/ui.js';
 import { actionMenu } from '../shared/action-menu.js';
 import { reviewColor, reviewEffects } from './review-effects.js';
+import { reviewTextRuns } from './review-text.js';
 
 const formats = ['HEX', 'AHEX', 'HEXA', 'RGBA', 'HSLA'];
 const percent = (n) => `${Number((n * 100).toFixed(2))}%`;
@@ -55,7 +56,7 @@ function pair(list, label, values, hints) {
   list.append(el('dt', label), cell);
 }
 
-export function renderStyle(details, item, isLayer, length, platformKey) {
+export function renderStyle(details, item, isLayer, length, platformKey, layerPicker) {
   const style = reviewEffects(item);
   const rows = [];
   function colorRow(list, color, label = '颜色') {
@@ -106,7 +107,7 @@ export function renderStyle(details, item, isLayer, length, platformKey) {
     list.append(term, cell);
   }
   const base = section(details, '样式信息');
-  field(base, isLayer ? '图层' : '画板', item.name);
+  field(base, item.type === 'group' ? '组' : '图层', layerPicker ?? item.name);
   pair(base, '位置', [length(item.x), length(item.y)]);
   pair(base, '大小', [length(item.width), length(item.height)]);
   if (isLayer || Number.isFinite(item.opacity))
@@ -118,20 +119,36 @@ export function renderStyle(details, item, isLayer, length, platformKey) {
     corners.classList.add('review-style-corners');
     ['左上', '右上', '左下', '右下'].forEach((name, i) => (corners.children[i].title = name));
   }
-  const runs =
-    Array.isArray(item.textStyles) && item.textStyles.length
-      ? item.textStyles
-      : typeof item.text === 'string'
-        ? [item]
-        : [];
+  const runs = typeof item.text === 'string' ? reviewTextRuns(item) : [];
+  const list = runs.length ? section(details, '文本') : null;
+  function textContent(value) {
+    const content = el('span', value.replace(/\r\n?/g, '\n'), 'review-text-content');
+    field(list, '内容', content);
+  }
+  if (runs.length > 1) textContent(item.text);
   for (const run of runs) {
-    const list = section(details, '文本');
-    field(list, '字体', run.font || item.font);
+    const content = item.text.slice(run.from, run.to);
+    if (runs.length > 1) {
+      const excerpt = el('dt', `“ ${content.trim()} ”`, 'review-text-excerpt');
+      list.append(excerpt, el('dd', null, 'review-style-sr'));
+    }
+    const font = run.font || item.font;
+    // Adobe's CJK display family differs from the PostScript identifier used by UIFont.
+    const adobeFamily = font?.match(/^(Adobe)([A-Z][a-z]+)(Std|Pro)(?:-[A-Za-z]+)?$/);
+    field(list, '字体', adobeFamily ? adobeFamily.slice(1).join(' ') : font);
+    const weight =
+      run.fontStyle ||
+      item.fontStyle ||
+      (!adobeFamily &&
+        font?.match(
+          /-(Thin|ExtraLight|Light|Regular|Medium|SemiBold|Bold|ExtraBold|Black|Heavy|Italic|BoldItalic)$/i
+        )?.[1]);
+    if (weight) field(list, '字重', weight);
     const align = run.alignment || item.alignment;
     const horizontal =
       {
         left: '左对齐',
-        center: '居中',
+        center: '居中对齐',
         right: '右对齐',
         justifyAll: '两端对齐',
         justify: '两端对齐'
@@ -141,15 +158,15 @@ export function renderStyle(details, item, isLayer, length, platformKey) {
     const verticalText =
       {
         0: '顶部对齐',
-        1: '垂直居中',
+        1: '垂直居中对齐',
         2: '底部对齐',
         top: '顶部对齐',
-        middle: '垂直居中',
-        center: '垂直居中',
+        middle: '垂直居中对齐',
+        center: '垂直居中对齐',
         bottom: '底部对齐'
       }[vertical] ??
       vertical ??
-      (iosDefault ? '垂直居中' : null);
+      (iosDefault ? '垂直居中对齐' : null);
     if (horizontal || verticalText != null) {
       const values = [horizontal, verticalText].filter((value) => value != null && value !== '');
       pair(list, horizontal ? '对齐' : '垂直对齐', values);
@@ -168,21 +185,32 @@ export function renderStyle(details, item, isLayer, length, platformKey) {
     const size = run.fontSize ?? item.fontSize;
     if (Number.isFinite(size)) field(list, '字号', length(size));
     const tracking = run.tracking ?? item.tracking;
-    field(
+    pair(
       list,
-      '字间距',
-      Number.isFinite(tracking) ? `${Number((tracking / 10).toFixed(2))}%` : '0%'
+      '空间',
+      [Number.isFinite(tracking) ? `${Number((tracking / 10).toFixed(2))}%` : '0%'],
+      ['字间距']
     );
     const leading = run.leading ?? item.leading;
     const autoLeading = run.autoLeading ?? (run.leading == null && item.autoLeading);
     field(list, '行高', !autoLeading && Number.isFinite(leading) ? length(leading) : 'normal');
-    field(list, '内容', run === item ? item.text : item.text?.slice(run.from, run.to));
+    textContent(content);
+  }
+  let extra;
+  function photoshopDetails() {
+    if (!extra) {
+      extra = el('details', null, 'review-photoshop-details');
+      extra.append(el('summary', 'Photoshop 效果参数'));
+    }
+    return extra;
   }
   for (const fill of style.fills) {
     if (fill.kind === 'color') {
-      colorRow(section(details, fill.source === 'fill' ? '颜色' : '颜色叠加'), fill.color);
+      colorRow(section(details, '颜色'), fill.color);
     } else {
-      const list = section(details, fill.source === 'fill' ? '渐变' : '渐变叠加');
+      const colors = section(details, '颜色');
+      for (const stop of fill.stops) colorRow(colors, stop.color, '色标颜色');
+      const list = section(photoshopDetails(), fill.source === 'fill' ? '渐变' : '渐变叠加');
       const types = {
         linear: '线性',
         radial: '径向',
@@ -194,17 +222,8 @@ export function renderStyle(details, item, isLayer, length, platformKey) {
       field(list, '角度', `${fill.angle}°`);
       if (fill.reverse) field(list, '反向', '是');
       if (fill.scale !== 1) field(list, '缩放', percent(fill.scale));
-      for (const stop of fill.stops) {
-        field(list, '色标位置', percent(stop.position));
-        colorRow(list, stop.color, '色标颜色');
-      }
+      field(list, '色标位置', fill.stops.map((stop) => percent(stop.position)).join(' / '));
     }
-  }
-  for (const shadow of style.shadows) {
-    const list = section(details, shadow.inset ? '内阴影' : '外阴影');
-    pair(list, 'Offset', [length(shadow.x), length(shadow.y)], ['X', 'Y']);
-    pair(list, 'Effect', [length(shadow.blur), length(shadow.spread)], ['blur', 'spread']);
-    colorRow(list, shadow.color, '阴影颜色');
   }
   for (const stroke of style.strokes) {
     const list = section(
@@ -214,11 +233,18 @@ export function renderStyle(details, item, isLayer, length, platformKey) {
     field(list, '粗细', length(stroke.width));
     colorRow(list, stroke.color, '描边颜色');
   }
+  for (const shadow of style.shadows) {
+    const list = section(details, shadow.inset ? '内阴影' : '外阴影');
+    pair(list, 'Offset', [length(shadow.x), length(shadow.y)], ['X', 'Y']);
+    pair(list, 'Effect', [length(shadow.blur), length(shadow.spread)], ['blur', 'spread']);
+    colorRow(list, shadow.color, '阴影颜色');
+  }
   for (const effect of style.other) {
-    const list = section(details, effect.name);
+    const list = section(photoshopDetails(), effect.name);
     if (effect.size !== undefined) field(list, '大小', length(effect.size));
     colorRow(list, effect.color);
     colorRow(list, effect.highlight, '高光颜色');
     colorRow(list, effect.shade, '阴影颜色');
   }
+  if (extra) details.append(extra);
 }

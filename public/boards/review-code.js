@@ -1,6 +1,7 @@
 import { actionMenu } from '../shared/action-menu.js';
 import { el } from '../shared/ui.js';
 import { reviewColor, reviewEffects } from './review-effects.js';
+import { reviewTextRuns } from './review-text.js';
 
 const finite = Number.isFinite;
 const round = (n) => Number(n.toFixed(4));
@@ -12,29 +13,14 @@ function alignment(item) {
   return ['center', 'left', 'right'].includes(a) ? a : undefined;
 }
 
-// Cocoa ranges and JS offsets both count UTF-16 code units. PS can include a trailing sentinel.
-function textRuns(item) {
-  const runs = [],
-    end = item.text?.length || 0;
-  let cursor = 0;
-  for (const run of item.textStyles || []) {
-    const from = Math.max(cursor, run.from),
-      to = Math.min(end, run.to);
-    if (!Number.isInteger(from) || !Number.isInteger(to) || to <= from) continue;
-    if (cursor < from) runs.push({ ...item, from: cursor, to: from });
-    runs.push({ ...item, ...run, from, to });
-    cursor = to;
-  }
-  if (cursor < end || !runs.length) runs.push({ ...item, from: cursor, to: end });
-  return runs;
-}
-
 function iosCode(item, platform, swift) {
   const { opacity, radii, fills, shadows, strokes } = reviewEffects(item);
   const textColor = (run) => reviewColor(run.color, item.fillOpacity ?? 1);
   const isText = item.type === 'text' || typeof item.text === 'string';
   const name = isText ? 'label' : 'view';
   const type = isText ? 'UILabel' : 'UIView';
+  const outerShadows = shadows.filter((s) => !s.inset && s.color);
+  const textShadow = isText && outerShadows.length === 1 ? outerShadows[0] : null;
   const number = (px) => platform.value(px);
   const [x, y, w, h] = [item.x, item.y, item.width, item.height].map((v) => number(v ?? 0));
   const lines = [];
@@ -106,7 +92,7 @@ function iosCode(item, platform, swift) {
   declare(type, name, swift ? `${type}()` : `[[${type} alloc] init]`);
   line(`${name}.frame = ${rect}`);
   if (isText) {
-    const runs = textRuns(item);
+    const runs = reviewTextRuns(item);
     const base = runs[0],
       align = alignment(item);
     const text = string(item.text ?? '');
@@ -119,8 +105,19 @@ function iosCode(item, platform, swift) {
     if (align) line(`label.textAlignment = ${nsAlign}`);
     const stroke = strokes[0];
     const outside = stroke?.position === 'outside';
+    if (textShadow) {
+      declare('NSShadow', 'shadow', swift ? 'NSShadow()' : '[[NSShadow alloc] init]');
+      line(`shadow.shadowBlurRadius = ${number(textShadow.blur)}`);
+      line(`shadow.shadowColor = ${uiColor(textShadow.color)}`);
+      const dx = number(textShadow.x),
+        dy = number(textShadow.y);
+      line(
+        `shadow.shadowOffset = ${swift ? `CGSize(width: ${dx}, height: ${dy})` : `CGSizeMake(${dx}, ${dy})`}`
+      );
+    }
     const rich =
       !!stroke ||
+      !!textShadow ||
       runs.length > 1 ||
       runs.some((r) => r.tracking || (!r.autoLeading && r.leading > 0));
     if (!rich) line(`label.text = ${text}`);
@@ -147,6 +144,7 @@ function iosCode(item, platform, swift) {
         );
         const color = textColor(run);
         if (color) attr('foregroundColor', uiColor(color));
+        if (textShadow) attr('shadow', 'shadow');
         if (run.tracking && run.fontSize > 0)
           attr('kern', number((run.tracking * run.fontSize) / 1000), true);
         if (align || (!run.autoLeading && run.leading > 0)) {
@@ -206,7 +204,9 @@ function iosCode(item, platform, swift) {
       }
     }
   } else {
-    const fill = fills.findLast((f) => f.kind === 'color')?.color ?? reviewColor(item.color);
+    const fill =
+      fills.findLast((f) => f.kind === 'color' && f.source !== 'stroke')?.color ??
+      reviewColor(item.color);
     if (radii?.every((r) => r === radii[0])) line(`view.layer.cornerRadius = ${number(radii[0])}`);
     if (fill) line(`view.backgroundColor = ${uiColor(fill)}`);
     for (const [i, shadow] of shadows.filter((s) => s.inset && s.color).entries()) {
@@ -254,7 +254,7 @@ function iosCode(item, platform, swift) {
     }
   }
   let outer = name;
-  for (const [i, shadow] of shadows.filter((s) => !s.inset && s.color).entries()) {
+  for (const [i, shadow] of (textShadow ? [] : outerShadows).entries()) {
     // Each CALayer has one shadow. Preserve the preceding layer when stacking effects.
     if (i) {
       const wrapper = `shadowView${i + 1}`;
@@ -317,7 +317,8 @@ function platformCode(item, platform) {
   if (size > 0) prop('font-size', length(size));
   const fill = text
     ? reviewColor(run.color ?? item.color, item.fillOpacity ?? 1)
-    : (fills.findLast((f) => f.kind === 'color')?.color ?? reviewColor(item.color));
+    : (fills.findLast((f) => f.kind === 'color' && f.source !== 'stroke')?.color ??
+      reviewColor(item.color));
   if (radii) prop('border-radius', radii.map((r) => length(r)).join(' '));
   if (fill) prop(text ? 'color' : 'background-color', cssColor(fill));
   if (alignment(item)) prop('text-align', alignment(item).replace('justified', 'justify'));

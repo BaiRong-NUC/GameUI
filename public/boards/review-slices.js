@@ -1,26 +1,12 @@
-import { apiUrl, el, field, image, input, link, select } from '../shared/ui.js';
+import { apiUrl, button, el, field, image, input, link, select } from '../shared/ui.js';
 import { assetUrl } from '../assets/asset-info.js';
 
-export function reviewSlices(row, slices, canDownload, overlay, position) {
-  const panel = el('section', null, 'review-slices');
-  panel.append(el('h3', '切图'));
-  if (!slices.length) {
-    const empty = el('div', null, 'review-slice-empty');
-    empty.append(
-      el('strong', '当前画板没有切图'),
-      el('p', '在 Photoshop 中选择图层，使用「紧贴切图」或「框选切图」标记后重新上传画板。')
-    );
-    panel.append(empty);
-    return panel;
-  }
-  const selected = new Set(slices.map((s) => s.id));
-  const all = input('all', 'checkbox'),
-    summary = el('output'),
-    list = el('div', null, 'review-slice-list');
-  const head = el('label');
-  head.append(all, el('span', '全选'), summary);
-  panel.append(head, list);
-  const boxes = new Map();
+function sliceExport(row, selected, slice) {
+  const sourceFactor =
+    slice?.designScale?.factor ||
+    (slice &&
+      row.items.find((b) => b.kind === 'board' && b.key === slice.board)?.designScale?.factor) ||
+    1;
   const format = select(
     [
       ['png', 'PNG'],
@@ -43,8 +29,6 @@ export function reviewSlices(row, slices, canDownload, overlay, position) {
   ]);
   const sizes = el('div', null, 'review-scales');
   const download = link('下载', '', 'button review-primary');
-  const options = el('details');
-  options.open = true;
   const settings = el('div', null, 'review-export-settings');
   const compressionField = field('PNG 图片压缩', compression);
   settings.append(
@@ -53,19 +37,9 @@ export function reviewSlices(row, slices, canDownload, overlay, position) {
     sizes,
     compressionField
   );
-  options.append(el('summary', '下载配置'), settings);
-  if (canDownload) panel.append(options, download);
-  else panel.append(el('p', '当前角色可预览切图', 'muted'));
   function refresh() {
-    all.checked = selected.size === slices.length;
-    all.indeterminate = selected.size > 0 && !all.checked;
-    summary.textContent = `已选 ${selected.size} 个切图`;
-    for (const [id, { check, box }] of boxes) {
-      check.checked = selected.has(id);
-      box.classList.toggle('unchecked', !check.checked);
-    }
     const scales = [...sizes.querySelectorAll('input:checked')].map((n) => n.value);
-    download.textContent = `下载 ${selected.size} 个切图`;
+    download.textContent = slice ? '下载切图' : `下载 ${selected.size} 个切图`;
     if (!selected.size || !scales.length) {
       download.removeAttribute('href');
       download.setAttribute('aria-disabled', 'true');
@@ -82,6 +56,119 @@ export function reviewSlices(row, slices, canDownload, overlay, position) {
           scales: scales.join(',')
         })
     );
+  }
+  function setSizes() {
+    sizes.replaceChildren();
+    const variants =
+      platform.value === 'android'
+        ? [
+            [1, 'mdpi'],
+            [1.5, 'hdpi'],
+            [2, 'xhdpi'],
+            [3, 'xxhdpi'],
+            [4, 'xxxhdpi']
+          ]
+        : platform.value === 'ios'
+          ? [
+              [1, '标准点 @1x'],
+              [2, '视网膜 @2x'],
+              [3, '高清视网膜 @3x']
+            ]
+          : [
+              [1, '@1x'],
+              [2, '@2x']
+            ];
+    for (const [ratio, name] of variants) {
+      const l = el('label'),
+        c = input('scale', 'checkbox');
+      c.value = ratio;
+      c.checked = ratio === 1 || platform.value === 'ios';
+      c.onchange = refresh;
+      l.append(c, el('span', name));
+      if (slice) {
+        const dimensions = [slice.width, slice.height].map((n) =>
+          Math.max(1, Math.round((n * ratio) / sourceFactor))
+        );
+        l.append(el('small', dimensions.join('px × ') + 'px'));
+      }
+      sizes.append(l);
+    }
+    refresh();
+  }
+  platform.onchange = () => {
+    localStorage.setItem('gameui.slice.platform', platform.value);
+    setSizes();
+  };
+  format.onchange = () => {
+    const png = format.value === 'png';
+    compressionField.firstChild.textContent = `${png ? 'PNG' : 'WebP'} 图片压缩`;
+    compression.options[0].hidden = !png;
+    if (!png && compression.value === 'none') compression.value = 'standard';
+    refresh();
+  };
+  compression.onchange = refresh;
+  setSizes();
+  return { settings, download, refresh };
+}
+
+export function reviewSliceProperties(row, slice, canDownload, showAll) {
+  const panel = el('section', null, 'review-slices review-single-slice');
+  const name = el('p', slice.name);
+  panel.append(el('h3', '切图'), el('span', '切图名称'), name);
+  if (canDownload) {
+    const { settings, download } = sliceExport(row, new Set([slice.id]), slice);
+    panel.append(settings, download);
+  } else panel.append(el('p', '当前角色可预览切图', 'muted'));
+  panel.append(button('查看所有切图', showAll, 'review-slice-all'));
+  return panel;
+}
+
+export function reviewSlices(row, slices, canDownload, overlay, position, missing = []) {
+  const panel = el('section', null, 'review-slices');
+  if (missing.length) {
+    const details = el('details', null, 'review-missing-slices');
+    const names = el('ul');
+    for (const layer of missing) names.append(el('li', layer.name));
+    details.append(
+      el('summary', `此历史版本有 ${missing.length} 个标记缺少独立切图`),
+      names,
+      el('p', '重新交付原 PSD 或 PSB 可按标记生成切图。')
+    );
+    panel.append(details);
+  }
+  if (!slices.length) {
+    if (missing.length) return panel;
+    const empty = el('div', null, 'review-slice-empty');
+    empty.append(
+      el('strong', '当前画板没有切图'),
+      el('p', '在 Photoshop 中选择图层，使用「紧贴切图」或「框选切图」标记后重新上传画板。')
+    );
+    panel.append(empty);
+    return panel;
+  }
+  const selected = new Set(slices.map((s) => s.id));
+  const all = input('all', 'checkbox'),
+    summary = el('output'),
+    list = el('div', null, 'review-slice-list');
+  const head = el('label');
+  head.append(all, el('span', '全选'), summary);
+  panel.append(head, list);
+  const boxes = new Map();
+  const exporter = sliceExport(row, selected);
+  const options = el('details');
+  options.open = true;
+  options.append(el('summary', '下载配置'), exporter.settings);
+  if (canDownload) panel.append(options, exporter.download);
+  else panel.append(el('p', '当前角色可预览切图', 'muted'));
+  function refresh() {
+    all.checked = selected.size === slices.length;
+    all.indeterminate = selected.size > 0 && !all.checked;
+    summary.textContent = `已选 ${selected.size} 个切图`;
+    for (const [id, { check, box }] of boxes) {
+      check.checked = selected.has(id);
+      box.classList.toggle('unchecked', !check.checked);
+    }
+    exporter.refresh();
   }
   for (const slice of [...slices].sort((a, b) =>
     a.name.localeCompare(b.name, 'zh-CN', { numeric: true })
@@ -114,50 +201,6 @@ export function reviewSlices(row, slices, canDownload, overlay, position) {
     if (all.checked) for (const s of slices) selected.add(s.id);
     refresh();
   };
-  function setSizes() {
-    sizes.replaceChildren();
-    const variants =
-      platform.value === 'android'
-        ? [
-            [1, 'mdpi'],
-            [1.5, 'hdpi'],
-            [2, 'xhdpi'],
-            [3, 'xxhdpi'],
-            [4, 'xxxhdpi']
-          ]
-        : platform.value === 'ios'
-          ? [
-              [1, '标准点 @1x'],
-              [2, '视网膜 @2x'],
-              [3, '高清视网膜 @3x']
-            ]
-          : [
-              [1, '@1x'],
-              [2, '@2x']
-            ];
-    for (const [ratio, name] of variants) {
-      const l = el('label'),
-        c = input('scale', 'checkbox');
-      c.value = ratio;
-      c.checked = ratio === 1 || platform.value === 'ios';
-      c.onchange = refresh;
-      l.append(c, el('span', name));
-      sizes.append(l);
-    }
-    refresh();
-  }
-  platform.onchange = () => {
-    localStorage.setItem('gameui.slice.platform', platform.value);
-    setSizes();
-  };
-  format.onchange = () => {
-    const png = format.value === 'png';
-    compressionField.firstChild.textContent = `${png ? 'PNG' : 'WebP'} 图片压缩`;
-    compression.options[0].hidden = !png;
-    if (!png && compression.value === 'none') compression.value = 'standard';
-    refresh();
-  };
-  compression.onchange = refresh;
-  setSizes();
+  refresh();
   return panel;
 }

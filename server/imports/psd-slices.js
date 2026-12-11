@@ -12,6 +12,7 @@ import {
   intersect,
   isMarked,
   publishedName,
+  tightEffectFrame,
   visible
 } from './psd-markers.js';
 import {
@@ -413,7 +414,11 @@ export async function psdSlices(nodes, board, warnings, profile, isolatedPreview
       margin = 0;
       styledBounds = extent(layer);
     }
-    const frame = layer.sliceFrame;
+    const frame =
+      layer.sliceFrame ??
+      (marked && styles.length && !bases.length
+        ? tightEffectFrame(layer, parents, light?.angle)
+        : undefined);
     let bounds = intersect(boardBounds, frame ?? styledBounds);
     if (!frame) for (const base of bases) bounds = intersect(bounds, extent(base));
     let { left, top } = bounds;

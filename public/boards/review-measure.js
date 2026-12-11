@@ -22,6 +22,7 @@ export function measureRegion(overlay, board, selected, hovered, length, positio
   function outline(cls, rect) {
     const node = mark(cls, rect.x, rect.y, rect.width, rect.height);
     node.dataset.layerName = rect.name ?? rect.text ?? '';
+    if (rect.layerId != null) node.dataset.layerId = rect.layerId;
     return node;
   }
   function distance(edge, a, b, cross) {
@@ -49,7 +50,7 @@ export function measureRegion(overlay, board, selected, hovered, length, positio
     const box = outline('review-selection', selected);
     const slice = selected.kind === 'slice' && selected.marked;
     if (slice) box.classList.add('review-selection-slice');
-    if (!target && slice) {
+    if (!target) {
       const right = selected.x + selected.width,
         bottom = selected.y + selected.height;
       const x = selected.x + selected.width / 2,
@@ -58,11 +59,6 @@ export function measureRegion(overlay, board, selected, hovered, length, positio
       if (right < board.width) distance('right', right, board.width, y);
       if (selected.y > 0) distance('top', 0, selected.y, x);
       if (bottom < board.height) distance('bottom', bottom, board.height, x);
-    } else if (!target) {
-      box.append(
-        el('b', length(selected.width), 'selection-width'),
-        el('b', length(selected.height), 'selection-height')
-      );
     } else {
       const first = bounds(selected),
         second = bounds(target);

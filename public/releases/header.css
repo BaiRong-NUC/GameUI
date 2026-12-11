@@ -12,7 +12,7 @@
 }
 .release-meta strong {
   font-weight: 500;
-  color: #414d45;
+  color: var(--ink);
 }
 .release-more {
   letter-spacing: 1px;
@@ -24,8 +24,8 @@
   font-weight: 650;
 }
 .released {
-  background: #e0eed7;
-  color: #315c37;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .draft {
   background: #fcf0d7;

@@ -1,6 +1,6 @@
 // Bump when standalone rendering or layer extraction changes. Cached blob hashes are
 // kept alive by the release whose items were built from this exact parse.
-const renderer = 5;
+const renderer = 7;
 
 export function deliveryDigest(parsed, sourceHash, digest) {
   const boards = parsed.artboards.map(({ preview, slices, ...fields }) => ({
@@ -142,20 +142,20 @@ export function standaloneCache(s, digest) {
         renderer
       );
       if (row) return JSON.parse(row.parsed);
-      if (renderer === 5) {
-        const legacy = legacyParse(s, pid, hash, name, digest);
-        if (legacy) {
-          const saved = s.run(
-            `INSERT OR REPLACE INTO standalone_parses SELECT id,?,?,?,? FROM releases WHERE id=? AND items=?`,
-            hash,
-            name,
-            renderer,
-            JSON.stringify(legacy.parsed),
-            legacy.release,
-            legacy.items
-          );
-          if (saved.changes) return legacy.parsed;
-        }
+      // Reuse a fingerprint only for the layer types legacyParse can verify.
+      // In particular, vector geometry must come from the current PSD reader.
+      const legacy = legacyParse(s, pid, hash, name, digest);
+      if (legacy) {
+        const saved = s.run(
+          `INSERT OR REPLACE INTO standalone_parses SELECT id,?,?,?,? FROM releases WHERE id=? AND items=?`,
+          hash,
+          name,
+          renderer,
+          JSON.stringify(legacy.parsed),
+          legacy.release,
+          legacy.items
+        );
+        if (saved.changes) return legacy.parsed;
       }
     },
     save(release, hash, parsed, items, c) {

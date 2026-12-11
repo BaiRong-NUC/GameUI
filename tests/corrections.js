@@ -181,7 +181,7 @@ export async function checkCorrections({
           children: [
             {
               id: 20,
-              name: '信号',
+              name: '-h-信号',
               left: 2,
               top: 1,
               imageData: {
@@ -239,6 +239,20 @@ export async function checkCorrections({
     .raw()
     .toBuffer();
   assert.deepEqual([...pixels], [200, 40, 70, 128]);
+  const plain = original.items.find((i) => i.key === '22' && i.kind === 'slice');
+  const pathFor = `/releases/${first.id}/assets/${plain.id}`;
+  await artist(pathFor + '/file', undefined, 400);
+  const preview = await artist(pathFor + '/preview', undefined, 200, true);
+  assert.deepEqual(
+    [...(await sharp(preview).ensureAlpha().raw().toBuffer())],
+    [80, 90, 60, 127, 1, 2, 3, 255]
+  );
+  assert.deepEqual(
+    Object.keys(unzipSync(await artist(`/releases/${first.id}/slices.zip`, undefined, 200, true))),
+    [slice.path]
+  );
+  await artist(`/releases/${first.id}/slices.zip?ids=${plain.id}`, undefined, 400);
+  assert.equal((await artist(pathFor + '/history'))[0].downloadable, false);
   await artist(`/releases/${first.id}/confirm`, {});
   const directBoard = original.items.find((i) => i.kind === 'board');
   const directZip = unzipSync(

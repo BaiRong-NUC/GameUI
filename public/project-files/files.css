@@ -27,7 +27,7 @@
   flex: 1;
 }
 .file-pane {
-  color: #edf2ed;
+  color: var(--ink);
   gap: 9px;
 }
 .file-pane-heading,
@@ -46,18 +46,18 @@
   font-size: 17px;
 }
 .file-pane button {
-  color: #e3eee5;
+  color: var(--ink);
   background: transparent;
   border-color: transparent;
   text-align: left;
   justify-content: flex-start;
 }
 .file-pane button:hover {
-  background: #344c3e;
-  color: white;
+  background: var(--hover);
+  color: var(--ink);
 }
 .file-pane :focus-visible {
-  outline: 2px solid #c8efa3;
+  outline: 2px solid var(--accent-border);
   outline-offset: -2px;
 }
 .file-pane .file-list {
@@ -67,19 +67,19 @@
   gap: 8px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-color: #698676 var(--rail);
+  scrollbar-color: #b7c0cf white;
 }
 .nested-groups {
   margin-inline-start: 8px;
   padding-inline-start: 4px;
-  border-inline-start: 1px solid #52695d;
+  border-inline-start: 1px solid var(--line);
 }
 .group-path {
   overflow-wrap: anywhere;
   color: var(--muted);
 }
 .file-group-head {
-  border-bottom: 1px solid #405446;
+  border-bottom: 1px solid var(--line);
 }
 .file-group-toggle {
   flex: 1;
@@ -95,7 +95,7 @@
 }
 .file-group-toggle small {
   margin-left: auto;
-  color: #c6d7ca;
+  color: var(--muted);
 }
 .file-pane .file-more {
   flex: none;
@@ -103,15 +103,15 @@
   width: 34px;
   padding: 2px;
   min-height: 34px;
-  color: #d4e2d7;
+  color: var(--muted);
 }
 .file-line {
   border-left: 3px solid transparent;
   border-radius: 5px;
 }
 .file-line.current {
-  background: #365342;
-  border-left-color: #c9ed9f;
+  background: var(--accent-soft);
+  border-left-color: var(--accent);
 }
 .file-line .doc-link {
   flex: 1;
@@ -121,7 +121,7 @@
 }
 .group-empty,
 .file-list > p {
-  color: #c2cfc7;
+  color: var(--muted);
   font-size: 13px;
   padding: 7px 14px;
 }
@@ -138,39 +138,16 @@
 }
 .sidebar,
 .file-drawer {
-  background: linear-gradient(166deg, #203d35, #172e28 60%, #162a25);
-}
-.project-rail-context {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0 5px 8px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid #ffffff21;
-}
-.sidebar .project-rail-back {
-  flex: none;
-  padding: 5px 3px;
-  font-size: 13px;
+  background: white;
 }
 .project-rail-back::before {
   content: '‹' / '';
   font-size: 19px;
   line-height: 14px;
 }
-.sidebar .project-rail-title {
-  min-width: 0;
-  margin: 0;
-  padding-left: 12px;
-  border-left: 1px solid #ffffff38;
-  font-size: 1.05rem;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
 .file-pane h2 {
   font-size: 14px;
-  color: #e4efe8;
+  color: var(--ink);
 }
 .file-group-head {
   border: 0;
@@ -201,13 +178,13 @@
   transform: rotate(90deg);
 }
 .file-group-toggle small {
-  background: #ffffff12;
+  background: var(--paper);
   border-radius: 5px;
   padding-inline: 6px;
 }
 .file-line.current {
-  background: #36594a;
-  border-left-color: #b0dcb4;
+  background: var(--accent-soft);
+  border-left-color: var(--accent);
 }
 .file-line .doc-link {
   font-size: 13px;
@@ -222,7 +199,7 @@
   transform: translateY(-50%);
   width: 14px;
   height: 16px;
-  background: #bdcfca;
+  background: #97a3b5;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 18' fill='none' stroke='black' stroke-width='1.4' stroke-linejoin='round'%3E%3Cpath d='M3 1.5h6l4 4V16H3zM9 1.5V6h4M5.5 9h5M5.5 12h4'/%3E%3C/svg%3E")
     center / contain no-repeat;
 }
@@ -242,19 +219,19 @@
   margin-inline-start: auto;
   font-size: 11px;
   font-weight: 400;
-  color: #c3d6cc;
+  color: var(--muted);
 }
 .file-pane .file-remove {
   font-size: 11px;
-  color: #ddc7c4;
+  color: var(--danger);
 }
 .file-pane .file-remove:hover {
-  background: #6d4342;
+  background: var(--danger);
   color: #fff;
 }
 .file-drawer {
-  background: var(--rail);
-  color: #edf2ed;
+  background: white;
+  color: var(--ink);
   border: 0;
   margin: 0;
   padding: 18px;
@@ -268,7 +245,7 @@
   display: flex;
 }
 .file-drawer::backdrop {
-  background: #101f18aa;
+  background: var(--backdrop);
 }
 @media (max-width: 600px) {
   .shell {
@@ -307,9 +284,9 @@
   margin-left: auto;
   padding: 2px;
   gap: 2px;
-  border: 1px solid #ffffff16;
+  border: 1px solid var(--line);
   border-radius: 10px;
-  background: #ffffff06;
+  background: white;
 }
 .file-pane .file-tool {
   display: grid;
@@ -321,7 +298,7 @@
   min-height: 32px;
   border-radius: 8px;
   background: transparent;
-  color: #d4e4da;
+  color: var(--muted);
 }
 .file-tool svg {
   width: 18px;
@@ -335,8 +312,8 @@
 .file-pane .file-tool:hover,
 .file-pane .file-tool:focus-visible,
 .file-pane .file-tool.applied {
-  background: #395d4e;
-  color: #deefcc;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .file-filters:not([hidden]) {
   display: flex;
@@ -348,12 +325,12 @@
   border-radius: 6px;
   padding: 2px 7px;
   font-size: 11px;
-  background: #ffffff15;
+  background: var(--hover);
   overflow-wrap: anywhere;
 }
 .group-creator {
   font-size: 11px;
-  color: #b8cec2;
+  color: var(--muted);
   max-width: 42%;
   white-space: nowrap;
   overflow: hidden;
@@ -378,11 +355,11 @@
   margin: 0;
   overflow: auto;
   padding: 18px;
-  border: 1px solid #cddbd3;
+  border: 1px solid var(--line);
   border-radius: 12px;
   background: white;
   color: var(--ink);
-  box-shadow: 0 8px 28px #17342629;
+  box-shadow: 0 8px 28px #26344a24;
 }
 .group-composer h3 {
   font-size: 16px;
@@ -406,15 +383,15 @@
   background: var(--paper);
 }
 .file-pane .group-composer .primary {
-  background: var(--forest);
-  border-color: var(--forest);
+  background: var(--accent);
+  border-color: var(--accent);
   color: white;
 }
 .file-pane .group-composer .primary:hover {
-  background: #194b34;
+  background: var(--accent-hover);
 }
 .file-pane .group-composer :focus-visible {
-  outline: 2px solid #79a98b;
+  outline: 2px solid var(--accent-border);
   outline-offset: 1px;
 }
 .group-actions p {
@@ -429,8 +406,8 @@
   color: var(--ink);
 }
 .file-pane .group-actions button:hover {
-  background: #eff5ef;
-  color: var(--forest);
+  background: var(--hover);
+  color: var(--accent);
 }
 .group-actions .group-add::before {
   content: '⊞' / '';
@@ -439,7 +416,7 @@
   content: '✎' / '';
 }
 .file-pane .group-actions .danger-action {
-  color: #a13c31;
+  color: var(--danger);
   border-top: 1px solid var(--line);
   border-radius: 0 0 6px 6px;
 }
@@ -447,6 +424,6 @@
   content: '⌫' / '';
 }
 .file-group-head:has(.group-actions:popover-open) {
-  background: #345847;
+  background: var(--accent-soft);
   border-radius: 7px;
 }

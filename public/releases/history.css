@@ -61,22 +61,22 @@
 }
 .branch-rows > svg path {
   fill: none;
-  stroke: #b7c8be;
+  stroke: var(--accent-border);
   stroke-width: 1.5;
 }
 .branch-rows > svg circle {
-  fill: #9eafa5;
+  fill: var(--accent-border);
 }
 .branch-rows path.on {
-  stroke: var(--forest);
+  stroke: var(--accent);
   stroke-width: 2;
 }
 .branch-rows circle.on {
-  fill: var(--forest);
+  fill: var(--accent);
 }
 .branch-rows circle.ring {
-  fill: #eff8f0;
-  stroke: var(--forest);
+  fill: var(--accent-soft);
+  stroke: var(--accent);
   stroke-width: 1.5;
 }
 .branch-card {
@@ -86,16 +86,16 @@
   height: 64px;
   box-sizing: border-box;
   padding-left: calc(var(--track-width) + 6px);
-  box-shadow: inset 0 1px #e8ede9;
+  box-shadow: inset 0 1px var(--line);
 }
 .branch-card:first-of-type {
   box-shadow: none;
 }
 .branch-card.lane-start {
-  box-shadow: inset 0 2px #b9c9bf;
+  box-shadow: inset 0 2px var(--accent-border);
 }
 .branch-card.selected {
-  background: #eaf5ec;
+  background: var(--accent-soft);
 }
 .branch-select {
   border: 0;
@@ -131,10 +131,10 @@
   padding: 5px 3px;
 }
 .branch-card:hover {
-  background: #f2f7f3;
+  background: var(--hover);
 }
 .branch-card.selected:hover {
-  background: #eaf5ec;
+  background: var(--accent-soft);
 }
 .branch-title {
   display: flex;
@@ -148,8 +148,8 @@
   font-size: 11px;
 }
 .branch-confirmed {
-  background: #dcf2e0;
-  color: #21643a;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .branch-draft {
   background: #fff0d4;
@@ -184,7 +184,7 @@
   font-size: 12px;
 }
 .branch-rail footer a {
-  color: var(--forest);
+  color: var(--accent);
 }
 .change-panel {
   padding: 16px;
@@ -216,7 +216,7 @@
   outline-offset: -1px;
 }
 .diff-filters [data-change='all'][aria-pressed='true'] {
-  background: var(--forest);
+  background: var(--accent);
   color: white;
 }
 .diff-group {
@@ -227,8 +227,8 @@
 }
 .diff-group > summary {
   padding: 9px 12px;
-  background: #edf4ee;
-  color: #284a37;
+  background: var(--accent-soft);
+  color: var(--ink);
   cursor: pointer;
 }
 .diff-group > summary small {
@@ -251,8 +251,8 @@
   padding: 4px 8px;
   border-radius: 4px;
   font-size: 12px;
-  background: #eff2f0;
-  color: #48594f;
+  background: var(--paper);
+  color: var(--ink);
 }
 .diff-frame {
   height: clamp(130px, 24vw, 318px);
@@ -364,8 +364,8 @@ dialog:has(#dialog-body > .single-version) {
   padding: 20px;
   cursor: grab;
   touch-action: none;
-  background-color: #f4f7f5;
-  background-image: radial-gradient(#cddbd3 0.85px, transparent 0.85px);
+  background-color: var(--paper);
+  background-image: radial-gradient(var(--line) 0.85px, transparent 0.85px);
   background-size: 18px 18px;
 }
 .version-graph .graph-viewport:active {
@@ -391,10 +391,10 @@ dialog:has(#dialog-body > .single-version) {
   height: 100%;
   padding: 9px 12px;
   gap: 3px;
-  border: 1px solid #c5d4cb;
+  border: 1px solid var(--line);
   border-radius: 10px;
   background: white;
-  box-shadow: 0 2px 5px #263c2e0c;
+  box-shadow: 0 2px 5px #2334510c;
   line-height: 1.2;
   align-content: center;
 }
@@ -421,26 +421,26 @@ dialog:has(#dialog-body > .single-version) {
   font-weight: 550;
 }
 .graph-meta {
-  color: #55665c;
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 .graph-node[aria-current] {
-  color: #173d2b;
-  background: #f3faf5;
-  border-color: #4c8769;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent);
   box-shadow:
-    inset 3px 0 #347453,
-    0 2px 7px #2947360c;
+    inset 3px 0 var(--accent),
+    0 2px 7px #2334510c;
 }
 .graph-node:hover:is(button) {
-  border-color: #6b957b;
+  border-color: var(--accent-border);
 }
 .graph-more {
   position: absolute;
   top: 5px;
   right: 5px;
   margin: 0;
-  color: #466353;
+  color: var(--muted);
   background: transparent;
 }
 .graph-edge {
@@ -450,7 +450,7 @@ dialog:has(#dialog-body > .single-version) {
 .graph-storage-edge {
   width: var(--edge-length);
   font-size: 11px;
-  color: #52685a;
+  color: var(--muted);
 }
 .removal-branches {
   display: grid;
@@ -468,7 +468,7 @@ dialog:has(#dialog-body > .single-version) {
 .single-version .graph-viewport {
   height: auto;
   padding: 12px;
-  background: #f6f9f7;
+  background: var(--paper);
   cursor: default;
   touch-action: auto;
 }
@@ -523,8 +523,8 @@ dialog:has(#dialog-body > .single-version) {
   width: 2rem;
   height: 2.8rem;
   padding: 0;
-  color: #637a6a;
-  border: 1px solid #c4d2c8;
+  color: var(--muted);
+  border: 1px solid var(--line);
   background: #fff;
   border-radius: 7px;
   cursor: grab;
@@ -537,11 +537,11 @@ dialog:has(#dialog-body > .single-version) {
 .lane-divider {
   position: absolute;
   inset-inline: 0;
-  border-top: 1px dashed #a5b9ad;
+  border-top: 1px dashed var(--accent-border);
   pointer-events: none;
 }
 .lane-divider.root-divider {
-  border-top: 2px solid #aebfb4;
+  border-top: 2px solid var(--accent-border);
 }
 .drag-lane {
   opacity: 0.5;
@@ -553,7 +553,7 @@ dialog:has(#dialog-body > .single-version) {
   left: 0;
   width: var(--graph-width);
   height: 3px;
-  background: var(--forest);
+  background: var(--accent);
 }
 .lane-grip.drop-before::before {
   bottom: calc(50% + 3.75rem);
@@ -564,9 +564,9 @@ dialog:has(#dialog-body > .single-version) {
 .lane-drag-preview {
   position: fixed;
   top: -100px;
-  background: #eaf5ec;
-  color: #214f36;
-  border: 1px solid #98b8a3;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--accent-border);
   border-radius: 6px;
   padding: 6px 10px;
 }
@@ -616,11 +616,11 @@ dialog:has(#dialog-body > .single-version) {
   overflow: auto;
   color: var(--ink);
   background: white;
-  border: 1px solid #c1d2c7;
+  border: 1px solid var(--line);
   border-radius: 10px;
   box-shadow:
-    0 8px 30px #183e2924,
-    0 2px 6px #183e290e;
+    0 8px 30px #26344a24,
+    0 2px 6px #27344c12;
   text-align: left;
 }
 .commit-preview-meta,
@@ -633,7 +633,7 @@ dialog:has(#dialog-body > .single-version) {
   color: var(--muted);
 }
 .commit-preview-meta strong {
-  color: var(--forest);
+  color: var(--accent);
   overflow-wrap: anywhere;
 }
 .commit-preview-meta time {

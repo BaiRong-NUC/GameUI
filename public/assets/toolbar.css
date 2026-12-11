@@ -11,6 +11,6 @@
   font-weight: 650;
 }
 .pill {
-  background: #e0eed7;
-  color: #315c37;
+  background: var(--accent-soft);
+  color: var(--accent);
 }

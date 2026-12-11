@@ -6,7 +6,7 @@
 .auth-poster {
   position: relative;
   overflow: hidden;
-  background: #193429;
+  background: #203c69;
   color: white;
   padding: clamp(30px, 6vw, 95px);
   display: flex;
@@ -20,7 +20,7 @@
   margin: clamp(50px, 12vh, 160px) 0 20px;
 }
 .auth-poster p {
-  color: #bfd0bd;
+  color: #dbe8fc;
 }
 .auth-illustration {
   flex: 1;
@@ -49,7 +49,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   margin-top: 24px;
   padding: 4px;
-  background: #e8efea;
+  background: var(--hover);
   border-radius: 12px;
 }
 .invite-modes::before {
@@ -60,7 +60,7 @@
   width: calc(50% - 4px);
   border-radius: 9px;
   background: white;
-  box-shadow: 0 1px 4px #183d2526;
+  box-shadow: 0 1px 4px #26344a24;
   transition: transform 180ms ease-out;
 }
 .invite-modes.existing::before {
@@ -72,7 +72,7 @@
   color: var(--muted);
 }
 .invite-modes button[aria-pressed='true'] {
-  color: var(--forest);
+  color: var(--accent);
 }
 .invite-modes + form {
   margin-top: 18px;
@@ -83,14 +83,14 @@
   grid-template-columns: 0.95fr 1fr;
   margin: max(36px, calc((100dvh - 540px) / 2)) auto;
   background: #fff;
-  border: 1px solid #dce6df;
+  border: 1px solid var(--line);
   border-radius: 24px;
-  box-shadow: 0 20px 70px #173a281a;
+  box-shadow: 0 20px 70px #27344c29;
   overflow: hidden;
 }
 .project-invite .auth-poster {
   padding: 38px;
-  background: radial-gradient(ellipse at 35% 90%, #355e44, #173a2d 75%);
+  background: radial-gradient(ellipse at 35% 90%, #416bb2, #243e6b 75%);
 }
 .project-invite .auth-poster h1 {
   font-size: clamp(30px, 3.4vw, 49px);
@@ -113,8 +113,8 @@
 .invite-kicker {
   font-size: 13px;
   font-weight: 650;
-  color: #306741;
-  background: #edf4ea;
+  color: var(--accent);
+  background: var(--accent-soft);
   padding: 5px 12px;
   border-radius: 20px;
 }
@@ -174,4 +174,8 @@
   .auth-panel {
     margin: 30px auto;
   }
+}
+
+.auth-poster .brand {
+  --accent: #bbd8ff;
 }

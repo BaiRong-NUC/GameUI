@@ -1,5 +1,6 @@
 import { api, button, el, field, form, image, input } from '../shared/ui.js';
 import { assetUrl } from './asset-info.js';
+import { deliverySlices } from '../shared/delivery-slices.js';
 
 export function centerGuides(container, rect, bounds, center) {
   const guides = el('div', null, 'center-guides');
@@ -22,7 +23,14 @@ export function sliceEditor(row, item, saved, onPreview) {
   const stage = el('div', null, 'slice-stage');
   const canvas = el('div', null, 'slice-canvas');
   const img = image(
-    assetUrl(row.id, item.id, item.hidden ? 'preview' : 'file') + `?v=${item.version}`,
+    assetUrl(
+      row.id,
+      item.id,
+      item.hidden ||
+        (item.kind === 'slice' && !deliverySlices(row.items).some((s) => s.id === item.id))
+        ? 'preview'
+        : 'file'
+    ) + `?v=${item.version}`,
     item.name
   );
   const pixels = el('div', null, 'slice-pixels');

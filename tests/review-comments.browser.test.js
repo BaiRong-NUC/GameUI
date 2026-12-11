@@ -114,12 +114,13 @@ test('画板评论浮层、阅读筛选、跨成员回复和标记显隐', async
   assert.equal(await btn('添加评论 (N)').getAttribute('aria-pressed'), 'true');
   await image.click({ position: { x: 2, y: 2 } });
   await text.fill('保留这个草稿');
-  page.once('dialog', (d) => d.dismiss());
   await btn('取消').click();
+  await btn('继续编辑').click();
   assert.equal(await text.inputValue(), '保留这个草稿');
   await inside();
-  page.once('dialog', (d) => d.accept());
   await text.press('Escape');
+  await btn('放弃草稿').click();
+  await editor.waitFor({ state: 'hidden' });
   assert.equal(await editor.isVisible(), false);
   assert.deepEqual(await load(), []);
   await btn('显示评论').click();
@@ -209,25 +210,38 @@ test('画板评论浮层、阅读筛选、跨成员回复和标记显隐', async
   const point = (await load()).find((c) => c.body === '右下角');
   assert.deepEqual([point.w, point.h], [0, 0]);
   await btn('未读').click();
-  assert.equal(await page.locator('.comment-row').count(), 1);
-  const pin = page.locator('.pin');
-  assert.equal(await pin.count(), 1);
-  async function css(locator, property) {
-    return locator.evaluate((n, p) => getComputedStyle(n)[p], property);
+  assert.equal(await page.locator('.comment-row').count(), 3);
+  const pin = page.locator('.pin').nth(1);
+  const regionPin = page.locator('.pin').first();
+  const bubble = page.locator('.comment-bubble');
+  const bg = (loc) => loc.evaluate((n) => getComputedStyle(n).backgroundColor);
+  assert.notEqual(await bg(regionPin), await bg(pin));
+  assert.equal(await bg(thread), 'rgba(0, 0, 0, 0)');
+  await regionPin.click();
+  await bubble.getByRole('button', { name: '第 1 条评论的更多操作' }).click();
+  await bubble.getByRole('button', { name: '编辑评论' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox').fill('标题区域更新');
+  await dialog.getByRole('button', { name: '保存' }).click();
+  await bubble.getByText('标题区域更新').waitFor();
+  for (const dismiss of ['Escape', '关闭', '取消']) {
+    await bubble.locator('.comment-more').click();
+    await bubble.locator('.danger-action').click();
+    await dialog.getByText('该评论下的回复都会一并删除').waitFor();
+    if (dismiss === 'Escape') await page.keyboard.press('Escape');
+    else if (dismiss === '关闭') await dialog.locator('#close').click();
+    else await dialog.getByRole('button', { name: '取消' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    await bubble.getByText('标题区域更新').waitFor();
   }
-  assert.equal(await css(pin, 'backgroundColor'), 'rgb(40, 120, 255)');
-  assert.equal(await css(btn('未读'), 'backgroundColor'), 'rgb(255, 255, 255)');
-  assert.equal(await css(btn('未读'), 'color'), 'rgb(34, 104, 217)');
-  assert.equal(
-    await css(panel.locator('.comment-filters'), 'backgroundColor'),
-    'rgb(243, 244, 246)'
-  );
-  assert.equal(await css(thread, 'borderRadius'), '10px');
-  assert.equal(await css(thread, 'backgroundColor'), 'rgb(250, 251, 252)');
   await pin.press('Enter');
-  await page.getByText('暂无未读评论').waitFor();
-  await btn('已读').click();
-  await thread.getByRole('button', { name: '回复', exact: true }).click();
+  assert.equal((await load()).find((c) => c.body === '需要确认').isRead, false);
+  await bubble.getByText('需要确认').waitFor();
+  assert.equal(
+    await bubble.getByRole('button', { name: '编辑评论', includeHidden: true }).count(),
+    0
+  );
+  await bubble.getByRole('button', { name: '回复', exact: true }).click();
   const reply = page.getByLabel('回复内容');
   await reply.fill('@设');
   await reply.press('Enter');
@@ -240,9 +254,20 @@ test('画板评论浮层、阅读筛选、跨成员回复和标记显隐', async
   assert.equal(await reply.inputValue(), '@设计师 ok');
   assert.equal(await reply.evaluate((n) => document.activeElement === n), true);
   await btn('发送回复').click();
-  await thread.getByText('@设计师 ok', { exact: true }).waitFor();
+  await bubble.getByText('@设计师 ok', { exact: true }).waitFor();
   const remote = await (await peer.request.get('/api' + endpoint + '?threads=1')).json();
   assert.equal(remote.find((c) => c.body === '需要确认').isRead, false);
+  const threadId = (await load()).find((c) => c.body === '需要确认').id;
+  await bubble.getByRole('button', { name: '标为已读' }).click();
+  await bubble.waitFor({ state: 'hidden' });
+  await thread.waitFor({ state: 'detached' });
+  assert.equal(await page.locator(`.pin[data-comment-id="${threadId}"]`).count(), 0);
+  await btn('已读').click();
+  await thread.waitFor();
+  assert.equal(await bg(page.locator('.pin')), 'rgb(170, 178, 192)');
+  await btn('评论列表').click();
+  assert.equal(await page.locator(`.pin[data-comment-id="${threadId}"]`).count(), 0);
+  await btn('评论列表').click();
   await btn('隐藏评论').click();
   await thread.locator('.comment-preview').click();
   assert.equal(await page.locator('.annotation').isVisible(), false);
@@ -250,7 +275,7 @@ test('画板评论浮层、阅读筛选、跨成员回复和标记显隐', async
   await divider.press('ArrowLeft');
   assert.equal((await panel.boundingBox()).width, 376);
   await page.reload();
-  await thread.getByText('@设计师 ok', { exact: true }).waitFor();
+  await thread.getByText('1 条回复').waitFor();
   assert.equal(await btn('已读').getAttribute('aria-pressed'), 'true');
   assert.equal(await btn('显示评论').getAttribute('aria-pressed'), 'true');
   assert.equal((await panel.boundingBox()).width, 376);
@@ -258,9 +283,22 @@ test('画板评论浮层、阅读筛选、跨成员回复和标记显隐', async
   assert.equal((await panel.boundingBox()).width, 376);
   await btn('评论列表').click();
   await btn('显示评论').click();
+  await page.locator('.pin').click();
+  await bubble.getByRole('button', { name: '标为未读' }).click();
+  await thread.waitFor({ state: 'detached' });
+  await btn('未读').click();
+  await thread.waitFor();
   assert.ok(await page.locator('.comment-region').isVisible());
   await page.screenshot({ path: path.join(dir, 'threads.png') });
   await page.setViewportSize({ width: 390, height: 844 });
+  const memberFilter = page.getByLabel('按用户筛选');
+  await memberFilter.selectOption({ label: '研发' });
+  await memberFilter.click();
+  const allMembers = memberFilter.locator('option').first();
+  assert.equal(await allMembers.evaluate((n) => getComputedStyle(n).whiteSpace), 'nowrap');
+  const optionBounds = await allMembers.boundingBox();
+  assert.ok(optionBounds.width > 80 && optionBounds.x + optionBounds.width <= 390);
+  await page.keyboard.press('Escape');
   await btn('缩放比例').click();
   await btn('适配').click();
   await page.keyboard.press('n');

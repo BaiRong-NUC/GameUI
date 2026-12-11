@@ -474,7 +474,7 @@ async function assertNoSelection(page) {
   assert.deepEqual(await selectedNames(page), []);
 }
 
-test('插件完整画板只列标记切图，选框采用切图范围，属性来自关联的 PS 图层', async (t) => {
+test('插件画板列出普通图层和标记切图，标记项采用导出框并保留 PS 属性', async (t) => {
   const unlinked = {
     ...marked,
     id: 5,
@@ -515,7 +515,7 @@ test('插件完整画板只列标记切图，选框采用切图范围，属性�
   // Include collapsed descendants in the list check.
   assert.deepEqual(
     (await page.locator('.layer-row .layer-name').allTextContents()).sort(),
-    [marked.name, unlinked.name].sort()
+    [marked.name, unlinked.name, child.name, plain.name].sort()
   );
   await clickAt(165, 15);
   assert.deepEqual(await selectedNames(page), [unlinked.name]);
@@ -525,7 +525,7 @@ test('插件完整画板只列标记切图，选框采用切图范围，属性�
   assert.match(await iconPath('框选切图 · 背包'), /^M2.5 5h5/);
 });
 
-test('插件合成图中点到框内子层选中标记，框外子层、普通图层和自动切图均无热区', async (t) => {
+test('插件画板可选框内外的普通子层，旧自动切图不生成额外热区', async (t) => {
   const { page, clickAt } = await openBoard(t, [
     pluginArchive,
     pluginBoard,
@@ -533,11 +533,13 @@ test('插件合成图中点到框内子层选中标记，框外子层、普通�
     { ...automatic, marked: false }
   ]);
   await clickAt(90, 60);
-  assert.deepEqual(await selectedNames(page), [marked.name]);
+  assert.deepEqual(await selectedNames(page), [child.name]);
+  await clickAt(138, 60);
+  assert.deepEqual(await selectedNames(page), [child.name]);
+  await clickAt(196, 110);
+  assert.deepEqual(await selectedNames(page), [plain.name]);
   for (const [x, y] of [
-    [138, 60],
     [165, 90],
-    [196, 110],
     [15, 128]
   ]) {
     await clickAt(x, y);
@@ -545,7 +547,7 @@ test('插件合成图中点到框内子层选中标记，框外子层、普通�
   }
 });
 
-test('零标记插件画板显示完整底图，图层列表和画布均无可选项', async (t) => {
+test('零标记插件画板显示整板 PNG，普通图层仍可选择', async (t) => {
   const { page, surface, clickAt } = await openBoard(t, [
     pluginArchive,
     pluginBoard,
@@ -563,22 +565,22 @@ test('零标记插件画板显示完整底图，图层列表和画布均无可�
   );
   assert.equal(await surface.locator('img').count(), 1);
   await clickAt(90, 60);
-  await assertNoSelection(page);
+  assert.deepEqual(await selectedNames(page), [child.name]);
   await clickAt(196, 110);
-  await assertNoSelection(page);
-  assert.equal(await page.locator('.layer-row').count(), 0);
+  assert.deepEqual(await selectedNames(page), [plain.name]);
+  assert.equal(await page.locator('.layer-row').count(), 3);
 });
 
-test('旧插件完整画板的自动切图和普通图层不可点选', async (t) => {
+test('旧插件完整画板可选已有普通图层，排除自动切图', async (t) => {
   const { page, clickAt, surface } = await openBoard(t, [
     pluginArchive,
     { ...board, layers: [group, child, plain] },
     automatic
   ]);
   assert.equal(await surface.locator('img').count(), 1);
-  assert.equal(await page.locator('.layer-row').count(), 0);
+  assert.equal(await page.locator('.layer-row').count(), 3);
   await clickAt(90, 60);
-  await assertNoSelection(page);
+  assert.deepEqual(await selectedNames(page), [child.name]);
 });
 
 test('非插件完整画板仍可列出并点选普通图层', async (t) => {

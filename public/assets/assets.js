@@ -2,6 +2,7 @@ import { signature } from '../identity/signature.js';
 import { apiUrl, api, el, button, link, modal, time, image, select } from '../shared/ui.js';
 import { assetUrl, standaloneImage, archiveBoard, archivePreview } from './asset-info.js';
 import { boardPacks } from '../releases/packs.js';
+import { deliverySlices } from '../shared/delivery-slices.js';
 
 function assetCard(row, item, permissions, change, onPick, openSlice, picked = false) {
   const slice = item.kind === 'slice';
@@ -51,7 +52,7 @@ export function assetView(parent, row, boards, permissions, versionPicker, openS
   for (const type of ['added', 'changed'])
     for (const item of row.summary[type]) changes.set(item.id, type);
   const boardNames = new Map(boards.map((board) => [board.key, board.name]));
-  const allSlices = row.items.filter((item) => item.kind === 'slice');
+  const allSlices = deliverySlices(row.items);
   const slices = allSlices.filter((item) => boardNames.has(item.board));
   const sources = row.items.filter((item) => ['source', 'archive'].includes(item.kind));
   if (sources.length) {
@@ -208,7 +209,7 @@ export async function history(row, i, permissions) {
     const info = el('div');
     info.append(el('p', v.note), el('p', v.path, 'mono'));
     if (
-      !(i.kind === 'slice' && v.hidden) &&
+      !(i.kind === 'slice' && (v.hidden || v.downloadable === false)) &&
       permissions.includes(i.kind === 'slice' ? 'slice' : 'source')
     )
       info.append(link('下载此版本', assetUrl(v.release, i.id, 'file')));

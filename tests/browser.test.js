@@ -74,9 +74,12 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
       await dialog.getByText('预计移除 0 个画板、0 张切图').waitFor();
       await click(artist, '确认保存草稿');
     }
-    await artist.locator('.review-surface').waitFor();
-    await openReviewPanel(artist, '图层与切图');
-    await artist.getByText('● 草稿待确认').waitFor();
+    await artist
+      .locator('.review-board-name')
+      .filter({ hasText: first ? '版本1' : '版本2' })
+      .waitFor();
+    await openReviewPanel(artist, '历史版本');
+    await artist.locator('.history-card.selected .branch-draft').waitFor();
     await click(artist, first ? '确认交付 V1' : '确认交付 V2');
     await artist.getByRole('dialog').getByRole('heading', { name: '交付明细' }).waitFor();
     if (!first) {
@@ -88,14 +91,14 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
       await artist.getByText('交付 V2 · 素材 V2', { exact: true }).waitFor();
       await artist.screenshot({ path: path.join(dir, 'publish.png') });
     } else await artist.getByText('首次交付').waitFor();
-    await artist.getByLabel('版本说明').fill(note);
+    await artist.getByRole('dialog').getByRole('textbox', { name: '版本说明' }).fill(note);
     await click(artist, '确认并发布');
-    await artist.getByText('● 已确认交付').waitFor();
+    await artist.locator('.history-card.selected .branch-select[aria-label*="已确认"]').waitFor();
   }
   await publish(files.v1, '首版画板与四张游戏切图', true);
   await publish(files.v2, '调整导航标记配色', false);
   await dev.goto(artist.url());
-  await dev.getByRole('tab', { name: '图层检查' }).waitFor();
+  await openReviewPanel(dev, '检查与编辑');
   assert.equal(await dev.getByRole('button', { name: '确认交付', exact: true }).count(), 0);
   const surface = dev.locator('.surface'),
     before = Number(await surface.getAttribute('data-scale'));
@@ -105,6 +108,7 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
     (v) => Number(document.querySelector('.surface').dataset.scale) > v,
     before
   );
+  await click(dev, '缩放比例');
   await click(dev, '适配');
   if (files.real) {
     await dev
@@ -132,39 +136,34 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
   assert.equal(await layer.getAttribute('aria-pressed'), 'true');
   await dev.locator('.inspector-footer').getByRole('link', { name: '导出 Unity 布局' }).waitFor();
   await dev.locator('.props dd').first().waitFor();
-  await click(dev, '标注');
+  await click(dev, '添加评论 (N)');
   await surface.click({ position: { x: 20, y: 20 } });
-  await dev.getByLabel('标注说明').waitFor();
-  await surface.click({ position: { x: 55, y: 40 } });
-  assert.equal(await dev.locator('.draft-mark, .annotation-form, .pin').count(), 0);
-  assert.equal(
-    await dev.getByRole('button', { name: '平移', exact: true }).getAttribute('aria-pressed'),
-    'true'
-  );
-  await click(dev, '标注');
+  const composer = dev.locator('.floating-comment-editor');
+  const text = composer.getByLabel('评论内容');
+  await text.waitFor();
+  await click(composer, '取消');
+  await composer.waitFor({ state: 'hidden' });
+  assert.equal(await dev.locator('.comment-draft, .pin').count(), 0);
+  await click(dev, '添加评论 (N)');
   const box = await surface.boundingBox();
   await dev.mouse.move(box.x + box.width * 0.18, box.y + box.height * 0.4);
   await dev.mouse.down();
   await dev.mouse.move(box.x + box.width * 0.26, box.y + box.height * 0.5, { steps: 4 });
-  const draft = dev.locator('.draft-mark');
-  const draftColor = await draft.evaluate((node) => getComputedStyle(node).borderTopColor);
-  const markerColor = (locator) =>
-    locator.evaluate((node) => getComputedStyle(node, '::before').backgroundColor);
-  assert.equal(await markerColor(draft), draftColor);
+  const draftColor = await dev
+    .locator('.comment-draft')
+    .evaluate((n) => getComputedStyle(n).borderTopColor);
   await dev.mouse.up();
-  assert.equal(await markerColor(dev.locator('.annotation-heading strong')), draftColor);
-  await dev.getByPlaceholder('写下这处标注的说明').fill('核对地图导航标记');
-  await dev.getByRole('heading', { name: '标注评论' }).click();
-  assert.equal(await dev.locator('.draft-mark, .annotation-form, .pin').count(), 0);
-  await click(dev, '标注');
-  assert.equal(await dev.getByLabel('标注说明').inputValue(), '核对地图导航标记');
-  await click(dev, '保存标注');
+  await text.fill('核对地图导航标记');
+  await click(dev, '历史版本');
+  await click(dev, '继续编辑');
+  assert.equal(await text.inputValue(), '核对地图导航标记');
+  await click(dev, '发送评论');
   await dev.getByRole('button', { name: /核对地图导航标记/ }).waitFor();
   assert.equal(
-    await dev.locator('.pin').evaluate((node) => getComputedStyle(node).backgroundColor),
+    await dev.locator('.pin').evaluate((n) => getComputedStyle(n).backgroundColor),
     draftColor
   );
-  await dev.getByRole('tab', { name: '图层检查' }).click();
+  await openReviewPanel(dev, '检查与编辑');
   await layer.click();
   await dev.screenshot({ path: path.join(dir, 'board.png') });
   await checkCommentNavigation({ admin, artist, dev, dir, click });
@@ -245,7 +244,7 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
   }
   await click(dev, '返回最新版 V2');
   await dev.getByText(/当前最新版 V2/).waitFor();
-  await openReviewPanel(dev, '图层与切图');
+  await openReviewPanel(dev, '检查与编辑');
   await openReviewPanel(dev, '版本比较');
   await dev.reload();
   await dev.locator('.review-shell .diff-groups').waitFor();

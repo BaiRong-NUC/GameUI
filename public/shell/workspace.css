@@ -12,8 +12,8 @@
   min-height: 100vh;
 }
 .sidebar {
-  background: var(--rail);
-  color: #edf2ed;
+  background: white;
+  color: var(--ink);
   display: flex;
   flex-direction: column;
   padding: 30px 16px 15px;
@@ -23,19 +23,19 @@
   padding: 0 5px 22px;
 }
 .rail-label {
-  color: #a6b5ab;
+  color: #b9c4d4;
   margin: 21px 8px 4px;
 }
 .sidebar button {
-  color: #c1cfc5;
+  color: var(--muted);
   background: transparent;
   border-color: transparent;
   text-align: left;
   justify-content: flex-start;
 }
 .sidebar button:hover {
-  background: #2c4036;
-  color: white;
+  background: var(--hover);
+  color: var(--accent);
 }
 .sidebar footer {
   margin-top: auto;
@@ -47,8 +47,8 @@
 }
 .avatar {
   border-radius: 50%;
-  background: #cfdfbd;
-  color: #244531;
+  background: #d8e8ff;
+  color: var(--ink);
   display: grid;
   place-items: center;
   width: 31px;
@@ -74,7 +74,7 @@
   margin: auto;
 }
 .review-shell.review-file {
-  --forest: var(--blue);
+  --accent: var(--blue);
   --ink: var(--text);
   --line: var(--rule);
   --muted: #687385;
@@ -127,8 +127,8 @@
   color: var(--muted);
 }
 .tabs button.active {
-  color: var(--forest);
-  border-color: var(--forest);
+  color: var(--accent);
+  border-color: var(--accent);
 }
 @media (max-width: 800px) {
   .shell {
