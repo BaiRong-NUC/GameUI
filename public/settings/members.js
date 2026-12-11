@@ -5,6 +5,7 @@ import { inviteToWorkspace } from './workspace-invites.js';
 import { memberList, projectRolePicker } from './roster.js';
 import { resetPassword } from './reset-password.js';
 import { managedProjectPicker } from './project-picker.js';
+import { roleGuide } from './role-guide.js';
 import { actionDialog } from '../shared/action-dialog.js';
 
 export function memberSettings(
@@ -20,7 +21,7 @@ export function memberSettings(
   const title = el('div');
   title.append(el('p', '设置', 'eyebrow'), el('h1', '成员管理'));
   heading.append(title);
-  panel.append(heading);
+  panel.append(heading, roleGuide());
   const columns = el(
     'div',
     null,

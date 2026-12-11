@@ -6,6 +6,72 @@
 .settings-heading {
   margin-bottom: 24px;
 }
+.role-guide {
+  margin-bottom: 18px;
+  padding: 0 clamp(14px, 1.6vw, 26px);
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.role-guide summary {
+  padding: 12px 0;
+  color: var(--accent-hover);
+  font-weight: 600;
+  cursor: pointer;
+}
+.role-guide table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+.role-guide :is(th, td) {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+.role-guide thead {
+  background: var(--paper);
+  color: var(--muted);
+}
+.role-guide th[scope='row'] {
+  white-space: nowrap;
+}
+.role-guide p {
+  margin: 8px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.role-guide p:last-child {
+  margin-bottom: 14px;
+}
+@media (max-width: 680px) {
+  .role-guide thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .role-guide tbody tr {
+    display: grid;
+    gap: 6px;
+    padding: 12px 0;
+    border-top: 1px solid var(--line);
+  }
+  .role-guide :is(th, td) {
+    padding: 0;
+    border: 0;
+  }
+  .role-guide td {
+    display: grid;
+    grid-template-columns: 5em minmax(0, 1fr);
+    gap: 8px;
+  }
+  .role-guide td::before {
+    content: attr(data-label) / '';
+    color: var(--muted);
+  }
+}
 html:has(.member-settings),
 .account-list {
   scrollbar-gutter: stable;

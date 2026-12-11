@@ -629,6 +629,25 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   ]) {
     await rootPage.setViewportSize({ width, height });
     await shot(rootPage, size + '-members');
+    const guide = rootPage.getByText('角色权限表', { exact: true });
+    const table = rootPage.getByRole('table', { name: '角色权限表' });
+    assert.equal(await table.isVisible(), false);
+    await guide.click();
+    assert.deepEqual(await table.getByRole('rowheader').allTextContents(), [
+      '工作台管理员',
+      '项目管理员',
+      '美术',
+      '研发',
+      '访客（游客）'
+    ]);
+    const developer = table
+      .getByRole('row')
+      .filter({ has: rootPage.getByRole('rowheader', { name: '研发' }) });
+    assert.match(await developer.textContent(), /确认发布的画板/);
+    assert.match(await developer.textContent(), /切图和切图包、Unity 布局/);
+    await shot(rootPage, size + '-role-guide');
+    await guide.press('Enter');
+    await table.waitFor({ state: 'hidden' });
   }
   await click(rootPage, '邀请注册工作台');
   const pending = Promise.withResolvers();
@@ -730,6 +749,8 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await page.reload();
   await click(page, '设置');
   await heading(page, '成员管理');
+  await page.getByText('角色权限表', { exact: true }).click();
+  await page.getByRole('rowheader', { name: '项目管理员' }).waitFor();
   await page.getByLabel('管理项目').click();
   assert.deepEqual(await page.locator('.managed-project-options button').allTextContents(), [
     labels[0]
