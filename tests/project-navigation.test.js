@@ -369,12 +369,14 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   assert.equal(new URL(page.url()).searchParams.get('doc'), String(documents.get(extra[1]).id));
   const bookmarked = page.url();
   await page.goBack();
-  await heading(page, '全部画板');
+  await heading(page, '未分组');
   await page.goForward();
   await page.locator('.review-surface').waitFor();
   assert.equal(page.url(), bookmarked);
   await click(page, '返回项目画布');
   const pane = page.locator('.file-pane:visible');
+  await pane.getByRole('button', { name: '未分组', exact: true }).click();
+  await heading(page, '全部画板');
   await page.locator('.account-bar .lead-badge', { hasText: '项目管理员' }).waitFor();
   assert.equal(await page.locator('.account-bar .admin-badge').count(), 0);
   await boardRowsForDocument(page, docs[0])
@@ -468,7 +470,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await page.keyboard.press('Escape');
   assert.equal(await pane.locator('.group-creator').filter({ hasText: '林舟' }).count(), 2);
   await click(page, '排序与筛选');
-  await page.getByLabel('分组创建人').selectOption({ label: '林舟' });
+  await page.getByLabel(/^创建人/).selectOption({ label: '林舟' });
   await page.getByLabel('文件排序').selectOption('updated');
   await click(page, '应用');
   await pane.getByRole('button', { name: '管理分组 管理员目录' }).waitFor({ state: 'hidden' });
@@ -494,7 +496,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   }
   await assertFileOrder([extra[0], docs[0]]);
   await click(page, '排序与筛选');
-  await page.getByLabel('分组创建人').selectOption('');
+  await page.getByLabel(/^创建人/).selectOption('');
   await page.getByLabel('文件排序').selectOption('name');
   await click(page, '应用');
   await assertFileOrder([docs[0], extra[0]]);

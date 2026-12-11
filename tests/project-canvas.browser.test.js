@@ -220,6 +220,13 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   await page.getByRole('heading', { name: '项目还没有可查看的交付' }).waitFor();
   const first = await upload('首页', false),
     second = await upload('设置', true);
+  const tree = page.getByRole('navigation', { name: '设计文件列表' });
+  await tree.getByRole('button', { name: '选择画板 设置', exact: true }).waitFor();
+  await page.getByRole('button', { name: '排序与筛选' }).click();
+  await page.getByLabel(/^创建人/).selectOption({ label: '管理员' });
+  await page.getByRole('button', { name: '应用', exact: true }).click();
+  await tree.getByRole('button', { name: 'Test', exact: true }).waitFor({ state: 'detached' });
+  assert.equal(await tree.locator('[data-action-group="none"]').count(), 2);
   for (const release of [first, second]) {
     assert.ok(
       (
@@ -229,6 +236,10 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
       ).ok()
     );
   }
+  await tree.locator(`[data-action-group="${group.id}"]`).nth(1).waitFor();
+  assert.equal(await tree.getByRole('button', { name: '未分组', exact: true }).count(), 0);
+  await page.getByRole('button', { name: '创建人 · 管理员 ×', exact: true }).click();
+  await tree.getByRole('button', { name: '未分组', exact: true }).waitFor();
   page.setDefaultTimeout(6500);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -239,7 +250,6 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   assert.equal(await page.locator('.doc-artboard').count(), 2);
   const card = page.locator('.doc-artboard').filter({ hasText: '首页' });
   const boardId = Number(await card.getAttribute('data-board-id'));
-  const tree = page.getByRole('navigation', { name: '设计文件列表' });
   const homeRow = tree.getByRole('button', { name: '选择画板 首页', exact: true });
   await homeRow.waitFor();
   assert.equal(await page.getByRole('button', { name: /新增设计文件|导入新版/ }).count(), 0);

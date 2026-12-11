@@ -128,7 +128,8 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
     search.focus();
     search.select();
   }
-  const creatorKey = (g) => String(g.creatorId ?? 'unknown');
+  const creatorKey = (item) => String(item.creatorId ?? 'unknown');
+  const creators = new Map();
   function openFilters() {
     const body = modal('排序与筛选');
     const sort = select(
@@ -137,9 +138,6 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
         ['updated', '按更新时间']
       ],
       sortBy
-    );
-    const creators = new Map(
-      groups.map((g) => [creatorKey(g), signature(g.creatorName, g.creatorRemoved) ?? '创建人未知'])
     );
     const person = select(
       [['', '全部创建人'], ...[...creators].sort((a, b) => a[1].localeCompare(b[1], 'zh-CN'))],
@@ -150,7 +148,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
       creator = person.value;
       close();
       await fetchFiles();
-    })(field('文件排序', sort), field('分组创建人', person));
+    })(field('文件排序', sort), field(showFileCreator ? '创建人' : '分组创建人', person));
   }
   function change(title, submit, controls, save) {
     const body = modal(title);
@@ -428,9 +426,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
     const focus = focusedControl();
     list.replaceChildren();
     const filtering = Boolean(query);
-    const sections = creator
-      ? groups.filter((g) => creatorKey(g) === creator)
-      : [...groups, { id: null, name: '未分组' }];
+    const ungrouped = { id: null, name: '未分组' };
     const matchesGroup = (group) =>
       (group.path ?? group.name).toLowerCase().includes(query.toLowerCase());
     active.replaceChildren();
@@ -448,7 +444,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
     if (creator)
       active.append(
         button(
-          `创建人 · ${signature(sections[0]?.creatorName, sections[0]?.creatorRemoved) ?? '未知'} ×`,
+          `创建人 · ${creators.get(creator)} ×`,
           () => {
             creator = '';
             draw();
@@ -460,6 +456,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
     searchTool.classList.toggle('applied', filtering);
     filterTool.classList.toggle('applied', Boolean(creator) || sortBy !== 'name');
     const groupsById = new Map(groups.map((g) => [g.id, g]));
+    const matchesGroupCreator = (group) => group.id !== null && creatorKey(group) === creator;
     const children = new Map();
     for (const group of groups) {
       if (!children.has(group.parentId)) children.set(group.parentId, []);
@@ -479,12 +476,15 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
       }
       if (!groupsForFile.size && !canvasDoc?.hasHiddenBoards) groupsForFile.set(file.groupId, []);
       for (const [groupId, members] of groupsForFile) {
-        let boards = members;
+        const group = groupsById.get(groupId) ?? ungrouped;
         if (
-          filtering &&
-          !file.name.toLowerCase().includes(searchText) &&
-          !matchesGroup(groupsById.get(groupId) ?? { name: '未分组' })
-        ) {
+          creator &&
+          !matchesGroupCreator(group) &&
+          !(showFileCreator && creatorKey(file) === creator)
+        )
+          continue;
+        let boards = members;
+        if (filtering && !file.name.toLowerCase().includes(searchText) && !matchesGroup(group)) {
           boards = members.filter((b) => b.name.toLowerCase().includes(searchText));
           if (!boards.length) continue;
         }
@@ -493,8 +493,12 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
       }
     }
     const visible = new Set();
-    for (const group of sections) {
-      if (filtering && !filesByGroup.has(group.id) && !matchesGroup(group)) continue;
+    for (const group of [...groups, ungrouped]) {
+      if (
+        !filesByGroup.has(group.id) &&
+        ((creator && !matchesGroupCreator(group)) || (filtering && !matchesGroup(group)))
+      )
+        continue;
       for (let node = group; node && !visible.has(node.id); node = groupsById.get(node.parentId))
         visible.add(node.id);
     }
@@ -520,11 +524,11 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
       const subgroups = group.id === null ? [] : (children.get(group.id) ?? []);
       const block = el('section', null, 'file-group'),
         bar = el('div', null, 'file-group-head');
-      const expanded = filtering || !collapsed.has(group.id);
+      const expanded = filtering || Boolean(creator) || !collapsed.has(group.id);
       const toggle = button(
         '',
         () => {
-          if (filtering) return;
+          if (filtering || creator) return;
           if (expanded) collapsed.add(group.id);
           else collapsed.delete(group.id);
           draw();
@@ -614,7 +618,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
       container.append(block);
     }
     for (const group of children.get(null) ?? []) drawGroup(group, list);
-    drawGroup({ id: null, name: '未分组' }, list);
+    drawGroup(ungrouped, list);
     if (!list.childElementCount)
       list.append(
         el('p', '没有匹配的文件或分组'),
@@ -651,11 +655,22 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
     mount(container, docs, groupList, focus) {
       host = container;
       if (!drawer.open) host.append(pane);
-      groups = groupList;
-      if (docs && creator && !groups.some((g) => creatorKey(g) === creator)) creator = '';
       if (!docs) {
         list.replaceChildren();
         return;
+      }
+      if (groups !== groupList || sourceDocs !== docs) {
+        groups = groupList;
+        creators.clear();
+        const visibleDocs = showFileCreator
+          ? docs.filter((d) => d.boards?.length || !d.hasHiddenBoards)
+          : [];
+        for (const item of [...groups, ...visibleDocs])
+          creators.set(
+            creatorKey(item),
+            signature(item.creatorName, item.creatorRemoved) ?? '创建人未知'
+          );
+        if (creator && !creators.has(creator)) creator = '';
       }
       if (sourceDocs !== docs) {
         sourceDocs = docs;
