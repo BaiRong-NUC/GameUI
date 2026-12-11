@@ -58,8 +58,9 @@ export function installProjectLibrary(app, s, access, capabilities) {
     );
   });
   app.get('/api/projects/:pid/stats', (req, res) => {
-    const role = access(req, req.params.pid);
-    res.json(projectStats(s, req.params.pid, capabilities[role].includes('upload')));
+    const { pid } = req.params;
+    access(req, pid);
+    res.json(projectStats(s, pid));
   });
   app.patch('/api/projects/:pid', (req, res) => {
     const { pid } = req.params;

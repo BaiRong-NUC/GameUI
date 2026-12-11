@@ -100,8 +100,10 @@ test('项目版本统计随确认交付、画板删除、撤销和版本删除�
   const { api, get, project, pack, moved, both, upload, confirm, doc, edit, restore } =
     await setupCanvas(t);
   async function expectCounts(branches, releases) {
-    const stats = await get(project + '/stats');
-    assert.deepEqual([stats.branches, stats.releases], [branches, releases]);
+    for (const role of ['root', 'viewer']) {
+      const stats = await get(project + '/stats', role);
+      assert.deepEqual([stats.branches, stats.releases], [branches, releases]);
+    }
   }
   const first = await upload(pack(['A'], 'A', moved, 'full'));
   await expectCounts(1, 0);

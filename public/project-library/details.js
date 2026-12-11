@@ -84,7 +84,7 @@ export function projectDetails(enterProject) {
   const fields = [
     ['psds', 'PSD / PSB 文件'],
     ['bytes', '存储占用'],
-    ['branches', '版本分支', '当前可见的草稿和已确认交付的版本，排除画板已全部删除的版本'],
+    ['branches', '版本分支', '项目内的草稿和已确认交付的版本总数，排除画板已全部删除的版本'],
     ['releases', '交付版本', '已确认交付的版本，排除画板已全部删除的版本']
   ];
   const values = fields.map(([, name, description]) => {

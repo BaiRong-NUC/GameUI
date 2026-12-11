@@ -108,10 +108,13 @@ test('项目邀请 → PS 导入 → 按素材去重 → 确认交付 → 历史
   const same = await request('designer', endpoint, upload(repacked, '重复导入'));
   assert.equal(same.id, rid);
   assert.equal(same.duplicate, true);
+  const statsPath = `/projects/${pid}/stats`;
+  const draftStats = await request('admin', statsPath);
+  assert.deepEqual([draftStats.branches, draftStats.releases], [1, 0]);
+  assert.ok(draftStats.bytes > 0);
   for (const role of ['developer', 'viewer']) {
+    assert.deepEqual(await request(role, statsPath), draftStats);
     assert.deepEqual(await request(role, `/projects/${pid}/documents?canvas=1`), []);
-    const stats = await request(role, `/projects/${pid}/stats`);
-    assert.deepEqual([stats.branches, stats.releases], [0, 0]);
     await request(role, `/releases/${rid}`, undefined, 403);
   }
   await request('developer', `/releases/${rid}/confirm`, {}, 403);
@@ -128,15 +131,18 @@ test('项目邀请 → PS 导入 → 按素材去重 → 确认交付 → 历史
   await request('designer', `/releases/${rid}/confirm`, {});
   const v2 = await reviewedImport(upload(files.v2, '调整导航标记配色', rid, doc));
   const secondRow = await request('designer', `/releases/${v2.id}`);
+  const mixedStats = await request('admin', statsPath);
+  assert.deepEqual([mixedStats.branches, mixedStats.releases], [2, 1]);
   for (const role of ['developer', 'viewer']) {
+    assert.deepEqual(await request(role, statsPath), mixedStats);
     const [visible] = await request(role, `/projects/${pid}/documents?canvas=1`);
     assert.deepEqual(
       visible.releases.map((r) => r.id),
       [rid]
     );
     assert.ok(visible.boards.some((b) => b.id === board.id));
-    const stats = await request(role, `/projects/${pid}/stats`);
-    assert.deepEqual([stats.branches, stats.releases], [1, 1]);
+    const usage = await request(role, `/documents/${doc}/storage`);
+    assert.deepEqual(Object.keys(usage.releases), [String(rid)]);
     assert.ok((await request(role, `/releases/${rid}`)).confirmed);
     await request(role, `/releases/${v2.id}/assets/${board.id}/preview`, undefined, 403);
   }

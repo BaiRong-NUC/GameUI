@@ -59,8 +59,8 @@ export function documentStorage(s, doc, drafts) {
   return { total, releases };
 }
 
-export function projectStats(s, pid, drafts) {
-  const where = `r.doc IN (SELECT id FROM documents WHERE pid=?)${drafts ? '' : ' AND r.confirmed IS NOT NULL'}`;
+export function projectStats(s, pid) {
+  const where = 'r.doc IN (SELECT id FROM documents WHERE pid=?)';
   // A version with several boards counts once. The left join also keeps boardless deliveries.
   const counts = s.one(
     `WITH visible AS (

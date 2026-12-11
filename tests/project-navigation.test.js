@@ -70,7 +70,8 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
       }
     });
     releases.push(release.id);
-    await post(admin, `/releases/${release.id}/confirm`, { data: {} });
+    // The second project has only a draft when its viewer first opens the library.
+    if (i !== 1) await post(admin, `/releases/${release.id}/confirm`, { data: {} });
   }
   const labels = [`${names[0]} · #${ids[0]}`, `${names[1]} · #${ids[1]}`, names[2], names[3]];
   const member = (await (await ctx.request.get('/api/session')).json()).user;
@@ -186,7 +187,9 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   assert.ok(await selectedCard.evaluate((node) => document.activeElement === node));
   const statsValues = page.locator('.detail-stats[aria-busy=false] dd');
   await statsValues.first().waitFor();
-  assert.deepEqual((await statsValues.allTextContents()).slice(-2), ['1', '1']);
+  assert.deepEqual((await statsValues.allTextContents()).slice(-2), ['1', '0']);
+  assert.equal((await ctx.request.get(`/api/releases/${releases[1]}`)).status(), 403);
+  await post(admin, `/releases/${releases[1]}/confirm`, { data: {} });
   await search.fill('不存在');
   await heading(page, '没有匹配的项目');
   await click(page, '清空搜索');
