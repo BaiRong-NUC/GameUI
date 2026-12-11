@@ -7,6 +7,7 @@ import { loadingState, loadFailure } from '../shared/loading.js';
 import { reviewFile, filePanelActions } from './review-file.js';
 import { roleName } from '../identity/roles.js';
 import { boardHomeGroup, projectCanvas } from '../boards/project-canvas.js';
+import { boardHistories, enterCanvas, leaveCanvas } from '../boards/canvas-undo.js';
 import { reviewShell } from '../boards/review-shell.js';
 import { sliceEditor } from '../assets/slice-editor.js';
 import { sliceBoards } from '../assets/asset-info.js';
@@ -47,7 +48,6 @@ const token = () => new URLSearchParams(location.hash.slice(1)).get('invite');
 let stopJobs;
 let inboxTotal = 0,
   inboxRequest = 0;
-const boardHistories = new Map();
 let savingFolder = Promise.resolve();
 function rememberFolder(key) {
   const path = `/projects/${state.project}/recent-folder`;
@@ -168,7 +168,6 @@ function syncWorkspace() {
 async function boot() {
   inboxRequest++;
   inboxTotal = 0;
-  boardHistories.clear();
   stopLive?.();
   liveKey = undefined;
   stopJobs?.();
@@ -181,7 +180,9 @@ async function boot() {
   catalogRequest = null;
   const session = await api('/session');
   if (route !== routeVersion) return;
+  if (user?.id !== session.user?.id) boardHistories.clear();
   user = session.user;
+  if (!user || location.hash) leaveCanvas();
   const registrationToken = new URLSearchParams(location.hash.slice(1)).get('workspace-invite');
   if (registrationToken) return auth({ root, session, registrationToken, user, boot });
   const t = token();
@@ -307,6 +308,7 @@ function applyLocation(selection) {
     page = 'library';
   }
   const pid = page === 'library' ? null : project?.id;
+  enterCanvas(user.id, page === 'project' && !query.has('doc') ? pid : null);
   const previousCanvas =
     page === 'project' &&
     state.project === pid &&
@@ -606,6 +608,7 @@ function profile(project) {
     button(
       '退出',
       async () => {
+        await leaveCanvas();
         await api('/logout', {});
         location.replace(location.pathname);
       },

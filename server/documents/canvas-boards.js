@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { digest, reject, text } from '../infra/storage.js';
 import { canEditDocument, canManageDesign, documentSelect } from './documents.js';
 import { importGroup } from './groups.js';
+import { attachCanvasUndo } from './canvas-undo.js';
 
 export function canvasBoardProjection(s, releaseId, doc, role, uid, restoreBatch) {
   const rows = s.all(
@@ -134,6 +135,15 @@ export function hideCanvasBoards(s, pid, uid, boards) {
 function restoreBoards(s, pid, uid, role, token) {
   if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) reject(400, '撤销凭据无效');
   const hash = digest(token);
+  if (
+    s.one(
+      `SELECT 1 FROM canvas_undo_targets t JOIN canvas_undo_pages p ON p.id=t.page
+    WHERE t.batch=? AND p.expires<=?`,
+      hash,
+      Date.now()
+    )
+  )
+    reject(409, expiredUndo);
   const batch = s.all(
     'SELECT board,batchSize FROM canvas_board_deletions WHERE batchHash=? AND pid=? AND actor=?',
     hash,
@@ -215,7 +225,12 @@ export function installCanvasBoards(app, s, access) {
       const boards = currentSelection(s, pid, new Set(ids), role, uid, action);
       if (expected && boards.some((board) => expected[board.id] !== board.stateToken))
         reject(409, '所选画板已更新，请刷新后重试');
-      if (action === 'delete') return hideCanvasBoards(s, pid, uid, boards);
+      if (action === 'delete') {
+        const result = hideCanvasBoards(s, pid, uid, boards);
+        if (req.body.page !== undefined)
+          attachCanvasUndo(s, req.body.page, pid, uid, result.undoToken, boards);
+        return result;
+      }
       const target = grouping
         ? importGroup(s, pid, { groupId, groupName: newGroupName }, uid, role)
         : null;

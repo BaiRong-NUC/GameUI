@@ -113,7 +113,7 @@ export function collect(s) {
   }
 }
 
-function removeRelease(s, row) {
+export function removeRelease(s, row) {
   s.retireNumber('releases', row.id);
   s.run('DELETE FROM comments WHERE release=?', row.id);
   s.run('DELETE FROM initial_imports WHERE release=?', row.id);

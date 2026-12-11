@@ -19,6 +19,7 @@ import { installAssetDownloads } from './assets/downloads.js';
 import { installSliceEditor } from './assets/edit-slice.js';
 import { installDocumentGroups } from './documents/groups.js';
 import { installDocumentList } from './documents/list.js';
+import { installCanvasUndo } from './documents/canvas-undo.js';
 import { installCanvasBoardCopies } from './documents/canvas-board-copies.js';
 import { installComments } from './comments/comments.js';
 import { legacyPublicPaths } from './infra/legacy-public.js';
@@ -56,6 +57,7 @@ installSliceEditor(app, store, repository);
 installComments(app, store, repository);
 installPacks(app, store, repository);
 installReleaseRemoval(app, store, repository);
+const closeCanvasUndo = installCanvasUndo(app, store, access);
 installProjectRemoval(app, store);
 installUnity(app, store, repository);
 const closeChanges = installWorkspaceChanges(app, store);
@@ -99,6 +101,7 @@ const server = listener.listen(port, host, () => {
 });
 server.requestTimeout = 0;
 function shutdown() {
+  closeCanvasUndo();
   closeChanges();
   server.close();
 }

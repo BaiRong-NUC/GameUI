@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
+import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
@@ -95,6 +97,78 @@ async function setupCanvas(t) {
     change
   };
 }
+
+test('画布会话隔离、刷新续期和离开时回收草稿独占文件', async (t) => {
+  const { get, post, project, upload, both, doc, edit, restore, data } = await setupCanvas(t);
+  const open = async () => {
+    const page = { id: randomBytes(32).toString('hex'), generation: 1 };
+    await post(project + '/canvas-undo', { action: 'open', page });
+    return page;
+  };
+  const first = await open(),
+    other = await open();
+  const control = (page, action, status, user) =>
+    post(project + '/canvas-undo', { page, action }, status, user);
+  const draft = await upload(both);
+  const [a, b] = (await doc(draft.doc)).boards;
+  const deleted = await edit({ action: 'delete', ids: [a.id], page: first });
+  const second = await edit({ action: 'delete', ids: [b.id], page: other });
+  await control(first, 'pause');
+  using db = new DatabaseSync(path.join(data, 'studio.sqlite'));
+  const closing = db.prepare('SELECT expires FROM canvas_undo_pages WHERE closing=1').get();
+  assert.ok(closing.expires > Date.now() + 55_000 && closing.expires <= Date.now() + 60_000);
+  await control(first, 'heartbeat', 409);
+  const refreshed = { ...first, generation: 2 };
+  await control(refreshed, 'resume');
+  await control(first, 'pause', 409);
+  await control(refreshed, 'leave', 409, 'viewer');
+  const hashes = db
+    .prepare('SELECT DISTINCT hash FROM versions')
+    .all()
+    .map((row) => row.hash);
+  await control(refreshed, 'leave');
+  await restore(deleted.undoToken, 409);
+  assert.deepEqual(
+    (await get(`/releases/${draft.id}`)).items.filter((i) => i.kind === 'board').map((i) => i.id),
+    [b.id]
+  );
+  await restore(second.undoToken);
+  await edit({ action: 'delete', ids: [b.id], page: other });
+  await control(other, 'leave');
+  assert.equal((await get(project + '/stats')).bytes, 0);
+  assert.equal(await doc(draft.doc), undefined);
+  assert.ok(hashes.every((hash) => !existsSync(path.join(data, 'blobs', hash))));
+  assert.equal(db.prepare('pragma foreign_key_check').all().length, 0);
+});
+
+test('超时后拒绝撤销，重启回收已到期的草稿，同时保留已交付和旧客户端数据', async (t) => {
+  const { server, data, get, post, project, pack, moved, upload, confirm, doc, edit, restore } =
+    await setupCanvas(t);
+  const page = { id: randomBytes(32).toString('hex'), generation: 1 };
+  await post(project + '/canvas-undo', { action: 'open', page });
+  const create = async (group) => upload(pack(['A'], 'A', moved, 'full'), { groupId: group });
+  const group = async (name) => (await post(project + '/groups', { name }, 201)).id;
+  const history = await create(await group('交付')),
+    draft = await create(await group('回收')),
+    old = await create(await group('旧客户端'));
+  const del = async (release, params) =>
+    edit({ action: 'delete', ids: [(await doc(release.doc)).boards[0].id], ...params });
+  const stored = await del(history, { page });
+  await confirm(history.id);
+  const expiring = await del(draft, { page });
+  const legacy = await del(old, {});
+  const db = new DatabaseSync(path.join(data, 'studio.sqlite'));
+  db.prepare('UPDATE canvas_undo_pages SET expires=0').run();
+  db.close();
+  await restore(expiring.undoToken, 409);
+  await server.stop();
+  await server.start();
+  assert.equal(await doc(draft.doc), undefined);
+  assert.ok((await get(`/releases/${history.id}`)).items.length > 0);
+  await restore(stored.undoToken, 409);
+  await restore(legacy.undoToken);
+  assert.ok((await get(project + '/stats')).bytes > 0);
+});
 
 test('项目版本统计随确认交付、画板删除、撤销和版本删除更新', async (t) => {
   const { api, get, project, pack, moved, both, upload, confirm, doc, edit, restore } =

@@ -1,5 +1,6 @@
 import { api, button, el, notice } from '../shared/ui.js';
 import { alignPositions, snapMovement } from './board-alignment.js';
+import { rememberCanvasAction } from './canvas-undo.js';
 
 export function canvasArrangement({
   viewport,
@@ -117,8 +118,7 @@ export function canvasArrangement({
           );
         else await api(batchUrl, { positions }, 'PUT');
         for (const { id, x, y } of positions) Object.assign(byId.get(id).source, { x, y });
-        history.push({ positions: undoPositions, fitLayout });
-        if (history.length > 100) history.shift();
+        rememberCanvasAction(history, { positions: undoPositions, fitLayout });
         if (fitLayout && viewport.isConnected) fit();
       },
       () => apply(before)
@@ -234,6 +234,7 @@ export function canvasArrangement({
     toolbar.append(control);
   }
   updateTools();
+  window.addEventListener('canvas-undo-ended', updateTools, { signal });
 
   function drawGuides(guides) {
     guideLayer.replaceChildren();

@@ -2,6 +2,7 @@ import { actionDialog, dialogForm } from '../shared/action-dialog.js';
 import { actionMenu } from '../shared/action-menu.js';
 import { api, button, close, el, field, input, notice } from '../shared/ui.js';
 import { notifyBoardMembers } from './board-notify.js';
+import { deletionPage, ownsDeletionPage, rememberCanvasAction } from '../boards/canvas-undo.js';
 
 const modifier = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
 
@@ -188,15 +189,14 @@ export function boardActions({
       if (action === 'paste') await paste(ids, extra.groupId);
       else {
         const history = action === 'delete' && getHistory();
+        if (action === 'delete') extra = { ...extra, page: await deletionPage(project.id) };
         const result = await api(
           `${base}/canvas-boards`,
           { ...selection, action, ...extra },
           'PUT'
         );
-        if (history && result.undoToken) {
-          history.push({ undoToken: result.undoToken });
-          if (history.length > 100) history.shift();
-        }
+        if (history && result.undoToken && ownsDeletionPage(extra.page))
+          rememberCanvasAction(history, { undoToken: result.undoToken });
       }
       if (dialog?.isConnected && dialog.closest('dialog[open]')) close();
       if (action === 'delete' && drawer.open) drawer.close();
@@ -256,7 +256,12 @@ export function boardActions({
     const body = actionDialog('删除画板');
     dialogForm(
       body,
-      [el('p', `确定删除选中的 ${selection.ids.length} 个画板？`)],
+      [
+        el(
+          'p',
+          `确定删除选中的 ${selection.ids.length} 个画板？离开项目画布后撤销失效，系统将清理草稿中这些画板独占的文件。`
+        )
+      ],
       '删除',
       '删除中…',
       () => save('delete', selection, {}, body),

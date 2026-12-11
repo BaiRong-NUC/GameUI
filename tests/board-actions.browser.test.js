@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempDisposable } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { chromium } from 'playwright-core';
 import { boardMoveFixture } from './scope-fixture.js';
@@ -69,7 +71,7 @@ test('画板行命令、跨组粘贴和全局快捷键在普通 HTTP 下操作�
   const docs = async (who = admin) =>
     (await who.request.get(`/api${base}/documents?canvas=1`)).json();
   const [a, b] = (await docs())[0].boards;
-  async function openProject(who) {
+  async function openProject(who, groupId) {
     await who.addCookies(
       (await who.cookies()).map((cookie) => ({ ...cookie, domain: 'board-menu.test' }))
     );
@@ -78,6 +80,7 @@ test('画板行命令、跨组粘贴和全局快捷键在普通 HTTP 下操作�
     const url = new URL(server.url);
     url.hostname = 'board-menu.test';
     url.searchParams.set('project', project.id);
+    if (groupId) url.searchParams.set('group', groupId);
     await page.goto(url.href);
     await page.locator('.canvas-board-row').first().waitFor();
     assert.equal(await page.evaluate(() => window.isSecureContext), false);
@@ -107,6 +110,10 @@ test('画板行命令、跨组粘贴和全局快捷键在普通 HTTP 下操作�
     if (endpoint === 'canvas-board-copies') {
       assert.match(payload.requestId, /^[a-f0-9]{32}$/);
       assert.deepEqual(payload, { requestId: payload.requestId, ...expected });
+    } else if (expected.action === 'delete') {
+      assert.match(payload.page.id, /^[a-f0-9]{64}$/);
+      assert.ok(payload.page.generation >= 1);
+      assert.deepEqual(payload, { ...expected, page: payload.page });
     } else assert.deepEqual(payload, expected);
     assert.ok(response.ok(), await response.text());
     await refresh;
@@ -329,6 +336,7 @@ test('画板行命令、跨组粘贴和全局快捷键在普通 HTTP 下操作�
   const cards = page.locator('.doc-artboard');
   await groupFilter.click();
   await page.getByRole('heading', { name: '新建归档', exact: true }).waitFor();
+  let verifyReload = true;
   for (const undo of [() => undoDelete.click(), () => page.keyboard.press('Meta+z')]) {
     assert.equal(await cards.count(), 1);
     await row(page, b.id, newGroup.groupId).click();
@@ -336,6 +344,14 @@ test('画板行命令、跨组粘贴和全局快捷键在普通 HTTP 下操作�
       await page.getByText('此范围还没有画板预览', { exact: true }).waitFor();
       assert.equal(await cards.count(), 0);
       assert.equal(new URL(page.url()).searchParams.get('group'), String(newGroup.groupId));
+      if (verifyReload) {
+        verifyReload = false;
+        const resumed = page.waitForResponse(
+          (r) => r.url().endsWith('/canvas-undo') && r.request().postDataJSON()?.action === 'resume'
+        );
+        await page.reload();
+        assert.ok((await resumed).ok());
+      }
     });
     assert.equal(new URL(page.url()).searchParams.get('group'), String(newGroup.groupId));
   }
@@ -444,4 +460,53 @@ test('画板行命令、跨组粘贴和全局快捷键在普通 HTTP 下操作�
   assert.ok(await choice(m, '定位画板').isEnabled());
   await choice(m, '定位画板').click();
   await row(guest, a.id, team.id).and(guest.locator('[aria-pressed="true"]')).waitFor();
+  await t.test('返回项目库立即清理，关闭标签页进入一分钟回收期', async () => {
+    for (const closeTab of [false, true]) {
+      const group = await post(admin, base + '/groups', {
+        data: { name: closeTab ? '关闭标签页' : '离开画布' }
+      });
+      const draft = await post(admin, base + '/import', {
+        multipart: {
+          groupId: String(group.id),
+          note: '回收测试',
+          archive: {
+            name: '回收.zip',
+            mimeType: 'application/zip',
+            buffer: Buffer.from(pack(['A'], 'A', original, 'full'))
+          }
+        }
+      });
+      const id = (await docs()).find((d) => d.id === draft.doc).boards[0].id;
+      const tab = await openProject(admin, group.id);
+      await row(tab, id, group.id).click();
+      await tab.keyboard.press('Delete');
+      await choice(tab.locator('#dialog[open]'), '删除').click();
+      await choice(tab.locator('.canvas-dock'), '撤销删除').waitFor();
+      using db = new DatabaseSync(path.join(data.path, 'studio.sqlite'));
+      const lease = () =>
+        db
+          .prepare(
+            'SELECT p.* FROM canvas_undo_pages p JOIN canvas_undo_targets t ON t.page=p.id WHERE t.release=?'
+          )
+          .get(draft.id);
+      assert.equal(lease().closing, 0);
+      if (closeTab) {
+        await tab.close({ runBeforeUnload: true });
+        for (let i = 0; i < 60 && !lease()?.closing; i++) await delay(100);
+        const closing = lease();
+        assert.equal(closing.closing, 1);
+        assert.ok(closing.expires > Date.now() + 50_000 && closing.expires <= Date.now() + 60_000);
+        db.prepare('UPDATE canvas_undo_pages SET expires=0 WHERE id=?').run(closing.id);
+      } else {
+        const leaving = tab.waitForResponse(
+          (r) => r.url().endsWith('/canvas-undo') && r.request().postDataJSON().action === 'leave'
+        );
+        await tab.getByRole('button', { name: '返回项目库' }).click();
+        assert.ok((await leaving).ok());
+      }
+      for (let i = 0; i < 75 && lease(); i++) await delay(100);
+      assert.equal(lease(), undefined);
+      assert.ok(!(await docs()).some((d) => d.id === draft.doc));
+    }
+  });
 });
