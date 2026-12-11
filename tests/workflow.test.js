@@ -66,7 +66,13 @@ test('项目邀请 → PS 导入 → 按素材去重 → 确认交付 → 历史
     await request(role, `/invites/${invite.token}/accept`, { name, password: passwords[role] });
     await request(role, `/invites/${invite.token}/accept`, {}, 404);
   }
-  await request('designer', '/admin/storage', undefined, 403);
+  for (const role of ['designer', 'developer', 'viewer']) {
+    const { projects } = await request(role, '/admin/storage');
+    assert.deepEqual(
+      projects.map((project) => project.id),
+      [pid, unrelated]
+    );
+  }
   await request('anon', '/admin/storage', undefined, 401);
   await request('anon', '/login', { name: '美术验收', password: '1234567890' }, 401);
   await request('developer', `/projects/${pid}/invites`, { role: 'designer' }, 403);

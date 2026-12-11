@@ -300,7 +300,6 @@ function applyLocation(selection) {
   let page = query.get('settings') === 'members' ? 'settings' : project ? 'project' : 'library';
   if (query.get('dashboard') === 'storage') page = 'storage';
   if (
-    (page === 'storage' && !user.admin) ||
     (raw !== null && !project) ||
     (page === 'settings' && !user.admin && !managedProjects().length)
   ) {
@@ -689,7 +688,7 @@ function render(selectedSlice) {
     }
     nav.append(pageTab('library', '项目库'));
     if (canManage) nav.append(pageTab('settings', '设置', state.project));
-    if (user.admin) nav.append(pageTab('storage', '数据大屏'));
+    nav.append(pageTab('storage', '数据大屏'));
     nav.append(inboxButton());
     if (project) nav.append(button('返回项目', () => navigate(project.id)));
     inner.append(brand(), nav, profile());

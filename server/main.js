@@ -3,7 +3,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { runWorker } from './infra/run-worker.js';
-import { openStore, reject } from './infra/storage.js';
+import { openStore } from './infra/storage.js';
 import { installAuth } from './identity/auth.js';
 import { catalog } from './releases/catalog.js';
 import { installUnity } from './releases/unity.js';
@@ -61,7 +61,6 @@ installUnity(app, store, repository);
 const closeChanges = installWorkspaceChanges(app, store);
 let storageRequest;
 app.get('/api/admin/storage', async (req, res) => {
-  if (!req.user.admin) reject(403, '只有工作台管理员可以查看存储数据');
   storageRequest ??= runWorker(new URL('./releases/storage-worker.js', import.meta.url), {
     directory
   }).finally(() => {

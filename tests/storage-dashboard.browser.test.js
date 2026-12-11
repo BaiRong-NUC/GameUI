@@ -5,7 +5,7 @@ import test from 'node:test';
 import { chromium } from 'playwright-core';
 import { service } from './service.js';
 
-test('存储概览限制图例行数，详情搜索保留全项目占比分母', async (t) => {
+test('普通成员可从项目库和直达链接查看存储概览，详情搜索保留全项目占比分母', async (t) => {
   const root = path.resolve('.test-runs');
   await fs.mkdir(root, { recursive: true });
   const server = service(await fs.mkdtemp(path.join(root, 'storage-dashboard-')));
@@ -21,9 +21,20 @@ test('存储概览限制图例行数，详情搜索保留全项目占比分母',
     baseURL: server.url,
     viewport: { width: 1440, height: 900 }
   });
+  const admin = await browser.newContext({ baseURL: server.url });
   assert.ok(
-    (await page.request.post('/api/setup', { data: { name: '管理员', password: '123' } })).ok()
+    (await admin.request.post('/api/setup', { data: { name: '管理员', password: '123' } })).ok()
   );
+  const invite = await admin.request.post('/api/workspace-invites');
+  assert.equal(invite.status(), 201);
+  const { token } = await invite.json();
+  const member = await page.request.post(`/api/workspace-invites/${token}/accept`, {
+    data: { name: '普通成员', password: '123' }
+  });
+  assert.equal(member.status(), 201);
+  await page.goto('/');
+  await page.getByRole('button', { name: '数据大屏', exact: true }).click();
+  await page.getByText('数据盘总容量', { exact: true }).waitFor();
   const names = ['ParkingLoop', 'BusTraffic', 'Ant', 'Arrow2', 'Arrow3D', '项目'.repeat(40)];
   let projects = [...names, ...Array.from({ length: 30 }, (_, i) => `空项目${i + 1}`)].map(
     (name, i) => ({ id: i + 1, name, bytes: i === 0 ? 500_000 : 0 })
