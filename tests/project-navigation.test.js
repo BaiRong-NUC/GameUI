@@ -178,6 +178,15 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await page.keyboard.press('Escape');
   assert.deepEqual(await choices.allTextContents(), labels.slice(0, 3));
   assert.equal(await page.getByRole('button', { name: '新建项目' }).count(), 0);
+  await click(page, labels[1]);
+  await page.reload();
+  await heading(page, labels[1]);
+  const selectedCard = page.locator('.library-card.is-preview .project-choice[aria-pressed=true]');
+  assert.equal(await selectedCard.textContent(), labels[1]);
+  assert.ok(await selectedCard.evaluate((node) => document.activeElement === node));
+  const statsValues = page.locator('.detail-stats[aria-busy=false] dd');
+  await statsValues.first().waitFor();
+  assert.deepEqual((await statsValues.allTextContents()).slice(-2), ['1', '1']);
   await search.fill('不存在');
   await heading(page, '没有匹配的项目');
   await click(page, '清空搜索');
@@ -670,6 +679,16 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await click(rootPage, '返回项目库');
   assert.ok(await archived.evaluate((node) => node === document.activeElement));
   assert.ok(Math.abs((await rootPage.evaluate(() => scrollY)) - scrollBefore) < 2);
+  // An already open tab from the previous release only stored the focused project.
+  await rootPage.evaluate(() => {
+    const state = history.state;
+    delete state.library.selected;
+    history.replaceState(state, '');
+  });
+  await rootPage.reload();
+  await heading(rootPage, '归档项目 12');
+  assert.equal(await archived.getAttribute('aria-pressed'), 'true');
+  assert.ok(await archived.evaluate((node) => node === document.activeElement));
   await page.setViewportSize({ width: 1440, height: 900 });
   await click(page, '返回项目库');
   for (const endpoint of [

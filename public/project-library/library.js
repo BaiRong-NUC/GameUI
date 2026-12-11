@@ -113,6 +113,10 @@ export function projectLibrary(user, refresh, choose, create) {
     }
     details.show(project, project && projectLabel(project));
   }
+  function selectProject(project) {
+    inspect(project);
+    saveSnapshot();
+  }
   async function stillVisible(id) {
     await refresh();
     return panel.isConnected && projects.some((p) => p.id === id);
@@ -120,7 +124,7 @@ export function projectLibrary(user, refresh, choose, create) {
   async function enterProject(id) {
     if (await stillVisible(id)) return choose(id);
   }
-  function draw() {
+  function draw(preferredId = preview?.id) {
     const query = search.value.trim().toLocaleLowerCase();
     clear.hidden = !search.value;
     const pinned = new Map(data.pinned.map((id, index) => [id, index + 1])),
@@ -164,7 +168,7 @@ export function projectLibrary(user, refresh, choose, create) {
       const name = projectLabel(p);
       const card = el('article', null, 'library-card');
       card.dataset.id = p.id;
-      const choice = button(name, () => inspect(p), 'project-choice');
+      const choice = button(name, () => selectProject(p), 'project-choice');
       choice.title = `${name} · 单击查看详情，双击进入项目`;
       choice.ondblclick = handle(() => enterProject(p.id));
       choice.dataset.project = p.id;
@@ -200,6 +204,7 @@ export function projectLibrary(user, refresh, choose, create) {
           data[key] = active ? data[key].filter((id) => id !== p.id) : [...data[key], p.id];
           save();
           draw();
+          saveSnapshot();
           list.querySelector(`[popovertarget="${menu.id}"]`)?.focus();
         });
         toggle.setAttribute('aria-label', `${action} ${name}`);
@@ -233,7 +238,7 @@ export function projectLibrary(user, refresh, choose, create) {
       const inspectButton = button(
         '详情',
         () => {
-          inspect(p);
+          selectProject(p);
           details.panel.scrollIntoView({ block: 'start' });
         },
         'inspect-project'
@@ -257,25 +262,35 @@ export function projectLibrary(user, refresh, choose, create) {
       list.append(card);
     }
     const next =
-      matches.find((p) => p.id === preview?.id) ??
+      matches.find((p) => p.id === preferredId) ??
       matches.find((p) => p.id === lastId) ??
       matches[0];
     details.panel.querySelector(':popover-open')?.hidePopover();
     preview = null;
     inspect(next);
   }
-  function snapshot(focus = lastId) {
-    return { userId: user.id, query: search.value, scroll: window.scrollY, focus };
+  function snapshot(enteringId) {
+    return {
+      userId: user.id,
+      query: search.value,
+      scroll: window.scrollY,
+      focus: enteringId ?? lastId,
+      selected: enteringId ?? preview?.id
+    };
+  }
+  function saveSnapshot() {
+    window.history.replaceState({ ...window.history.state, library: snapshot() }, '');
   }
   function searchChanged() {
     draw();
-    window.history.replaceState({ library: snapshot() }, '');
+    saveSnapshot();
   }
   search.oninput = searchChanged;
   sort.onchange = () => {
     data.sort = sort.value;
     save();
     draw();
+    saveSnapshot();
   };
   panel.onkeydown = handle((event) => {
     if (event.isComposing || (event.target !== search && !event.target.matches('.project-choice')))
@@ -309,14 +324,16 @@ export function projectLibrary(user, refresh, choose, create) {
     snapshot,
     restore(snapshot) {
       details.invalidate();
-      if (snapshot?.userId === user.id) {
-        search.value = snapshot.query;
-        lastId = snapshot.focus;
+      const saved = snapshot?.userId === user.id ? snapshot : null;
+      if (saved) {
+        search.value = saved.query;
+        lastId = saved.focus;
       }
-      draw();
-      const card = list.querySelector(`[data-project="${lastId}"]`);
-      card?.focus({ preventScroll: true });
-      window.scrollTo(0, snapshot?.userId === user.id ? snapshot.scroll : 0);
+      const preferredId = saved?.selected ?? lastId;
+      draw(preferredId);
+      if (preferredId)
+        list.querySelector('.is-preview .project-choice')?.focus({ preventScroll: true });
+      window.scrollTo(0, saved?.scroll ?? 0);
     },
     visit(id) {
       lastId = id;
