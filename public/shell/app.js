@@ -4,7 +4,7 @@ import { requestName, nameInbox, refreshOpenInbox } from '../identity/name-reque
 import { $, api, apiUrl, el, notice, handle, button, close, brand } from '../shared/ui.js';
 import { reviewFile, filePanelActions } from './review-file.js';
 import { roleName } from '../identity/roles.js';
-import { projectCanvas } from '../boards/project-canvas.js';
+import { boardHomeGroup, projectCanvas } from '../boards/project-canvas.js';
 import { reviewShell } from '../boards/review-shell.js';
 import { sliceEditor } from '../assets/slice-editor.js';
 import { sliceBoards } from '../assets/asset-info.js';
@@ -327,19 +327,21 @@ function applyLocation(selection) {
           if (url.searchParams.get('group') === key) url.searchParams.delete('group');
           else url.searchParams.set('group', key);
           window.history.pushState(window.history.state, '', url);
-          files.setSelectedBoards([]);
+          files.setSelectedBoards([], url.searchParams.has('group'));
           render();
         },
         (id, group, locate, ids) => {
           if (ids && cleanup.restoreSelection && ids.every(cleanup.hasBoard))
             return cleanup.restoreSelection(ids);
-          if (!ids && cleanup.selectBoard?.(id, locate)) return;
+          const url = new URL(location.href);
+          const scope = String(group ?? 'none');
+          if (!ids && scope === url.searchParams.get('group') && cleanup.selectBoard?.(id, locate))
+            return;
           // The tree also lists boards outside the currently filtered canvas.
           const content = root.querySelector('.canvas-shell .content');
           if (!content || !docs.some((d) => d.boards?.some((b) => b.id === id))) return;
-          const url = new URL(location.href);
           if (ids) url.searchParams.delete('group');
-          else url.searchParams.set('group', group ?? 'none');
+          else url.searchParams.set('group', scope);
           window.history.pushState(window.history.state, '', url);
           cleanup();
           content.replaceChildren();
@@ -368,9 +370,14 @@ async function openDesign(
   doc,
   board,
   version,
-  { tab = null, replace = false, selectedSlice, boardKey } = {}
+  { tab = null, replace = false, selectedSlice, boardKey, group } = {}
 ) {
   const url = new URL(location.href);
+  if (group !== undefined) {
+    url.searchParams.set('group', group ?? 'none');
+    if (state.overview && !url.searchParams.has('doc') && url.href !== location.href)
+      window.history.replaceState(window.history.state, '', url);
+  }
   for (const [key, value] of Object.entries({ doc, board, version, tab })) {
     if (value) url.searchParams.set(key, value);
     else url.searchParams.delete(key);
@@ -586,7 +593,8 @@ function mountProjectCanvas(content) {
     state.project,
     loadDocs
   );
-  if (files.selectedBoards.size) {
+  if (files.groupSelected) cleanup.selectGroup?.();
+  else if (files.selectedBoards.size) {
     if (cleanup.restoreSelection) cleanup.restoreSelection(files.selectedBoards);
     else files.setSelectedBoards([]);
   }
@@ -701,6 +709,14 @@ function render(selectedSlice) {
     if (board && ['board', 'release', 'slices', 'layers'].includes(state.tab)) {
       cleanup = reviewShell(root, {
         ...context,
+        closeBoard() {
+          // Shared links may open a board without a previous canvas folder.
+          const scope = new URLSearchParams(location.search).get('group');
+          const entry = doc.boards?.find((b) => b.id === board.id || b.key === board.key);
+          return openDesign(null, null, null, {
+            group: scope ?? boardHomeGroup(doc, entry ?? board)
+          });
+        },
         setBoardTab(tab) {
           if (state.tab === tab) return;
           state.tab = tab;

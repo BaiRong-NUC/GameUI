@@ -325,7 +325,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
       .join(' · ');
   }
   async function openEntry(doc) {
-    const opened = await openFile(doc.id);
+    const opened = await openFile(doc.id, null, null, { group: doc.groupId ?? 'none' });
     if (opened && drawer.open) drawer.close();
   }
   function entryLabel(choice, name, doc) {
@@ -570,7 +570,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
       groupChoice.setAttribute('aria-label', group.name);
       const selected =
         new URLSearchParams(location.search).get('group') === String(group.id ?? 'none');
-      groupChoice.setAttribute('aria-pressed', selected && !selectedBoards.size);
+      groupChoice.setAttribute('aria-pressed', selected);
       block.classList.toggle('canvas-group-selected', selected);
       bar.append(groupChoice);
       block.append(bar);
@@ -632,16 +632,19 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
     get selectedBoards() {
       return selectedBoards;
     },
-    setSelectedBoards(ids) {
+    get groupSelected() {
+      return pane.classList.contains('group-selection');
+    },
+    setSelectedBoards(ids, folder = false) {
       selectedBoards = new Set(ids);
       if (selectedBoards.size <= 1) [rangeAnchor] = selectedBoards;
-      pane.classList.toggle('has-board-selection', !!selectedBoards.size);
+      pane.classList.toggle('group-selection', folder);
       for (const row of list.querySelectorAll('.canvas-board-link'))
         row.setAttribute('aria-pressed', String(selectedBoards.has(Number(row.dataset.boardId))));
       const group = new URLSearchParams(location.search).get('group');
       for (const choice of list.querySelectorAll('[data-canvas-group]')) {
         const selected = choice.dataset.canvasGroup === group;
-        choice.setAttribute('aria-pressed', String(selected && !selectedBoards.size));
+        choice.setAttribute('aria-pressed', String(selected));
         choice.closest('.file-group').classList.toggle('canvas-group-selected', selected);
       }
     },

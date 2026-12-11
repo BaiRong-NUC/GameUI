@@ -3,6 +3,11 @@ import { assetUrl } from '../assets/asset-info.js';
 import { canvasArrangement } from './canvas-arrangement.js';
 import { createCanvasView } from './canvas-view.js';
 
+export function boardHomeGroup(doc, board) {
+  const memberships = board?.groupIds ?? [doc.groupId];
+  return (memberships.includes(doc.groupId) ? doc.groupId : memberships[0]) ?? 'none';
+}
+
 export function projectCanvas(
   parent,
   docs,
@@ -27,7 +32,6 @@ export function projectCanvas(
   const viewport = el('section', null, 'project-viewport');
   viewport.setAttribute('aria-label', '项目画布');
   const plane = el('div', null, 'project-plane');
-  plane.classList.toggle('group-selected', group !== null);
   const controls = el('div', null, 'canvas-dock');
   const label = el('output');
   const all = docs.flatMap((doc) => doc.boards.map((b) => ({ ...b, source: b, doc })));
@@ -140,7 +144,8 @@ export function projectCanvas(
     position(card, b);
     cards.set(b, card);
     card.dataset.boardId = b.id;
-    const open = () => openDesign(b.doc.id, b.id);
+    const open = () =>
+      openDesign(b.doc.id, b.id, null, { group: group ?? boardHomeGroup(b.doc, b) });
     card.ondblclick = open;
     card.onkeydown = (e) => {
       if (e.key === 'Enter') {

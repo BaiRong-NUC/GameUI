@@ -62,6 +62,7 @@ export function reviewShell(
     row,
     user,
     openDesign,
+    closeBoard,
     openVersion,
     mountFileActions,
     tab,
@@ -81,20 +82,32 @@ export function reviewShell(
   const divider = paneDivider(shell, 'width', { target: side, storagePrefix: 'gameui.review' });
   divider.title = '向左拖宽，向右收窄';
   shell.append(divider);
-  const back = button('×', () => editor.discard(() => openDesign(null)));
+  const back = button('×', () => editor.discard(closeBoard));
   back.title = '返回项目画布';
   back.setAttribute('aria-label', back.title);
   const inspect = button('标注', () => setMode('inspect')),
     code = button('代码', () => setMode('code'));
   const controls = el('div', null, 'review-controls'),
     zoomLabel = el('output');
-  const treeToggle = tool('切换画板列表', 'm14 5-7 7 7 7', () => {
-    shell.classList.toggle('tree-toggled');
-    treeToggle.setAttribute('aria-expanded', tree.checkVisibility({ visibilityProperty: true }));
-  });
+  const treeToggle = tool(
+    '切换画板列表',
+    'M4 3.5h16a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 19V5A1.5 1.5 0 0 1 4 3.5ZM9 4v16',
+    () => {
+      shell.classList.toggle('tree-toggled');
+      syncTreeToggle();
+    }
+  );
+  tree.id = 'review-board-list';
+  treeToggle.setAttribute('aria-controls', tree.id);
   treeToggle.classList.add('review-tree-toggle');
-  shell.append(treeToggle);
-  treeToggle.setAttribute('aria-expanded', tree.checkVisibility({ visibilityProperty: true }));
+  const narrow = matchMedia('(max-width: 900px)');
+  function syncTreeToggle() {
+    const expanded = tree.checkVisibility({ visibilityProperty: true });
+    treeToggle.setAttribute('aria-expanded', expanded);
+    treeToggle.title = expanded ? '收起画板列表' : '展开画板列表';
+  }
+  syncTreeToggle();
+  narrow.addEventListener('change', syncTreeToggle);
   inspect.className = code.className = 'review-tab';
   const more = el('button', '···', 'review-more');
   more.type = 'button';
@@ -102,7 +115,7 @@ export function reviewShell(
   more.setAttribute('aria-label', more.title);
   const fileMenu = actionMenu(more, 'review-file-menu');
   mountFileActions?.(fileMenu, (action) => editor.discard(action));
-  top.append(back, el('strong', board.name), inspect, code, controls, more, fileMenu);
+  top.append(back, el('strong', board.name), treeToggle, inspect, code, controls, more, fileMenu);
   const search = input('boards', 'search');
   search.placeholder = '搜索画板';
   search.setAttribute('aria-label', '搜索画板');
@@ -135,6 +148,7 @@ export function reviewShell(
     preview.hidden = true;
     folderList.replaceChildren();
     const q = search.value.trim().toLowerCase();
+    const scope = new URLSearchParams(location.search).get('group');
     for (const g of [...groups, { id: null, name: '未分组' }]) {
       const folder = el('details');
       folder.open = !!q || !collapsed.has(g.id);
@@ -171,9 +185,10 @@ export function reviewShell(
           const entry = button(
             '',
             () => {
-              if (!current)
+              if (!current || scope !== String(g.id ?? 'none'))
                 editor.discard(() =>
                   openDesign(file.id, b.id, historical ? row.id : undefined, {
+                    group: g.id ?? 'none',
                     tab: mode === 'slices' ? sliceTab : null
                   })
                 );
@@ -643,6 +658,7 @@ export function reviewShell(
   if (selectedSlice) inspection?.selectAsset(selectedSlice);
   comments.refresh().catch((e) => notice(e.message));
   const destroy = () => {
+    narrow.removeEventListener('change', syncTreeToggle);
     comments.destroy();
     editor.destroy();
     window.removeEventListener('keydown', key);

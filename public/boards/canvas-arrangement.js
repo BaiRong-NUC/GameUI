@@ -27,11 +27,11 @@ export function canvasArrangement({
   viewport.append(selectionBox, toolbar);
   plane.append(guideLayer);
   let selected = new Set(),
+    folderSelected = false,
     gesture,
     pending,
     suppressClick = false;
-  const groupView = new URLSearchParams(location.search).has('group');
-  const layoutBoards = () => (!selected.size && groupView ? boards : [...selected]);
+  const layoutBoards = () => (folderSelected ? boards : [...selected]);
   const canMove = (items) => items.length > 0 && items.every((b) => b.doc.canArrange);
   const undoButton = button('撤回', undo);
   undoButton.setAttribute('aria-keyshortcuts', 'Control+Z Meta+Z');
@@ -49,15 +49,16 @@ export function canvasArrangement({
         !!pending || (control.dataset.alignment === 'distribute' && items.length < 3);
     undoButton.disabled = !!pending || !history.length;
   }
-  function select(values) {
+  function select(values, folder = false) {
+    folderSelected = folder;
     selected = new Set(values);
     for (const [b, card] of cards) card.setAttribute('aria-pressed', String(selected.has(b)));
-    plane.classList.toggle(
-      'group-selected',
-      !selected.size && new URLSearchParams(location.search).has('group')
-    );
+    plane.classList.toggle('group-selected', folder);
     updateTools();
-    onSelection([...selected].map((b) => b.id));
+    onSelection(
+      [...selected].map((b) => b.id),
+      folder
+    );
   }
   function selectBoard(id, locate) {
     const board = byId.get(id);
@@ -250,6 +251,14 @@ export function canvasArrangement({
   function boardAt(target) {
     return byId.get(Number(target.closest('.doc-artboard')?.dataset.boardId));
   }
+  // The pan handler captures blank presses before they reach the board drag handler.
+  viewport.addEventListener(
+    'pointerdown',
+    () => {
+      suppressClick = false;
+    },
+    true
+  );
   viewport.addEventListener('pointerdown', (e) => {
     if (
       e.button !== 0 ||
@@ -259,7 +268,6 @@ export function canvasArrangement({
       e.target.closest('.board-align-tools, .canvas-heading')
     )
       return;
-    suppressClick = false;
     const board = boardAt(e.target);
     if (!e.shiftKey && !board) return;
     const marquee = e.shiftKey;
@@ -340,6 +348,7 @@ export function canvasArrangement({
   );
   return {
     selectBoard,
+    selectGroup: () => select([], true),
     hasBoard: (id) => byId.has(id),
     restoreSelection: (ids) => select([...ids].map((id) => byId.get(id)).filter(Boolean)),
     isSaving: () => !!pending
