@@ -14,7 +14,27 @@ export function installComments(app, s, c) {
       comment INTEGER NOT NULL REFERENCES comments ON DELETE CASCADE, uid INTEGER NOT NULL REFERENCES users,
       lastReply INTEGER NOT NULL, PRIMARY KEY(comment,uid))`);
   });
-  const canDeleteComment = (user, comment) => Boolean(user.admin) || user.id === comment.uid;
+  function readComments(user, { row, doc, role }, commentId) {
+    const list = commentId === undefined;
+    return s
+      .all(
+        `SELECT c.*,a.key AS boardKey,u.name AS author,u.removed AS authorRemoved,
+        (u.removed OR (u.admin=0 AND m.uid IS NULL)) AS formerMember
+       FROM comments c JOIN assets a ON a.id=c.board JOIN users u ON u.id=c.uid
+       LEFT JOIN members m ON m.pid=? AND m.uid=c.uid
+       WHERE c.release=? ${list ? 'ORDER BY c.id' : 'AND c.id=?'}`,
+        doc.pid,
+        row.id,
+        ...(list ? [] : [commentId])
+      )
+      .map(({ formerMember, ...comment }) => ({
+        ...comment,
+        canDelete:
+          Boolean(user.admin) ||
+          user.id === comment.uid ||
+          (role === 'owner' && Boolean(formerMember))
+      }));
+  }
   function requireThread(release, commentId) {
     const thread = s.one(
       'SELECT id,board FROM comments WHERE release=? AND id=?',
@@ -42,11 +62,9 @@ export function installComments(app, s, c) {
     );
   }
   app.get('/api/releases/:id/comments', (req, res) => {
-    const row = c.release(req, req.params.id);
-    const comments = s.all(
-      'SELECT c.*,a.key AS boardKey,u.name author,u.removed AS authorRemoved FROM comments c JOIN assets a ON a.id=c.board JOIN users u ON u.id=c.uid WHERE release=? ORDER BY c.id',
-      row.id
-    );
+    const release = c.readRelease(req, req.params.id);
+    const { row } = release;
+    const comments = readComments(req.user, release);
     if (req.query.threads === '1') {
       const byId = new Map(comments.map((thread) => [thread.id, thread]));
       for (const thread of comments) thread.replies = [];
@@ -73,9 +91,7 @@ export function installComments(app, s, c) {
       }
     }
     res.set('Cache-Control', 'private, no-store');
-    res.json(
-      comments.map((comment) => ({ ...comment, canDelete: canDeleteComment(req.user, comment) }))
-    );
+    res.json(comments);
   });
   app.post('/api/releases/:id/comments/:commentId/replies', (req, res) => {
     const id = s.transaction(() => {
@@ -155,17 +171,13 @@ export function installComments(app, s, c) {
   });
   app.delete('/api/releases/:id/comments/:commentId', (req, res) => {
     s.transaction(() => {
-      const row = c.release(req, req.params.id);
-      const comment = s.one(
-        'SELECT id,uid FROM comments WHERE release=? AND id=?',
-        row.id,
-        req.params.commentId
-      );
+      const release = c.readRelease(req, req.params.id);
+      const [comment] = readComments(req.user, release, req.params.commentId);
       if (!comment) reject(404, '当前交付中没有此评论');
-      if (!canDeleteComment(req.user, comment)) reject(403, '当前账号没有删除此评论的权限');
+      if (!comment.canDelete) reject(403, '当前账号没有删除此评论的权限');
       const job = `comment:${comment.id}`;
       s.run('DELETE FROM design_updates WHERE job=? OR job GLOB ?', job, job + ':reply:*');
-      s.run('DELETE FROM comments WHERE release=? AND id=?', row.id, req.params.commentId);
+      s.run('DELETE FROM comments WHERE id=?', comment.id);
     });
     res.json({ ok: true });
   });

@@ -205,7 +205,7 @@ test('交付标注评论删除权限', async (t) => {
   const retained = await post('author', current, '移除成员后保留');
   const protectedRows = await list('admin', current);
 
-  await t.test('非管理员项目 owner 仅可删除本人评论，匿名请求须登录', async () => {
+  await t.test('项目管理员不能删除其他在职成员的评论，匿名请求须登录', async () => {
     const peerRows = await list('peer', first.id);
     assert.deepEqual(
       peerRows.map((c) => c.canDelete),
@@ -289,5 +289,60 @@ test('交付标注评论删除权限', async (t) => {
     );
     assert.deepEqual(await list('admin', first.id), [{ ...existing[1], canDelete: true }]);
     assert.deepEqual(await Promise.all([release(first.id), release(current)]), releasesBefore);
+  });
+
+  await t.test('按评论所属项目和当前成员关系授权，移出项目或工作台都保留原讨论', async () => {
+    const addMember = (uid, role) =>
+      request('admin', 'POST', `/projects/${pid}/members`, { uid, role }, 201);
+    await addMember(author.id, 'designer');
+    const other = await request('admin', 'POST', '/projects', { name: '另一项目' }, 201);
+    const { token } = await request(
+      'admin',
+      'POST',
+      `/projects/${other.id}/invites`,
+      { role: 'developer' },
+      201
+    );
+    await request('lead', 'POST', `/invites/${token}/accept`, { name: '另一项目管理员', password });
+    const { user: lead } = await request('lead', 'GET', '/session');
+    await request('admin', 'PATCH', `/projects/${other.id}/lead`, { uid: lead.id });
+    await addMember(lead.id, 'developer');
+
+    const firstThread = await post('author', current, '移出项目后由项目管理员删除');
+    const secondThread = await post('author', current, '移出工作台后由项目管理员删除');
+    const reply = await request(
+      'lead',
+      'POST',
+      `${comments(current)}/${secondThread}/replies`,
+      { body: '确认收到' },
+      201
+    );
+    const readThread = async (user) =>
+      (await request(user, 'GET', `${comments(current)}?threads=1`)).find(
+        (c) => c.id === secondThread
+      );
+
+    await request('admin', 'DELETE', `/projects/${pid}/members/${author.id}`);
+    assert.equal((await readThread('lead')).canDelete, false);
+    await remove('lead', current, firstThread, 403);
+    assert.equal((await readThread('peer')).canDelete, true);
+    await remove('peer', current, firstThread);
+    await addMember(author.id, 'designer');
+    assert.equal((await readThread('peer')).canDelete, false);
+    await remove('peer', current, secondThread, 403);
+
+    await request('admin', 'DELETE', `/settings/members/${author.id}`);
+    const saved = await readThread('lead');
+    assert.equal(saved.canDelete, false);
+    assert.equal(saved.author, author.name);
+    assert.deepEqual(
+      saved.replies.map((r) => r.id),
+      [reply.id]
+    );
+    await remove('lead', current, secondThread, 403);
+    await request('admin', 'PATCH', `/projects/${pid}/lead`, { uid: lead.id });
+    assert.equal((await readThread('lead')).canDelete, true);
+    await remove('lead', current, secondThread);
+    assert.equal(await readThread('lead'), undefined);
   });
 });
