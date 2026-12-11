@@ -301,6 +301,8 @@ test('画板评论浮层、阅读筛选、跨成员回复和标记显隐', async
   );
   await bubble.getByRole('button', { name: '回复', exact: true }).click();
   const reply = page.getByLabel('回复内容');
+  assert.equal(await reply.getAttribute('placeholder'), '回复 研发…');
+  assert.ok(await reply.evaluate((node) => parseFloat(getComputedStyle(node).outlineOffset) < 0));
   await reply.fill('@设');
   await reply.press('Enter');
   assert.equal(await reply.inputValue(), '@设计师 ');
@@ -313,6 +315,34 @@ test('画板评论浮层、阅读筛选、跨成员回复和标记显隐', async
   assert.equal(await reply.evaluate((n) => document.activeElement === n), true);
   await btn('发送回复').click();
   await bubble.getByText('@设计师 ok', { exact: true }).waitFor();
+  const branch = bubble.locator('details.reply-branch');
+  await branch.getByText('回复 研发', { exact: true }).waitFor();
+  await branch.locator('summary').click();
+  assert.equal(await branch.getByText('@设计师 ok', { exact: true }).isVisible(), false);
+  await branch.locator('summary').click();
+  const [replyNotice] = (await inbox(peer)).filter((item) => item.note === '@设计师 ok');
+  assert.ok(replyNotice.replyId);
+  const reader = await peer.newPage();
+  await reader.goto('/');
+  await reader.getByRole('button', { name: /信箱/ }).click();
+  await reader
+    .locator('.inbox-item')
+    .filter({ hasText: '@设计师 ok' })
+    .getByRole('link', { name: '查看评论' })
+    .click();
+  const child = reader.locator(`[data-reply-id="${replyNotice.replyId}"]`);
+  await child.getByRole('button', { name: '回复 设计师' }).click();
+  const followup = reader.getByPlaceholder('回复 设计师…');
+  await followup.fill('已经改好');
+  await reader.getByRole('button', { name: '发送回复' }).click();
+  await reader
+    .locator('.reply-branch .reply-branch')
+    .getByText('已经改好', { exact: true })
+    .waitFor();
+  assert.equal((await inbox(admin)).filter((item) => item.note === '已经改好').length, 1);
+  await reader.close();
+  await bubble.getByText('已经改好', { exact: true }).waitFor();
+  await bubble.screenshot({ path: path.join(dir, 'nested-replies.png') });
   const remote = await (await peer.request.get('/api' + endpoint + '?threads=1')).json();
   assert.equal(remote.find((c) => c.body === '需要确认').isRead, false);
   const threadId = (await load()).find((c) => c.body === '需要确认').id;
@@ -333,7 +363,7 @@ test('画板评论浮层、阅读筛选、跨成员回复和标记显隐', async
   await divider.press('ArrowLeft');
   assert.equal((await panel.boundingBox()).width, 376);
   await page.reload();
-  await thread.getByText('1 条回复').waitFor();
+  await thread.getByText('2 条回复').waitFor();
   assert.equal(await btn('已读').getAttribute('aria-pressed'), 'true');
   assert.equal(await btn('显示评论').getAttribute('aria-pressed'), 'true');
   assert.equal((await panel.boundingBox()).width, 376);

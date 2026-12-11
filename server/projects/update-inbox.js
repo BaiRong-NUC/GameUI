@@ -75,7 +75,7 @@ export function installUpdateInbox(app, s, access) {
         const thread = /^comment:(\d+)(?::reply:(\d+)|:notify:\d+:\d+)?$/.exec(job);
         const requested = Boolean(thread && job.includes(':notify:'));
         if (board != null && boardName == null) {
-          if (!requested) return [];
+          if (!thread) return [];
           const partial = s.one(
             `SELECT a.key,i.value->>'boardName' AS name FROM releases r
             JOIN assets a ON a.doc=r.doc AND a.id=? JOIN json_each(r.items) i

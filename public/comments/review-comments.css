@@ -353,6 +353,49 @@
   overflow-wrap: anywhere;
   font-size: 13px;
 }
+.reply-branch {
+  margin: 8px 0 0 15px;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--line);
+}
+.reply-branch .reply-branch .reply-branch {
+  margin-inline-start: 0;
+  padding-inline-start: 0;
+  border: 0;
+}
+.reply-branch summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--accent-hover);
+  font-size: 12px;
+}
+.reply-branch .bubble-message {
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 3px 8px;
+  margin-top: 12px;
+}
+.reply-branch .person-avatar {
+  width: 24px;
+  height: 24px;
+  font-size: 11px;
+}
+.bubble-node:has(> details:not([open])) > .bubble-message p,
+.reply-to-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reply-to-name {
+  color: var(--muted);
+  font-size: 11px;
+}
+.bubble-byline .reply-to-message {
+  margin-left: auto;
+  border: 0;
+  padding: 2px 4px;
+  color: var(--accent-hover);
+  font-size: 12px;
+}
 .comment-bubble footer {
   padding-top: 24px;
   text-align: right;
@@ -507,5 +550,5 @@
 }
 .review-shell :is(.thread-reply-form, .floating-comment-editor) textarea:focus-visible {
   outline: 2px solid #79a8ff;
-  outline-offset: 0;
+  outline-offset: -2px;
 }

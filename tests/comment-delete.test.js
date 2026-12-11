@@ -195,7 +195,8 @@ test('交付标注评论删除权限', async (t) => {
     assert.deepEqual(await inbox('peer'), []);
     assert.deepEqual(await inbox('admin'), []);
     const reply = '邮箱 work@peer.com；@peerExtra，@peer 已核对';
-    await request('author', 'POST', `${comments(first.id)}/${id}/replies`, { body: reply }, 201);
+    const replies = `${comments(first.id)}/${id}/replies`;
+    const firstReply = await request('author', 'POST', replies, { body: reply }, 201);
     assert.deepEqual(
       (await inbox('peer')).map((n) => n.note),
       [reply]
@@ -207,7 +208,33 @@ test('交付标注评论删除权限', async (t) => {
       { body: 'work@peer.com @peerExtra' },
       201
     );
-    assert.equal((await inbox('peer')).length, 1);
+    assert.equal((await inbox('peer')).length, 2);
+    const nested = await request(
+      'admin',
+      'POST',
+      replies,
+      { parentReply: firstReply.id, body: '收到修改' },
+      201
+    );
+    const delivered = (await inbox('author')).filter((n) => n.replyId === nested.id);
+    assert.equal(delivered.length, 1);
+    assert.equal(delivered[0].commentId, id);
+    assert.equal((await inbox('peer')).length, 2);
+    await request(
+      'author',
+      'POST',
+      `${comments(first.id)}/${keep}/replies`,
+      { parentReply: firstReply.id, body: '跨讨论' },
+      400
+    );
+    await request(
+      'author',
+      'POST',
+      replies,
+      { parentReply: firstReply.id, body: '再补充一句' },
+      201
+    );
+    assert.equal((await inbox('author')).length, 2);
     await remove('peer', first.id, id);
     assert.deepEqual(await inbox('peer'), []);
     assert.deepEqual(await inbox('author'), []);
@@ -256,12 +283,20 @@ test('交付标注评论删除权限', async (t) => {
     await request('author', 'PUT', threadPath + '/read', seen);
     await request('author', 'PUT', threadPath + '/read', { read: false });
     await server.stop();
+    const legacyReplies = new DatabaseSync(path.join(data, 'studio.sqlite'));
+    try {
+      legacyReplies.exec(
+        'DROP INDEX replies_by_parent; ALTER TABLE comment_replies DROP COLUMN parentReply'
+      );
+    } finally {
+      legacyReplies.close();
+    }
     await server.start();
     const saved = await load('author');
     assert.equal(saved.isRead, false);
     assert.deepEqual(
-      saved.replies.map((r) => [r.id, r.uid, r.body]),
-      [[reply.id, peer.id, '已核对']]
+      saved.replies.map((r) => [r.id, r.uid, r.body, r.parentReply]),
+      [[reply.id, peer.id, '已核对', null]]
     );
     await remove('author', first.id, id);
     assert.equal(await load('peer'), undefined);
@@ -399,10 +434,18 @@ test('交付标注评论删除权限', async (t) => {
 
     await request('admin', 'DELETE', `/projects/${pid}/members/${author.id}`);
     assert.equal((await readThread('lead')).canDelete, false);
+    const afterRemoval = await request(
+      'lead',
+      'POST',
+      `${comments(current)}/${secondThread}/replies`,
+      { body: '成员离开后的跟进' },
+      201
+    );
     await remove('lead', current, firstThread, 403);
     assert.equal((await readThread('peer')).canDelete, true);
     await remove('peer', current, firstThread);
     await addMember(author.id, 'designer');
+    assert.ok(!(await inbox('author')).some((n) => n.replyId === afterRemoval.id));
     assert.equal((await readThread('peer')).canDelete, false);
     await remove('peer', current, secondThread, 403);
 
@@ -412,7 +455,7 @@ test('交付标注评论删除权限', async (t) => {
     assert.equal(saved.author, author.name);
     assert.deepEqual(
       saved.replies.map((r) => r.id),
-      [reply.id]
+      [reply.id, afterRemoval.id]
     );
     await remove('lead', current, secondThread, 403);
     await request('admin', 'PATCH', `/projects/${pid}/lead`, { uid: lead.id });

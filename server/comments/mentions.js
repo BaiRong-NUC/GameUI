@@ -1,7 +1,8 @@
-export function notifyMentionedMembers(s, release, board, sender, body, job, created) {
+export function notifyCommentMembers(s, release, board, sender, body, job, created, replyTo) {
   if (
-    !body.includes('@') ||
-    !release.items.some((item) => item.kind === 'board' && item.id === board)
+    replyTo === undefined &&
+    (!body.includes('@') ||
+      !release.items.some((item) => item.kind === 'board' && item.id === board))
   )
     return;
   const members = s.all(
@@ -11,6 +12,7 @@ export function notifyMentionedMembers(s, release, board, sender, body, job, cre
     release.doc
   );
   const recipients = new Set();
+  if (replyTo !== sender && members.some(({ uid }) => uid === replyTo)) recipients.add(replyTo);
   // A longer display name can contain a shorter name and spaces. Consume the full mention first.
   for (let i = body.indexOf('@'); i !== -1; i = body.indexOf('@', i + 1)) {
     if (i && /[\w@]/u.test(body[i - 1])) continue;

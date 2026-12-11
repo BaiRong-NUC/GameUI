@@ -2,14 +2,23 @@ import { reject, text } from '../infra/storage.js';
 import { itemFor } from '../releases/catalog.js';
 import { ensureAsset } from '../assets/versions.js';
 import { fillLegacyBoardFrames } from '../releases/partial-boards.js';
-import { notifyMentionedMembers, sendCommentNotification } from './mentions.js';
+import { notifyCommentMembers, sendCommentNotification } from './mentions.js';
 
 export function installComments(app, s, c) {
   s.transaction(() => {
     s.run(`CREATE TABLE IF NOT EXISTS comment_replies(
       id INTEGER PRIMARY KEY AUTOINCREMENT, comment INTEGER NOT NULL REFERENCES comments ON DELETE CASCADE,
       uid INTEGER NOT NULL REFERENCES users, body TEXT NOT NULL, created TEXT NOT NULL)`);
+    if (
+      !s.all('PRAGMA table_info(comment_replies)').some((column) => column.name === 'parentReply')
+    )
+      s.run(
+        'ALTER TABLE comment_replies ADD COLUMN parentReply INTEGER REFERENCES comment_replies(id)'
+      );
     s.run('CREATE INDEX IF NOT EXISTS replies_by_comment ON comment_replies(comment,id)');
+    s.run(
+      'CREATE INDEX IF NOT EXISTS replies_by_parent ON comment_replies(parentReply) WHERE parentReply IS NOT NULL'
+    );
     s.run(`CREATE TABLE IF NOT EXISTS comment_reads(
       comment INTEGER NOT NULL REFERENCES comments ON DELETE CASCADE, uid INTEGER NOT NULL REFERENCES users,
       lastReply INTEGER NOT NULL, PRIMARY KEY(comment,uid))`);
@@ -37,7 +46,7 @@ export function installComments(app, s, c) {
   }
   function requireThread(release, commentId) {
     const thread = s.one(
-      'SELECT id,board,body FROM comments WHERE release=? AND id=?',
+      'SELECT id,uid,board,body FROM comments WHERE release=? AND id=?',
       release.id,
       commentId
     );
@@ -98,13 +107,25 @@ export function installComments(app, s, c) {
       const release = c.release(req, req.params.id, 'comment');
       const thread = requireThread(release, req.params.commentId);
       const body = text(req.body?.body, '回复内容', 1500);
+      const parentReply = req.body?.parentReply ?? null;
+      const parent =
+        parentReply === null
+          ? thread
+          : Number.isSafeInteger(parentReply) &&
+            s.one(
+              'SELECT uid FROM comment_replies WHERE comment=? AND id=?',
+              thread.id,
+              parentReply
+            );
+      if (!parent) reject(400, '当前评论中没有这条回复');
       const created = new Date().toISOString();
       const id = s.insert(
-        'INSERT INTO comment_replies(comment,uid,body,created) VALUES(?,?,?,?)',
+        'INSERT INTO comment_replies(comment,uid,body,created,parentReply) VALUES(?,?,?,?,?)',
         thread.id,
         req.user.id,
         body,
-        created
+        created,
+        parentReply
       );
       // Replying in an open thread preserves the sender's explicit read state.
       s.run(
@@ -116,14 +137,15 @@ export function installComments(app, s, c) {
         thread.id,
         id
       );
-      notifyMentionedMembers(
+      notifyCommentMembers(
         s,
         release,
         thread.board,
         req.user.id,
         body,
         `comment:${thread.id}:reply:${id}`,
-        created
+        created,
+        parent.uid
       );
       notifyComments(release.id);
       return id;
@@ -228,7 +250,7 @@ export function installComments(app, s, c) {
         SELECT 1 FROM design_recipients WHERE job=design_updates.job)`,
         job
       );
-      notifyMentionedMembers(s, release, comment.board, comment.uid, body, job, comment.created);
+      notifyCommentMembers(s, release, comment.board, comment.uid, body, job, comment.created);
     });
     res.json({ ok: true });
   });
@@ -293,7 +315,7 @@ export function installComments(app, s, c) {
         created
       );
       if (req.body.notifyMentions !== false)
-        notifyMentionedMembers(s, row, board.id, req.user.id, body, `comment:${id}`, created);
+        notifyCommentMembers(s, row, board.id, req.user.id, body, `comment:${id}`, created);
       return id;
     });
     res.status(201).json({ id });
