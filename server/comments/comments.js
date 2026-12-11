@@ -2,7 +2,7 @@ import { reject, text } from '../infra/storage.js';
 import { itemFor } from '../releases/catalog.js';
 import { ensureAsset } from '../assets/versions.js';
 import { fillLegacyBoardFrames } from '../releases/partial-boards.js';
-import { notifyMentionedMembers } from './mentions.js';
+import { notifyMentionedMembers, sendCommentNotification } from './mentions.js';
 
 export function installComments(app, s, c) {
   s.transaction(() => {
@@ -37,7 +37,7 @@ export function installComments(app, s, c) {
   }
   function requireThread(release, commentId) {
     const thread = s.one(
-      'SELECT id,board FROM comments WHERE release=? AND id=?',
+      'SELECT id,board,body FROM comments WHERE release=? AND id=?',
       release.id,
       commentId
     );
@@ -130,6 +130,44 @@ export function installComments(app, s, c) {
     });
     res.status(201).json({ id });
   });
+  app.post('/api/releases/:id/comments/:commentId/notify', (req, res) => {
+    const sent = s.transaction(() => {
+      const { row, doc } = c.readRelease(req, req.params.id, 'comment');
+      const thread = requireThread(row, req.params.commentId);
+      const available = new Set(
+        s
+          .all(
+            `SELECT m.uid FROM members m JOIN users u ON u.id=m.uid
+        WHERE m.pid=? AND m.uid<>? AND u.removed=0`,
+            doc.pid,
+            req.user.id
+          )
+          .map((m) => m.uid)
+      );
+      const selection = req.body?.recipients;
+      if (selection !== 'all' && !Array.isArray(selection)) reject(400, '请选择通知成员');
+      const recipients = selection === 'all' ? available : new Set(selection);
+      if (!recipients.size) reject(400, '请选择其他项目成员');
+      const created = new Date().toISOString();
+      let count = 0;
+      for (const uid of recipients) {
+        if (!available.has(uid)) reject(400, '收件人已不在当前项目，请重新选择');
+        const job = `comment:${thread.id}:notify:${req.user.id}:${uid}`;
+        count += sendCommentNotification(
+          s,
+          row,
+          thread.board,
+          req.user.id,
+          thread.body,
+          job,
+          created,
+          [uid]
+        );
+      }
+      return count;
+    });
+    res.json({ sent });
+  });
   app.put('/api/releases/:id/comments/:commentId/read', (req, res) => {
     s.transaction(() => {
       const release = c.release(req, req.params.id);
@@ -164,6 +202,12 @@ export function installComments(app, s, c) {
         reject(409, '评论已在其他窗口修改，请重新打开编辑');
       s.run('UPDATE comments SET body=? WHERE id=?', body, comment.id);
       const job = `comment:${comment.id}`;
+      s.run('UPDATE board_notifications SET note=? WHERE job GLOB ?', body, job + ':notify:*');
+      if (
+        req.body.notifyMentions === false &&
+        !s.one('SELECT 1 FROM design_updates WHERE job=?', job)
+      )
+        return;
       // Rebuild active mentions, retaining each recipient's decision to dismiss this comment.
       s.run('DELETE FROM design_recipients WHERE job=? AND dismissed=0', job);
       s.run(
@@ -182,7 +226,7 @@ export function installComments(app, s, c) {
       if (!comment) reject(404, '当前交付中没有此评论');
       if (!comment.canDelete) reject(403, '当前账号没有删除此评论的权限');
       const job = `comment:${comment.id}`;
-      s.run('DELETE FROM design_updates WHERE job=? OR job GLOB ?', job, job + ':reply:*');
+      s.run('DELETE FROM design_updates WHERE job=? OR job GLOB ?', job, job + ':*');
       s.run('DELETE FROM comments WHERE id=?', comment.id);
     });
     res.json({ ok: true });
@@ -235,7 +279,8 @@ export function installComments(app, s, c) {
         h,
         created
       );
-      notifyMentionedMembers(s, row, board.id, req.user.id, body, `comment:${id}`, created);
+      if (req.body.notifyMentions !== false)
+        notifyMentionedMembers(s, row, board.id, req.user.id, body, `comment:${id}`, created);
       return id;
     });
     res.status(201).json({ id });

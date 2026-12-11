@@ -8,11 +8,13 @@ const labels = { requests: '改名请求', comments: '评论通知', updates: '�
 function notificationMessage(item) {
   const body = el('div', null, 'inbox-message');
   const comment = item.category === 'comments';
-  const title = comment
-    ? `${item.sender} 在${item.replyId ? '回复' : '评论'}中提到了你`
-    : item.board
-      ? `${item.sender} 请你查看画板「${item.boardName}」`
-      : `${item.sender} 更新了「${item.title}」`;
+  const title = item.commentNotification
+    ? `${item.sender} 请你查看这条评论`
+    : comment
+      ? `${item.sender} 在${item.replyId ? '回复' : '评论'}中提到了你`
+      : item.board
+        ? `${item.sender} 请你查看画板「${item.boardName}」`
+        : `${item.sender} 更新了「${item.title}」`;
   const meta = el('div', null, 'inbox-meta');
   meta.append(
     el(

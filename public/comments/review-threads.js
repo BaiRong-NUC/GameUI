@@ -2,6 +2,7 @@ import { avatar } from '../identity/avatars.js';
 import { signature } from '../identity/signature.js';
 import { api, button, el, handle, time } from '../shared/ui.js';
 import { memberMentions } from './member-mentions.js';
+import { notifyCommentMembers } from './notify-members.js';
 
 const filters = new Map([
   ['all', '全部'],
@@ -23,6 +24,8 @@ function timestamp(value) {
 
 export function reviewThreads({
   endpoint,
+  projectId,
+  currentUserId,
   canComment,
   storageKey,
   version,
@@ -67,6 +70,12 @@ export function reviewThreads({
   header.append(el('strong', '评论'), el('small', `版本${version}`), read);
   const discussion = el('div', null, 'bubble-messages');
   const footer = el('footer');
+  const toolbar = el('div', null, 'comment-editor-actions');
+  const notify = button(
+    '通知成员',
+    () => notifyCommentMembers(`${endpoint}/${active.id}/notify`, projectId, currentUserId),
+    'reply-toggle'
+  );
   const form = el('form', null, 'thread-reply-form');
   const text = el('textarea');
   text.placeholder = '写下回复，@ 团队成员';
@@ -79,14 +88,14 @@ export function reviewThreads({
     '回复',
     () => {
       form.hidden = false;
-      reply.hidden = true;
+      toolbar.hidden = true;
       text.focus();
     },
     'reply-toggle'
   );
   const cancel = button('取消', () => {
     form.hidden = true;
-    reply.hidden = false;
+    toolbar.hidden = false;
     reply.focus();
   });
   const actions = el('div', null, 'comment-editor-actions');
@@ -107,7 +116,7 @@ export function reviewThreads({
       if (active?.id === id) {
         text.value = '';
         form.hidden = true;
-        reply.hidden = false;
+        toolbar.hidden = false;
       }
       await refresh();
     } finally {
@@ -115,7 +124,8 @@ export function reviewThreads({
       send.disabled = !text.value.trim();
     }
   });
-  if (canComment) footer.append(reply, form);
+  toolbar.append(notify, reply);
+  if (canComment) footer.append(toolbar, form);
   card.append(header, discussion, footer);
   viewport.append(card);
   card.addEventListener('wheel', (e) => e.stopPropagation());
@@ -214,7 +224,7 @@ export function reviewThreads({
       if (active?.id !== c.id) {
         text.value = drafts.get(c.id) || '';
         form.hidden = !text.value;
-        reply.hidden = !form.hidden;
+        toolbar.hidden = !form.hidden;
         send.disabled = submitting || !text.value.trim();
         discussion.scrollTop = 0;
       }

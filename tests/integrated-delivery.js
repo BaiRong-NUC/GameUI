@@ -140,7 +140,7 @@ async function checkCanvas({ admin, member, click, shot }) {
   await member.mouse.up();
   await member.getByLabel('评论内容').fill('核对两版共用图标');
   await click(member, '发送评论');
-  await member.getByRole('button', { name: /远山 · 核对两版共用图标/ }).click();
+  await member.locator('.comment-bubble').getByText('核对两版共用图标', { exact: true }).waitFor();
   await member.locator('.review-surface .annotation').waitFor();
   await click(member.locator('.comment-bubble'), '第 1 条评论的更多操作');
   await shot(member, '13-canvas-comment');

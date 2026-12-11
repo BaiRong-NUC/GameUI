@@ -23,6 +23,10 @@ export function notifyMentionedMembers(s, release, board, sender, body, job, cre
     if (member.uid !== sender) recipients.add(member.uid);
   }
   if (!recipients.size) return;
+  sendCommentNotification(s, release, board, sender, body, job, created, recipients);
+}
+
+export function sendCommentNotification(s, release, board, sender, body, job, created, recipients) {
   s.run(
     'INSERT INTO design_updates(job,sender,release,created) VALUES(?,?,?,?) ON CONFLICT(job) DO NOTHING',
     job,
@@ -37,10 +41,13 @@ export function notifyMentionedMembers(s, release, board, sender, body, job, cre
     board,
     body
   );
-  for (const uid of recipients)
-    s.run(
+  let sent = 0;
+  for (const uid of recipients) {
+    sent += s.run(
       'INSERT INTO design_recipients(job,uid) VALUES(?,?) ON CONFLICT(uid,job) DO NOTHING',
       job,
       uid
-    );
+    ).changes;
+  }
+  return sent;
 }

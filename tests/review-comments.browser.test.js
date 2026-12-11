@@ -34,6 +34,11 @@ test('画板评论浮层、阅读筛选、跨成员回复和标记显隐', async
   const base = `/projects/${project}`;
   const { token } = await post(admin, base + '/invites', { data: { role: 'developer' } });
   await post(peer, `/invites/${token}/accept`, { data: { name: '研发', password: randomUUID() } });
+  const guest = await browser.newContext(options);
+  const guestInvite = await post(admin, base + '/invites', { data: { role: 'viewer' } });
+  await post(guest, `/invites/${guestInvite.token}/accept`, {
+    data: { name: '访客', password: randomUUID() }
+  });
   const board = {
     id: '1',
     name: '首页',
@@ -136,9 +141,8 @@ test('画板评论浮层、阅读筛选、跨成员回复和标记显隐', async
   const grips = page.locator('.comment-grip');
   assert.equal(await grips.count(), 8);
   // Each handle must move its edge without replacing the comment or losing the text.
-  await text.fill('标题区域 @研');
-  await page.getByRole('option', { name: '研发', exact: true }).click();
-  assert.equal(await text.inputValue(), '标题区域 @研发 ');
+  await text.fill('标题区域 @研发');
+  assert.equal(await editor.getByRole('option').count(), 0);
   const regionBox = page.locator('.comment-draft');
   const original = await regionBox.boundingBox();
   assert.ok(Math.abs(original.width / r.width - 0.55) < 0.01);
@@ -168,7 +172,7 @@ test('画板评论浮层、阅读筛选、跨成员回复和标记显隐', async
   await btn('缩放比例').click();
   await btn('200%').click();
   await inside();
-  assert.equal(await text.inputValue(), '标题区域 @研发 ');
+  assert.equal(await text.inputValue(), '标题区域 @研发');
   const zoomed = await image.boundingBox(),
     selected = await regionBox.boundingBox();
   const expected = {
@@ -183,6 +187,34 @@ test('画板评论浮层、阅读筛选、跨成员回复和标记显隐', async
   const [region] = await load();
   assert.equal(region.body, '标题区域 @研发');
   const inbox = async (context) => (await context.request.get('/api/me/design-updates')).json();
+  const picker = page.getByRole('dialog');
+  const search = picker.getByRole('searchbox', { name: '搜索项目成员' });
+  await btn('通知成员').click();
+  await search.fill('研');
+  await picker.getByRole('checkbox', { name: '研发', exact: true }).check();
+  await search.fill('访');
+  await picker.getByText('已选 1 人').waitFor();
+  await picker.getByRole('button', { name: '取消' }).click();
+  assert.deepEqual(await inbox(peer), []);
+  await btn('通知成员').click();
+  await search.fill('研');
+  await picker.getByRole('checkbox', { name: '研发', exact: true }).check();
+  await picker.getByRole('button', { name: '发送通知' }).click();
+  await picker.waitFor({ state: 'hidden' });
+  assert.deepEqual(await inbox(guest), []);
+  await btn('通知成员').click();
+  await search.fill('研');
+  await picker.getByRole('checkbox', { name: '通知全项目' }).check();
+  await picker.getByText('已选 2 人').waitFor();
+  await picker.getByRole('button', { name: '发送通知' }).click();
+  await picker.waitFor({ state: 'hidden' });
+  const recipientPage = await guest.newPage();
+  await recipientPage.goto('/');
+  await recipientPage.getByRole('button', { name: /信箱/ }).click();
+  await recipientPage.getByText('设计师 请你查看这条评论').waitFor();
+  await recipientPage.getByRole('link', { name: '查看评论' }).click();
+  await recipientPage.locator('.comment-bubble').getByText(region.body, { exact: true }).waitFor();
+  await recipientPage.close();
   assert.equal(
     (await inbox(peer)).filter((n) => n.board === boardId && n.note === region.body).length,
     1
@@ -206,7 +238,7 @@ test('画板评论浮层、阅读筛选、跨成员回复和标记显隐', async
   await thread.waitFor();
   assert.equal(await text.inputValue(), '右下角');
   await btn('发送评论').click();
-  await page.getByText('右下角', { exact: true }).waitFor();
+  await page.locator('.comment-bubble').getByText('右下角', { exact: true }).waitFor();
   const point = (await load()).find((c) => c.body === '右下角');
   assert.deepEqual([point.w, point.h], [0, 0]);
   await btn('未读').click();

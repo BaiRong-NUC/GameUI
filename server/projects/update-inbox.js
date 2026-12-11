@@ -59,10 +59,10 @@ export function installUpdateInbox(app, s, access) {
   function deliveries(user, unreadOnly = false) {
     const fields = unreadOnly
       ? ''
-      : 'p.name project,p.id pid,d.name title,d.id doc,r.id release,n.sender senderId,u.name sender,n.created,b.note,';
+      : 'p.name project,p.id pid,d.name title,d.id doc,n.sender senderId,u.name sender,n.created,b.note,';
     return s
       .all(
-        `SELECT ${fields} n.job,a.isRead,b.board,
+        `SELECT ${fields} r.id release,n.job,a.isRead,b.board,
       CASE WHEN b.board IS NOT NULL THEN (SELECT json_extract(i.value,'$.name') FROM json_each(r.items) i
         WHERE json_extract(i.value,'$.id')=b.board AND json_extract(i.value,'$.kind')='board' LIMIT 1) END boardName
       FROM design_recipients a JOIN design_updates n USING(job) LEFT JOIN board_notifications b USING(job)
@@ -72,8 +72,21 @@ export function installUpdateInbox(app, s, access) {
         user.id
       )
       .flatMap(({ board, boardName, note, job, isRead, ...row }) => {
-        if (board != null && boardName == null) return [];
-        const thread = /^comment:(\d+)(?::reply:(\d+))?$/.exec(job);
+        const thread = /^comment:(\d+)(?::reply:(\d+)|:notify:\d+:\d+)?$/.exec(job);
+        const requested = Boolean(thread && job.includes(':notify:'));
+        if (board != null && boardName == null) {
+          if (!requested) return [];
+          const partial = s.one(
+            `SELECT a.key,i.value->>'boardName' AS name FROM releases r
+            JOIN assets a ON a.doc=r.doc AND a.id=? JOIN json_each(r.items) i
+            WHERE r.id=? AND i.value->>'kind'='slice' AND i.value->>'board'=a.key LIMIT 1`,
+            board,
+            row.release
+          );
+          if (!partial) return [];
+          board = `slices:${partial.key}`;
+          boardName = partial.name || `画板 ${partial.key}`;
+        }
         const notification = {
           ...row,
           job,
@@ -83,6 +96,7 @@ export function installUpdateInbox(app, s, access) {
         };
         if (board != null) Object.assign(notification, { board, boardName, note });
         if (thread) notification.commentId = Number(thread[1]);
+        if (requested) notification.commentNotification = true;
         if (thread?.[2]) notification.replyId = Number(thread[2]);
         return [notification];
       });

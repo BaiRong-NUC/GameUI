@@ -1,12 +1,10 @@
 import { api, button, close, el, handle, modal } from '../shared/ui.js';
-import { memberMentions } from './member-mentions.js';
 
 export function floatingCommentEditor({
   viewport,
   surface,
   board,
   endpoint,
-  members,
   position,
   enabled,
   done
@@ -16,7 +14,7 @@ export function floatingCommentEditor({
   const text = el('textarea');
   text.maxLength = 1500;
   text.required = true;
-  text.placeholder = '写下评论，@ 团队成员';
+  text.placeholder = '写下评论';
   text.setAttribute('aria-label', '评论内容');
   const cancel = button('取消', () => discard(() => done(false)));
   const send = el('button', '确认', 'comment-submit');
@@ -24,7 +22,7 @@ export function floatingCommentEditor({
   send.setAttribute('aria-label', '发送评论');
   const actions = el('div', null, 'comment-editor-actions');
   actions.append(cancel, send);
-  form.append(title, text, memberMentions(text, members, 'comment-mention-list'), actions);
+  form.append(title, text, actions);
   form.hidden = true;
   viewport.append(form);
   const mark = el('i', null, 'comment-draft');
@@ -242,14 +240,15 @@ export function floatingCommentEditor({
     if (saving || !draft || !text.value.trim()) return;
     saving = text.readOnly = send.disabled = cancel.disabled = true;
     try {
-      await api(endpoint, {
+      const comment = await api(endpoint, {
         ...(board.partial ? { boardKey: board.key } : { board: board.id }),
         ...draft,
-        body: text.value.trim()
+        body: text.value.trim(),
+        notifyMentions: false
       });
       reset();
       saving = false;
-      if (form.isConnected) await done(true);
+      if (form.isConnected) await done(comment.id);
     } finally {
       saving = text.readOnly = cancel.disabled = false;
       send.disabled = !text.value.trim();

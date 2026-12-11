@@ -211,9 +211,10 @@ export function boardComments({
         render();
       }
     },
-    showNew() {
+    showNew(id) {
       author.value = '';
       threads?.showNew();
+      linkedComment = { id };
       render();
     },
     destroy: () => threads?.destroy()

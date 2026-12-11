@@ -109,6 +109,36 @@ test('交付标注评论删除权限', async (t) => {
   });
   const recent = await post('author', current, '新版作者标注');
   const inbox = (user) => request(user, 'GET', '/me/design-updates');
+  await t.test('评论通知限当前交付和项目成员，选人、全员和重试按收件人去重', async () => {
+    const id = await post('author', current, '请检查切图尺寸');
+    const path = `${comments(current)}/${id}`;
+    const notify = (recipients, status = 200) =>
+      request('author', 'POST', path + '/notify', { recipients }, status);
+    await notify([peer.id, -1], 400);
+    await notify([author.id], 400);
+    await notify([], 400);
+    await request(
+      'author',
+      'POST',
+      `${comments(first.id)}/${id}/notify`,
+      { recipients: 'all' },
+      404
+    );
+    assert.deepEqual(await inbox('peer'), []);
+    assert.deepEqual(await notify([peer.id, peer.id]), { sent: 1 });
+    const [item] = await inbox('peer');
+    assert.equal(item.commentNotification, true);
+    assert.equal(item.commentId, id);
+    await request('peer', 'DELETE', '/me/design-updates/' + encodeURIComponent(item.job));
+    assert.deepEqual(await notify('all'), { sent: 1 });
+    assert.deepEqual(await notify('all'), { sent: 0 });
+    assert.deepEqual(await inbox('peer'), []);
+    assert.deepEqual(await inbox('author'), []);
+    await request('author', 'PATCH', path, { body: '请检查尺寸和颜色' });
+    assert.equal((await inbox('admin'))[0].note, '请检查尺寸和颜色');
+    await remove('author', current, id);
+    assert.deepEqual(await inbox('admin'), []);
+  });
   await t.test('个人删除未读通知后，评论、其他收件人和后续回复均可正常查看', async () => {
     const body = '请 @author 和 @peer 查看';
     const id = await post('admin', first.id, body);

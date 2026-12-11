@@ -426,7 +426,10 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
       await page.locator('.surface').click({ position: { x: 20, y: 20 } });
       await page.getByRole('textbox', { name: '评论内容' }).fill('首页图标稍微上移');
       await page.getByRole('button', { name: '发送评论' }).click();
-      await page.getByText('首页图标稍微上移', { exact: true }).waitFor();
+      await page
+        .locator('.comment-bubble')
+        .getByText('首页图标稍微上移', { exact: true })
+        .waitFor();
     } else {
       await openReviewPanel(page, '检查与编辑');
       await page.getByRole('button', { name: '紧贴切图 · 商城图标' }).click();

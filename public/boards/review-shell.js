@@ -401,6 +401,8 @@ export function reviewShell(
     linkedComment: linkedComment ? { id: linkedComment, reply: Number(query.get('reply')) } : null,
     threads: reviewThreads({
       endpoint,
+      projectId: project.id,
+      currentUserId: user.id,
       viewport,
       surface,
       canComment,
@@ -444,17 +446,16 @@ export function reviewShell(
     surface,
     board,
     endpoint,
-    members,
     position,
     enabled: () => canComment && drawing && !view.isPanning(),
-    async done(saved) {
-      setMode(saved ? 'comments' : mode);
+    async done(commentId) {
+      setMode(commentId ? 'comments' : mode);
       buttons.get('mark')?.focus({ preventScroll: true });
-      if (saved) {
+      if (commentId) {
         pins.hidden = false;
         localStorage.setItem(`${commentPrefs}.hidden`, false);
         updateVisibility(buttons.get('visibility'));
-        comments.showNew();
+        comments.showNew(commentId);
         await comments.refresh();
       }
     }

@@ -62,7 +62,9 @@ export function commentActions(
       try {
         await api(
           `${endpoint}/${comment.id}`,
-          editing ? { body: input.value.trim(), previous: comment.body } : null,
+          editing
+            ? { body: input.value.trim(), previous: comment.body, notifyMentions: false }
+            : null,
           editing ? 'PATCH' : 'DELETE'
         );
         if (dialog.open && body.contains(form)) close();
