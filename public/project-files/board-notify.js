@@ -30,7 +30,7 @@ export async function notifyBoardMembers(project, doc, board) {
     return;
   }
   if (!active()) return;
-  if (!roster.permissions.includes('comment')) {
+  if (!roster.permissions.includes('notify')) {
     loading.textContent = '当前角色没有发送画板通知的权限。';
     return;
   }

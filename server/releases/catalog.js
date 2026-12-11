@@ -1,6 +1,8 @@
 import { assetVersions } from '../assets/versions.js';
 import { canManageDesign, documentAccess } from '../documents/documents.js';
 import { reject } from '../infra/storage.js';
+import { capabilities } from '../identity/auth.js';
+import { canDownloadSlices } from '../../public/shared/delivery-slices.js';
 
 export function itemFor(row, id) {
   const item = row.items.find((i) => i.id === Number(id));
@@ -41,10 +43,16 @@ export function catalog(s, access) {
   const latest = (doc) => s.one(select + 'WHERE r.doc=? ORDER BY r.number DESC LIMIT 1', doc);
   const document = documentAccess(s, access);
   const { version, hash, file } = assetVersions(s);
+  function releaseAccess(req, row, action) {
+    const result = document(req, row.doc, action);
+    if (action === 'slice' && !canDownloadSlices(capabilities[result.role], row))
+      reject(403, '研发只能下载已发布版本的切图');
+    return result;
+  }
   function readRelease(req, id, action = 'preview') {
     const row = s.one(select + 'WHERE r.id=?', id);
     if (!row) reject(404, '交付版本不存在');
-    const { doc, role } = document(req, row.doc, action);
+    const { doc, role } = releaseAccess(req, row, action);
     return { row: { ...row, items: JSON.parse(row.items) }, doc, role };
   }
   function managedRelease(req, id, verb) {
@@ -115,6 +123,7 @@ export function catalog(s, access) {
     latest,
     describe,
     document,
+    releaseAccess,
     readRelease,
     release: (req, id, action) => readRelease(req, id, action).row,
     managedRelease,

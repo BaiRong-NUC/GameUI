@@ -83,9 +83,9 @@ export function sliceInspection({
     markedOnly
   );
   const footer = el('div', null, 'inspector-footer');
-  if (!board.partial && permissions.includes('slice')) {
+  if (!board.partial) {
     boardPacks(footer, row, board, permissions);
-    footer.append(unityExport);
+    if (permissions.includes('source')) footer.append(unityExport);
   }
   footer.hidden = !footer.childElementCount;
   function inspect(index) {

@@ -151,6 +151,21 @@ test('项目邀请 → PS 导入 → 按素材去重 → 确认交付 → 历史
     await request(role, `/releases/${v2.id}/assets/${board.id}/preview`, undefined, 200, true);
     const history = await request(role, `/releases/${v2.id}/assets/${a.id}/history`);
     assert.equal(history[0].release, v2.id);
+    assert.equal(history[0].downloadRelease, null);
+    assert.equal(history[1].downloadRelease, role === 'developer' ? rid : null);
+    const retained = slices.find((item) => item.id !== a.id);
+    const [sameBytes] = await request(role, `/releases/${v2.id}/assets/${retained.id}/history`);
+    assert.equal(sameBytes.release, v2.id);
+    assert.equal(sameBytes.downloadRelease, role === 'developer' ? rid : null);
+    assert.equal(sameBytes.downloadable, role === 'developer');
+    const { id } = await request(
+      role,
+      `/releases/${v2.id}/comments`,
+      { board: board.id, x: 1, y: 1, body: '核对草稿' },
+      201
+    );
+    await request(role, `/releases/${v2.id}/comments/${id}/replies`, { body: '已核对' }, 201);
+    await request(role, `/releases/${v2.id}/comments/${id}`, undefined, 200, false, 'DELETE');
   }
   assert.deepEqual(
     secondRow.summary.changed.map((i) => i.id),
@@ -160,7 +175,7 @@ test('项目邀请 → PS 导入 → 按素材去重 → 确认交付 → 历史
   const nums = secondRow.items.filter((i) => i.kind === 'slice').map((i) => i.number);
   assert.deepEqual(nums.sort(), [1, 1, 1, 2]);
   for (const url of [`/releases/${v2.id}/slices.zip`, `/releases/${v2.id}/assets/${a.id}/file`]) {
-    await request('developer', url, undefined, 200, true);
+    await request('developer', url, undefined, 403);
     await request('viewer', url, undefined, 403);
   }
   await request('designer', `/releases/${v2.id}/confirm`, {});
@@ -237,7 +252,7 @@ test('项目邀请 → PS 导入 → 按素材去重 → 确认交付 → 历史
     h: 20,
     body: '请核对导航标记在地图中的位置'
   };
-  await request('viewer', `/releases/${v2.id}/comments`, comment, 403);
+  await request('viewer', `/releases/${v2.id}/comments`, comment, 201);
   await request('developer', `/releases/${v2.id}/comments`, comment, 201);
   await request(
     'designer',

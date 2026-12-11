@@ -67,6 +67,14 @@ export async function checkCorrections({
   const pr = await artist('/releases/' + packed.id),
     pkg = pr.items.find((i) => i.kind === 'board').packs[0];
   const route = boardRoute(packed.id) + '/packs/' + pkg.id;
+  for (const url of [
+    route,
+    route + '/download',
+    route + '/files/0',
+    boardRoute(packed.id) + '/unity.zip'
+  ])
+    await dev(url, undefined, 403);
+  await artist(`/releases/${packed.id}/confirm`, {});
   await dev(boardRoute(rasterRow.id) + '/packs/' + pkg.id, undefined, 404);
   await request('viewer', route + '/download', undefined, 403);
   const entries = await dev(route),
@@ -81,17 +89,14 @@ export async function checkCorrections({
     2
   );
   await dev(route + '/download?ids=999', undefined, 400);
-  for (const [role, rid, b] of [
-    ['designer', firstRow.id, board],
-    ['developer', firstRow.id, board],
-    ['developer', packed.id, img]
+  for (const [rid, b] of [
+    [firstRow.id, board],
+    [packed.id, img]
   ]) {
-    const zip = unzipSync(
-      await request(role, boardRoute(rid, b.id) + '/unity.zip', undefined, 200, true)
-    );
+    const zip = unzipSync(await artist(boardRoute(rid, b.id) + '/unity.zip', undefined, 200, true));
     const manifest = JSON.parse(strFromU8(zip['manifest.json']));
     assert.deepEqual(manifest.canvas, { width: b.width, height: b.height });
-    assert.equal(!!zip['design.png'], role === 'designer');
+    assert.ok(zip['design.png']);
     assert.ok(zip[manifest.design]);
     assert.equal(new Set(manifest.elements.map((e) => e.id)).size, manifest.elements.length);
     for (const e of manifest.elements) {
@@ -119,7 +124,7 @@ export async function checkCorrections({
     }
   }
   await request('viewer', boardRoute(packed.id) + '/unity.zip', undefined, 403);
-  await artist(`/releases/${packed.id}/confirm`, {});
+  await dev(boardRoute(packed.id) + '/unity.zip', undefined, 403);
   const replacement = new FormData();
   replacement.set('base', packed.id);
   replacement.set('doc', pr.doc);
@@ -255,7 +260,7 @@ export async function checkCorrections({
   await artist(`/releases/${first.id}/confirm`, {});
   const directBoard = original.items.find((i) => i.kind === 'board');
   const directZip = unzipSync(
-    await dev(boardRoute(first.id, directBoard.id) + '/unity.zip', undefined, 200, true)
+    await artist(boardRoute(first.id, directBoard.id) + '/unity.zip', undefined, 200, true)
   );
   const directLayout = JSON.parse(strFromU8(directZip['manifest.json']));
   assert.deepEqual(

@@ -1,8 +1,9 @@
 import { apiUrl, api, el, button, link, input, field, modal } from '../shared/ui.js';
+import { canDownloadSlices } from '../shared/delivery-slices.js';
 
 export function boardPacks(parent, row, board, permissions) {
   const base = `/releases/${row.id}/boards/${board.id}/packs`;
-  if (!permissions.includes('slice')) return;
+  if (!canDownloadSlices(permissions, row)) return;
   for (const pack of board.packs ?? [])
     parent.append(
       button(`${pack.name}（${pack.count} 张）`, async () => {

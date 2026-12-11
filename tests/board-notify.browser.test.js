@@ -61,17 +61,20 @@ test('指定成员的画板通知、草稿共享、去重和收件箱直达', as
     (await admin.request.get('/api' + base + '/documents?canvas=1')).json();
   let [doc] = await listDocs();
   const board = doc.boards.find((b) => b.name === 'B');
-  await t.test('草稿页向研发提供切图包下载，访客只读', async () => {
+  await t.test('研发和访客可以在草稿画板评论，不能下载或修改草稿', async () => {
     for (const member of [dev, viewer]) {
       const page = await member.who.newPage();
       await page.goto(`/?project=${project.id}&doc=${doc.id}&version=${release.id}&tab=compare`);
       await page.locator('.release-meta .draft').waitFor();
       const link = page.getByRole('link', { name: '下载草稿 V1 切图包' });
-      if (member === dev) {
-        const [download] = await Promise.all([page.waitForEvent('download'), link.click()]);
-        assert.equal(await download.failure(), null);
-      } else assert.equal(await link.count(), 0);
+      assert.equal(await link.count(), 0);
       assert.equal(await page.getByRole('button', { name: '更多草稿操作' }).count(), 0);
+      await page.goto(
+        `/?project=${project.id}&doc=${doc.id}&version=${release.id}&board=${board.id}`
+      );
+      await page.getByRole('button', { name: '添加评论 (N)' }).waitFor();
+      await page.getByRole('button', { name: '切图预览' }).click();
+      assert.equal(await page.locator('.review-slices a[download]').count(), 0);
       await page.close();
     }
   });

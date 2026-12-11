@@ -27,9 +27,14 @@ const roles = [
     roleName.developer,
     projectBoards,
     '查看图层尺寸、标注和版本记录，可评论和回复。设计内容只读。',
-    '切图和切图包、Unity 布局'
+    '已发布版本的切图和切图包'
   ],
-  [`${roleName.viewer}（游客）`, projectBoards, '预览画板，查看标注和已有评论。', '仅预览']
+  [
+    `${roleName.viewer}（游客）`,
+    projectBoards,
+    '查看标注，可评论和回复。设计内容只读。',
+    '无下载权限'
+  ]
 ];
 
 export function roleGuide() {
@@ -59,7 +64,7 @@ export function roleGuide() {
     el('summary', title),
     table,
     el('p', '美术、研发和游客都可以兼任项目管理员，在获任命的项目内按项目管理员权限操作。'),
-    el('p', '工作台管理员、该项目的项目管理员和仍能打开该版本的原提交人，可以重命名或删除该版本。'),
+    el('p', '工作台管理员、该项目的项目管理员和提交该版本的美术，可以重命名或删除该版本。'),
     el(
       'p',
       '所有登录成员都能查看数据大屏。同一项目的成员在项目库看到相同的文件数、存储占用、版本分支数和交付版本数。'

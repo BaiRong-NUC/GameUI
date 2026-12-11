@@ -2,7 +2,7 @@ import { signature } from '../identity/signature.js';
 import { apiUrl, api, el, button, link, modal, time, image, select } from '../shared/ui.js';
 import { assetUrl, standaloneImage, archiveBoard, archivePreview } from './asset-info.js';
 import { boardPacks } from '../releases/packs.js';
-import { deliverySlices } from '../shared/delivery-slices.js';
+import { canDownloadSlices, deliverySlices } from '../shared/delivery-slices.js';
 
 function assetCard(row, item, permissions, change, onPick, openSlice, picked = false) {
   const slice = item.kind === 'slice';
@@ -32,7 +32,9 @@ function assetCard(row, item, permissions, change, onPick, openSlice, picked = f
   const editable = slice ? item : standaloneImage(row);
   if (editable && openSlice) tools.append(button('编辑切图', () => openSlice(editable)));
   tools.append(button('版本记录', () => history(row, item, permissions)));
-  if ((!slice || !item.hidden) && permissions.includes(slice ? 'slice' : 'source')) {
+  if (
+    slice ? !item.hidden && canDownloadSlices(permissions, row) : permissions.includes('source')
+  ) {
     tools.append(link('下载', assetUrl(row.id, item.id, 'file')));
     if (slice) {
       const checkbox = el('input');
@@ -62,7 +64,7 @@ export function assetView(parent, row, boards, permissions, versionPicker, openS
       section.append(assetCard(row, source, permissions, changes.get(source.id) ?? 'retained'));
     parent.append(section);
   }
-  const canExport = permissions.includes('slice');
+  const canExport = canDownloadSlices(permissions, row);
   const header = el('header', null, 'asset-heading');
   const title = el('div');
   title.append(
@@ -208,11 +210,9 @@ export async function history(row, i, permissions) {
     );
     const info = el('div');
     info.append(el('p', v.note), el('p', v.path, 'mono'));
-    if (
-      !(i.kind === 'slice' && (v.hidden || v.downloadable === false)) &&
-      permissions.includes(i.kind === 'slice' ? 'slice' : 'source')
-    )
-      info.append(link('下载此版本', assetUrl(v.release, i.id, 'file')));
+    const downloadRelease =
+      i.kind === 'slice' ? v.downloadRelease : permissions.includes('source') && v.release;
+    if (downloadRelease) info.append(link('下载此版本', assetUrl(downloadRelease, i.id, 'file')));
     const preview = el('div', null, 'asset-preview');
     if (i.kind === 'archive') archivePreview(preview, v.release, v.cover);
     else if (v.hasPreview !== false) {

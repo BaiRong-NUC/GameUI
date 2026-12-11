@@ -273,7 +273,7 @@ test('交付标注评论删除权限', async (t) => {
       'POST',
       `${comments(first.id)}/${keep}/replies`,
       { body: '访客回复' },
-      403
+      201
     );
     await request('author', 'PUT', `${comments(current)}/${recent}/read`, { read: true });
     assert.deepEqual(await list('author', first.id), existing);

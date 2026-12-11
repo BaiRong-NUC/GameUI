@@ -1,3 +1,9 @@
+export function canDownloadSlices(permissions, release) {
+  return (
+    permissions.includes('slice') && (Boolean(release.confirmed) || permissions.includes('upload'))
+  );
+}
+
 // Older packages explicitly listed the PNGs to deliver. Photoshop board imports
 // also store PNGs for layer inspection, so only their marked sprites are downloads.
 export function deliverySlices(items) {

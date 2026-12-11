@@ -35,14 +35,14 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
   await dev.reload();
   await openReviewPanel(dev, '检查与编辑');
   const [unity] = await Promise.all([
-    dev.waitForEvent('download'),
-    dev.getByRole('link', { name: '导出 Unity 布局' }).click()
+    artist.waitForEvent('download'),
+    artist.getByRole('link', { name: '导出 Unity 布局' }).click()
   ]);
   const exported = path.join(dir, 'Unity布局.zip');
   await unity.saveAs(exported);
   const zip = unzipSync(fs.readFileSync(exported));
-  assert.equal(JSON.parse(strFromU8(zip['manifest.json'])).design, 'preview.webp');
-  assert.ok(!zip['design.png']);
+  assert.equal(JSON.parse(strFromU8(zip['manifest.json'])).design, 'design.png');
+  assert.ok(zip['design.png']);
   if (files.source) {
     const previousDocument = new URL(artist.url()).searchParams.get('doc');
     await openLegacyImport(artist, 'new');
@@ -85,7 +85,7 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
   await click(admin, '设置');
   await click(admin, '邀请成员');
   await admin.getByRole('dialog').getByRole('radio', { name: '研发' }).check();
-  await admin.getByRole('dialog').getByText('查看草稿和已发布画板，下载切图').waitFor();
+  await admin.getByRole('dialog').getByText('查看和评论画板，可下载已发布版本的切图').waitFor();
   await admin.getByRole('dialog').screenshot({ path: path.join(dir, 'project-invite.png') });
   await click(admin, '生成邀请链接');
   const url = await admin.getByLabel('邀请链接').inputValue();

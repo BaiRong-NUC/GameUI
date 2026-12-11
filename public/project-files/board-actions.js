@@ -349,7 +349,7 @@ export function boardActions({
         commands,
         '通知项目成员',
         () => notifyBoardMembers(project, doc, board),
-        project.permissions.includes('comment') && ids.length === 1
+        project.permissions.includes('notify') && ids.length === 1
       );
       commands.append(el('hr'));
       item(commands, '复制', () => copy(ids), allowed(ids, 'copy'), `${modifier} C`);

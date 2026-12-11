@@ -19,7 +19,7 @@ export function installBoardNotifications(app, s, catalog) {
     const ids = [...new Set(recipients)].sort((a, b) => a - b);
     const job = `board:${req.user.id}:${requestId}`;
     s.transaction(() => {
-      const { row, doc: document, role } = catalog.readRelease(req, release, 'comment');
+      const { row, doc: document, role } = catalog.readRelease(req, release, 'notify');
       if (document.id !== doc || document.pid !== Number(req.params.pid))
         reject(404, '画板不属于此设计文件或项目');
       if (itemFor(row, board).kind !== 'board') reject(400, '请选择画板');

@@ -7,7 +7,7 @@ import { confirmDelivery } from '../releases/confirm.js';
 import { canRemoveRelease, removeReleaseButton } from '../releases/release-removal.js';
 import { assetView } from '../assets/assets.js';
 import { sliceEditor } from '../assets/slice-editor.js';
-import { deliverySlices } from '../shared/delivery-slices.js';
+import { canDownloadSlices, deliverySlices } from '../shared/delivery-slices.js';
 import { loadingState, loadFailure } from '../shared/loading.js';
 
 const panels = { assets: '源稿与素材', compare: '版本比较' };
@@ -134,7 +134,7 @@ export function reviewFile(root, context) {
     }
     if (
       tab !== 'assets' &&
-      perms.includes('slice') &&
+      canDownloadSlices(perms, row) &&
       deliverySlices(row.items).some((item) => !item.hidden)
     )
       actions.append(

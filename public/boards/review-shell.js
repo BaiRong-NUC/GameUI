@@ -8,7 +8,7 @@ import { createCanvasView } from './canvas-view.js';
 import { paneDivider } from './pane-divider.js';
 import { reviewProperties } from './review-properties.js';
 import { reviewHitTest } from './review-hit.js';
-import { deliverySlices } from '../shared/delivery-slices.js';
+import { canDownloadSlices, deliverySlices } from '../shared/delivery-slices.js';
 import { measureRegion } from './review-measure.js';
 import { reviewSlices, reviewSliceProperties } from './review-slices.js';
 import { paintPartialBoard, sliceInspection } from './slice-inspection.js';
@@ -283,13 +283,14 @@ export function reviewShell(
   }
   const archive = row.items.find((i) => i.kind === 'archive');
   const nativePsd = board.reviewMarkedOnly;
+  const canDownload = canDownloadSlices(project.permissions, row);
   const boardSlices = row.items.filter((i) => i.kind === 'slice' && i.board === board.key);
   const properties = reviewProperties(board, measure, {
     sliceProperties: (layer) =>
       reviewSliceProperties(
         row,
         boardSlices.find((s) => s.id === layer.id),
-        project.permissions.includes('slice'),
+        canDownload,
         () => {
           sliceTab = 'slices';
           setMode('slices');
@@ -310,15 +311,19 @@ export function reviewShell(
   const downloads = reviewSlices(
     row,
     slices,
-    project.permissions.includes('slice'),
+    canDownload,
     sliceBoxes,
     position,
     board.layers?.filter((item) => item.missingMarkedSlice && !item.hidden)
   );
   const slicePanel = el('section', null, 'slice-workspace');
   const switcher = el('div', null, 'slice-tabs');
-  const downloadsTab = button('下载切图', () => selectSliceTab('slices'));
-  const inspectorTab = button('检查与编辑', () => selectSliceTab('layers'));
+  const downloadsTab = button(canDownload ? '下载切图' : '查看切图', () =>
+    selectSliceTab('slices')
+  );
+  const inspectorTab = button(openSlice ? '检查与编辑' : '图层检查', () =>
+    selectSliceTab('layers')
+  );
   switcher.append(downloadsTab, inspectorTab);
   slicePanel.append(switcher, downloads);
   let inspection,
@@ -465,7 +470,7 @@ export function reviewShell(
     ['comments', '评论列表'],
     ['mark', '添加评论 (N)'],
     ['visibility', '隐藏评论'],
-    ['slices', '切图下载'],
+    ['slices', canDownload ? '切图下载' : '切图预览'],
     ['loupe', '吸管']
   ]) {
     if ((key === 'mark' && !canComment) || (key === 'loupe' && !lens)) continue;

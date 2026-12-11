@@ -3,7 +3,7 @@ import { matchExtension, storedExtensions } from '../imports/source-name.js';
 import { reject } from '../infra/storage.js';
 import { itemFor } from '../releases/catalog.js';
 import { fillLegacyBoardFrames } from '../releases/partial-boards.js';
-import { deliverySlices } from '../../public/shared/delivery-slices.js';
+import { canDownloadSlices, deliverySlices } from '../../public/shared/delivery-slices.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { openImage } from '../infra/image.js';
@@ -84,7 +84,7 @@ export function installAssetDownloads(app, s, c) {
   app.get('/api/releases/:id/assets/:aid/file', async (req, res) => {
     const row = c.release(req, req.params.id),
       item = itemFor(row, req.params.aid);
-    c.document(req, row.doc, item.kind === 'slice' ? 'slice' : 'source');
+    c.releaseAccess(req, row, item.kind === 'slice' ? 'slice' : 'source');
     if (item.kind === 'slice') {
       if (item.hidden) reject(400, '隐藏图层不参与导出');
       await fillLegacyBoardFrames(s, row.items);
@@ -212,17 +212,29 @@ export function installAssetDownloads(app, s, c) {
     zip.end();
   });
   app.get('/api/releases/:id/assets/:aid/history', async (req, res) => {
-    const row = c.release(req, req.params.id),
-      item = itemFor(row, req.params.aid);
+    const { row, role } = c.readRelease(req, req.params.id);
+    const item = itemFor(row, req.params.aid);
     const rows = s.all(c.select + 'WHERE r.doc=? ORDER BY r.number DESC', row.doc);
-    const history = [];
-    const seen = new Set();
+    const versions = new Map();
     for (const r of rows) {
       const items = JSON.parse(r.items);
       const i = items.find((i) => i.id === item.id);
-      if (!i || seen.has(i.version)) continue;
-      seen.add(i.version);
-      if (i.kind === 'slice') await fillLegacyBoardFrames(s, items);
+      if (!i) continue;
+      const previous = versions.get(i.version);
+      if (previous && (i.kind !== 'slice' || previous.downloadRelease)) continue;
+      // Reused slice bytes can have a published download even when the newest snapshot is a draft.
+      let downloadRelease = null;
+      if (i.kind === 'slice' && !i.hidden && canDownloadSlices(capabilities[role], r)) {
+        await fillLegacyBoardFrames(s, items);
+        if (deliverySlices(items).includes(i)) downloadRelease = r.id;
+      }
+      if (previous) {
+        if (downloadRelease) {
+          previous.downloadRelease = downloadRelease;
+          previous.downloadable = true;
+        }
+        continue;
+      }
       const v = s.one(
         'SELECT v.number,v.created,v.note,u.name author,u.removed AS authorRemoved FROM versions v JOIN users u ON u.id=v.author WHERE v.id=?',
         i.version
@@ -234,17 +246,17 @@ export function installAssetDownloads(app, s, c) {
             b.kind === 'board' &&
             (i.coverBoard === undefined ? !i.documentId : b.key === i.coverBoard)
         );
-      history.push({
+      versions.set(i.version, {
         ...(cover && { cover: { id: cover.id, name: cover.name } }),
         ...v,
         release: r.id,
         releaseNumber: r.number,
         path: i.path,
-        ...(i.kind === 'slice' && { downloadable: !i.hidden && deliverySlices(items).includes(i) }),
+        ...(i.kind === 'slice' && { downloadable: Boolean(downloadRelease), downloadRelease }),
         hidden: !!i.hidden,
         hasPreview: !['archive', 'source'].includes(i.kind) || !!i.hasPreview
       });
     }
-    res.json(history);
+    res.json([...versions.values()]);
   });
 }

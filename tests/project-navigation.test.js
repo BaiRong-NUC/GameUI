@@ -644,7 +644,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
       .getByRole('row')
       .filter({ has: rootPage.getByRole('rowheader', { name: '研发' }) });
     assert.match(await developer.textContent(), /草稿和已发布画板/);
-    assert.match(await developer.textContent(), /切图和切图包、Unity 布局/);
+    assert.match(await developer.textContent(), /已发布版本的切图和切图包/);
     await shot(rootPage, size + '-role-guide');
     await guide.press('Enter');
     await table.waitFor({ state: 'hidden' });

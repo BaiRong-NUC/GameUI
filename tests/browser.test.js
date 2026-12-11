@@ -134,7 +134,7 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
     .first();
   await layer.click();
   assert.equal(await layer.getAttribute('aria-pressed'), 'true');
-  await dev.locator('.inspector-footer').getByRole('link', { name: '导出 Unity 布局' }).waitFor();
+  assert.equal(await dev.getByRole('link', { name: '导出 Unity 布局' }).count(), 0);
   await dev.locator('.props dd').first().waitFor();
   await click(dev, '添加评论 (N)');
   await surface.click({ position: { x: 20, y: 20 } });

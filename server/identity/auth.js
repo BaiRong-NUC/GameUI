@@ -25,10 +25,20 @@ function pluginRoute(req) {
   );
 }
 export const capabilities = {
-  owner: ['preview', 'slice', 'source', 'upload', 'confirm', 'invite', 'comment', 'rename'],
-  designer: ['preview', 'slice', 'source', 'upload', 'confirm', 'comment'],
-  developer: ['preview', 'slice', 'comment'],
-  viewer: ['preview']
+  owner: [
+    'preview',
+    'slice',
+    'source',
+    'upload',
+    'confirm',
+    'invite',
+    'comment',
+    'notify',
+    'rename'
+  ],
+  designer: ['preview', 'slice', 'source', 'upload', 'confirm', 'comment', 'notify'],
+  developer: ['preview', 'slice', 'comment', 'notify'],
+  viewer: ['preview', 'comment']
 };
 function passwordHash(password) {
   if (typeof password !== 'string' || !password.length) reject(400, '请输入密码');
