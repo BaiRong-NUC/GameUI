@@ -1,6 +1,7 @@
 import { canvasPng } from '../assets/canvas.js';
 import { checkDraftAnnotations, saveDraft } from './edit-draft.js';
 import { checkPluginDestination, importGroup } from '../documents/groups.js';
+import { checkBoardTarget, installBoardIdentity, readBoardIdentity } from './board-identity.js';
 import { createDocument } from '../documents/documents.js';
 import { safePath } from '../assets/asset-path.js';
 import { applyBoardScales } from './design-scale.js';
@@ -13,6 +14,7 @@ import { standaloneCache, deliveryDigest } from './parse-cache.js';
 import { installSourceReuse, restoreUpload } from './source-reuse.js';
 import { pluginImageHashes, restorePluginZip } from './plugin-delta.js';
 import { collect } from '../releases/release-removal.js';
+import { differences } from '../releases/catalog.js';
 import { recordStorageWrites } from '../releases/storage-usage.js';
 import { reject, text, digest } from '../infra/storage.js';
 import { checkImportScope, outsideBoardMove, outsideBoards } from './import-scope.js';
@@ -27,7 +29,8 @@ function importedItems(
   note,
   historical,
   writes,
-  directPsd
+  directPsd,
+  matchBoardContent
 ) {
   const items = [],
     ids = new Set(),
@@ -103,12 +106,18 @@ function importedItems(
   }
   const archiveItem = previous.find((i) => i.kind === 'archive');
   const replacedSlices = new Set();
-  if (parsed.documentId && archiveItem && archiveItem.documentId !== parsed.documentId)
+  if (
+    parsed.documentId &&
+    archiveItem &&
+    archiveItem.documentId !== parsed.documentId &&
+    !(parsed.linkedLegacy && !archiveItem.documentId)
+  )
     reject(409, '交付包来自其他 Photoshop 文档');
   if (
     parsed.documentId &&
     prior &&
     !archiveItem &&
+    !parsed.linkedLegacy &&
     previous.some((i) => i.kind === 'source') &&
     previous.find((i) => i.kind === 'source').name !== parsed.document
   )
@@ -179,7 +188,7 @@ function importedItems(
       });
     else if (oldBoard) {
       ids.add('board:' + b.id);
-      items.push({ ...oldBoard, layers });
+      items.push({ ...oldBoard, name: b.name, layers });
     }
     for (const slice of b.slices) {
       const name = safePath(slice.path);
@@ -245,13 +254,6 @@ function importedItems(
     const old = previous.find((i) => i.kind === 'source');
     if (old) items.push(old);
   }
-  if (parsed.zip)
-    put('archive', 'delivery', parsed.zip, {
-      name: parsed.document + '.zip',
-      path: parsed.document + '.zip',
-      documentId: parsed.documentId,
-      coverBoard: parsed.coverBoard
-    });
   if (selectedBoards) {
     for (const old of previous) {
       if (old.kind === 'source' || old.kind === 'archive' || ids.has(old.kind + ':' + old.key))
@@ -260,7 +262,12 @@ function importedItems(
       if (parsed.scope === 'layers' || outsideBoards(old, selectedBoards)) {
         if (old.kind === 'slice' && paths.has(old.path.toLowerCase()))
           reject(409, '新切图路径与保留画板的切图重名');
-        items.push(old);
+        // A manual link for one legacy board cannot establish the origin of its siblings.
+        items.push(
+          parsed.linkedLegacy && !archiveItem?.documentId && outsideBoards(old, selectedBoards)
+            ? { ...old, sourceUnverified: true }
+            : old
+        );
       }
     }
   }
@@ -273,9 +280,30 @@ function importedItems(
         item.packs = oldBoards.get(item.version);
   }
   applyBoardScales(items, previous, parsed);
-  return items;
+  if (parsed.zip) {
+    // ZIP timestamps and manifest serialization can change on an identical export.
+    if (
+      matchBoardContent &&
+      archiveItem &&
+      !Object.values(
+        differences(
+          previous.filter((i) => i.kind !== 'archive'),
+          items
+        )
+      ).some((list) => list.length)
+    )
+      return { items: previous, unchanged: true };
+    put('archive', 'delivery', parsed.zip, {
+      name: parsed.document + '.zip',
+      path: parsed.document + '.zip',
+      documentId: parsed.documentId,
+      coverBoard: parsed.coverBoard
+    });
+  }
+  return { items };
 }
 export function installImports(app, s, c, access) {
+  installBoardIdentity(app, s, access);
   s.run(
     'CREATE TABLE IF NOT EXISTS source_previews(version INTEGER PRIMARY KEY REFERENCES versions,hash TEXT NOT NULL)'
   );
@@ -315,6 +343,7 @@ export function createImporter(s, c, access) {
     const raster = req.body.format === 'image';
     const editing = req.body.editDraft === '1';
     const plugin = req.body.format === 'plugin';
+    const identity = plugin && readBoardIdentity(req.body);
     const existing = req.body.doc ? c.document(req, req.body.doc, 'upload').doc : null;
     if (existing && existing.pid !== Number(pid)) reject(404, '目标文件不在当前项目');
     function currentBase() {
@@ -412,6 +441,15 @@ export function createImporter(s, c, access) {
         );
       // Only validated native manifests have a documentId. The worker checks their scope.
       if (plugin && !parsed.documentId) reject(400, '直接投递需要 Photoshop 插件导出的交付包');
+      if (
+        identity &&
+        (parsed.documentId !== identity.sourceId ||
+          parsed.artboards.length !== 1 ||
+          parsed.artboards[0].id !== identity.layerKey ||
+          parsed.artboards[0].name.trim() !== req.body.documentName)
+      )
+        reject(409, '上传的画板与所选 PSD、图层或名称不一致，请重新发送');
+      if (identity && parsed.scope === 'full') parsed.scope = 'selected';
       if (parsed.documentId) parsed.zip = archive.buffer;
     }
     access(req, pid, 'upload');
@@ -461,6 +499,12 @@ export function createImporter(s, c, access) {
         : deliveryDigest(parsed, source ? (source.hash ?? digest(source.buffer)) : null, digest);
     function commit() {
       const role = access(req, pid, 'upload');
+      const target = identity && checkBoardTarget(s, pid, req.body, req.user.id, existing);
+      if (target) {
+        if (parsed.coverBoard === parsed.artboards[0].id) parsed.coverBoard = target.boardKey;
+        parsed.artboards[0].id = target.boardKey;
+        parsed.linkedLegacy = !target.sourceId;
+      }
       if (plugin)
         checkPluginDestination(
           s,
@@ -491,11 +535,13 @@ export function createImporter(s, c, access) {
       }
       const doc = existing?.id ?? createDocument(s, pid, documentName, targetGroup, req.user.id);
       const prior = currentBase();
-      if (editing) checkDraftAnnotations(s, prior.id, parsed);
+      const renamed = prior && target && target.sourceName !== parsed.artboards[0].name;
+      const updatingDraft = editing && !renamed;
+      if (updatingDraft) checkDraftAnnotations(s, prior.id, parsed);
       const historical = prior && req.body.head !== undefined && Number(req.body.head) !== prior.id;
       const writes = new Map();
-      const note = draftNote ?? (editing ? prior.note : '');
-      const items = importedItems(
+      const note = draftNote ?? (renamed ? '' : editing ? prior.note : '');
+      const { items, unchanged } = importedItems(
         s,
         c,
         doc,
@@ -504,11 +550,23 @@ export function createImporter(s, c, access) {
         prior,
         req.user.id,
         note,
-        historical || editing,
+        historical || editing || !!identity,
         writes,
-        photoshop
+        photoshop,
+        identity && !renamed
       );
-      const result = editing
+      if (identity) {
+        s.run(
+          `INSERT INTO photoshop_board_links(doc,boardKey,sourceId,layerKey) VALUES(?,?,?,?)
+          ON CONFLICT(doc,boardKey) DO NOTHING`,
+          doc,
+          parsed.artboards[0].id,
+          identity.sourceId,
+          identity.layerKey
+        );
+        if (unchanged) return { id: prior.id, doc, number: prior.number, duplicate: true };
+      }
+      const result = updatingDraft
         ? saveDraft(s, prior, note, items)
         : c.draft(
             doc,
@@ -519,7 +577,26 @@ export function createImporter(s, c, access) {
             historical ? prior.number : null,
             plugin && !!prior?.confirmed
           );
-      if (!result.duplicate) recordStorageWrites(s, result.id, writes, editing);
+      if (renamed) {
+        s.run(
+          'INSERT INTO photoshop_board_renames VALUES(?,?,?,?)',
+          result.id,
+          target.boardKey,
+          target.sourceName,
+          documentName
+        );
+        s.run(
+          'UPDATE canvas_board_metadata SET name=NULL WHERE doc=? AND boardKey=?',
+          doc,
+          target.boardKey
+        );
+        if (
+          target.fileName === target.sourceName &&
+          items.filter((i) => i.kind === 'board').length === 1
+        )
+          s.run('UPDATE documents SET name=? WHERE id=?', documentName, doc);
+      }
+      if (!result.duplicate) recordStorageWrites(s, result.id, writes, updatingDraft);
       if (!existing)
         s.run('INSERT INTO initial_imports VALUES(?,?,?,?)', pid, fingerprint, doc, result.id);
       if (
@@ -540,7 +617,7 @@ export function createImporter(s, c, access) {
         );
       return result;
     });
-    if (source || editing) collect(s);
+    if (source || (editing && !result.duplicate)) collect(s);
     return { ...result, warnings: parsed.warnings, ...(photoshop && { reusedParse }) };
   };
 }

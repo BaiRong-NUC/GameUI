@@ -413,6 +413,8 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
       )
     );
     entryLabel(entry, board.name, doc);
+    if (board.sourceArchive)
+      entry.title += ` · ${board.sourceArchive.replace(/\.zip$/i, '')} · PS 图层 #${board.sourceLayer ?? board.key}`;
     entry.title += '（双击定位）';
     const manage = el('button', '···', 'file-more');
     manage.type = 'button';

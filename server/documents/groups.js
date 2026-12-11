@@ -69,6 +69,7 @@ export function checkPluginDestination(s, pid, options, userId, doc) {
   if (doc && groupId === null && doc.creatorId !== userId) reject(403, '请选择自己的未分组文件');
   if (
     !doc &&
+    !options.layerKey &&
     options.documentName &&
     s.one(
       `SELECT id FROM documents WHERE pid=? AND groupId IS ? AND name=? COLLATE NOCASE

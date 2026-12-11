@@ -4,5 +4,5 @@ export function releaseName(release) {
 
 export function numberedReleaseName(release) {
   const number = `V${release.number}`;
-  return release.displayName ? `${number} · ${release.displayName}` : number;
+  return [number, release.displayName, release.boardRename].filter(Boolean).join(' · ');
 }

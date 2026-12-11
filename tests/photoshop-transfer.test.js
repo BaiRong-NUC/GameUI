@@ -833,6 +833,9 @@ async function uploadSession(jobReplies, { XMLHttpRequest, transfer, liveTargets
     './workspace-watch.js': () => () => {},
     photoshop: {
       action: {
+        batchPlay: async () => [
+          { XMPMetadataAsUTF8: '<xmpMM:DocumentID>fixture-psd</xmpMM:DocumentID>' }
+        ],
         addNotificationListener: (events, cb) =>
           events.forEach((event) => notifications.set(event, cb))
       },
@@ -867,6 +870,14 @@ async function uploadSession(jobReplies, { XMLHttpRequest, transfer, liveTargets
         return Response.json(liveTargets ? [{ id: 2, name: '项目', permissions: ['upload'] }] : []);
       if (url.endsWith('/groups')) return Response.json([]);
       if (url.endsWith('/documents')) return Response.json(projectFiles);
+      if (url.endsWith('/photoshop/targets'))
+        return Response.json(
+          JSON.parse(options.body).boards.map(({ layerKey }) => ({
+            layerKey,
+            exact: layerKey === '22',
+            choices: layerKey === '22' ? [{ doc: 7, asset: 12 }] : []
+          }))
+        );
       if (url.endsWith('/import/jobs'))
         return Response.json({ id: `job-${++sequence}`, token: 'ticket' });
       if (url.endsWith('/upload'))
@@ -884,7 +895,14 @@ async function uploadSession(jobReplies, { XMLHttpRequest, transfer, liveTargets
   const workbench = host.module.exports;
   modules['./workbench.js'] = liveTargets
     ? workbench
-    : { ...workbench, target: async () => ({ pid: 2, body: { name } }) };
+    : {
+        ...workbench,
+        boardTargets: async (_source, parts) => ({
+          location: { pid: 2 },
+          matches: parts.map(({ layerKey }) => ({ layerKey, choices: [] }))
+        }),
+        target: async () => ({ pid: 2, body: { name } })
+      };
   const panel = { document, require: host.require };
   runInNewContext(await fs.readFile('photoshop-panel/panel.js', 'utf8'), panel);
   const exportedScopes = [];
@@ -957,7 +975,7 @@ test('成功保存自动刷新一次，上传期间的保存会补刷，复制�
   assert.ok(requests.slice(before).every((req) => req.method === 'GET'));
 });
 
-test('多个画板分别按名投递，新画板建档、已有画板追加，失败的画板单独提示', async () => {
+test('多个同名画板分别按来源投递，新画板建档、已有画板追加，失败的画板单独提示', async () => {
   const replies = [
     () => [{ id: 'job-1', phase: 'parsing' }],
     () => [
@@ -985,7 +1003,7 @@ test('多个画板分别按名投递，新画板建档、已有画板追加，�
   assert.deepEqual(
     tickets.map(({ name, doc, base, documentName }) => [name, doc, base, documentName]),
     [
-      ['首页', 7, 9, undefined],
+      ['首页', 7, 9, '首页'],
       ['背包', undefined, undefined, '背包']
     ]
   );
@@ -994,9 +1012,22 @@ test('多个画板分别按名投递，新画板建档、已有画板追加，�
   assert.equal(el('export-progress').getAttribute('data-state'), 'error');
   assert.match(el('upload-detail').textContent, /背包.*画板数据无效/);
   doc.artboards[1].name = '首页';
+  replies.push(
+    () => [{ id: 'job-3', phase: 'done' }],
+    () => [{ id: 'job-4', phase: 'done' }]
+  );
   await send('selected', { documentId: doc.id, boardIds: [22, 23] });
-  assert.match(el('upload-detail').textContent, /多个「首页」/);
-  assert.equal(requests.filter((req) => req.url.endsWith('/import/jobs')).length, 2);
+  const sameName = requests
+    .filter((req) => req.url.endsWith('/import/jobs'))
+    .slice(2)
+    .map((req) => JSON.parse(req.body));
+  assert.deepEqual(
+    sameName.map((r) => [r.documentName, r.layerKey, r.targetBoard, r.newBoard]),
+    [
+      ['首页', '22', 12, false],
+      ['首页', '23', undefined, true]
+    ]
+  );
 });
 
 test('202 仅表示已接收，零切图和长文件名在解析、核对及完成后保留', async () => {

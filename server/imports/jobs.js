@@ -7,6 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import { stageDelivery } from './upload.js';
 import { pluginImageHashes } from './plugin-delta.js';
 import { checkPluginDestination } from '../documents/groups.js';
+import { checkBoardTarget, readBoardIdentity } from './board-identity.js';
 import { uploadRate } from '../../public/shared/upload-rate.js';
 
 export function installImportJobs(app, s, c, access, directory) {
@@ -119,6 +120,15 @@ export function installImportJobs(app, s, c, access, directory) {
     if (format === 'plugin') {
       if (req.body.documentName !== undefined)
         options.documentName = text(req.body.documentName, '设计文件名称');
+      const identity = readBoardIdentity(req.body);
+      if (identity) {
+        options.documentName = text(req.body.documentName, '画板名称');
+        Object.assign(options, identity, {
+          targetBoard: req.body.targetBoard,
+          newBoard: req.body.newBoard === true
+        });
+        checkBoardTarget(s, pid, options, req.user.id, doc);
+      }
       checkPluginDestination(s, pid, options, req.user.id, doc);
     }
     const reuse =

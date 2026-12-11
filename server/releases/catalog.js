@@ -34,7 +34,11 @@ export function differences(before, after) {
   return { added: added.map(label), changed: changed.map(label), removed: removed.map(label) };
 }
 export function catalog(s, access) {
-  const select = `SELECT r.*,u.name AS authorName,c.name AS confirmerName,u.removed AS authorRemoved,c.removed AS confirmerRemoved FROM releases r JOIN users u ON u.id=r.author LEFT JOIN users c ON c.id=r.confirmer `;
+  const superseded = `EXISTS(SELECT 1 FROM releases child JOIN photoshop_board_renames rename ON rename.release=child.id
+    WHERE child.doc=r.doc AND child.parentNumber=r.number)`;
+  const select = `SELECT r.*,u.name AS authorName,c.name AS confirmerName,u.removed AS authorRemoved,c.removed AS confirmerRemoved,
+    ${superseded} AS supersededDraft,'画板改名：' || n.beforeName || ' → ' || n.afterName AS boardRename FROM releases r
+    LEFT JOIN photoshop_board_renames n ON n.release=r.id JOIN users u ON u.id=r.author LEFT JOIN users c ON c.id=r.confirmer `;
   const latest = (doc) => s.one(select + 'WHERE r.doc=? ORDER BY r.number DESC LIMIT 1', doc);
   const document = documentAccess(s, access);
   const { version, hash, file } = assetVersions(s);
@@ -62,7 +66,7 @@ export function catalog(s, access) {
   }
   const pendingDraft = (doc) =>
     s.one(
-      'SELECT id,number FROM releases WHERE doc=? AND confirmed IS NULL ORDER BY number DESC LIMIT 1',
+      `SELECT r.id,r.number FROM releases r WHERE r.doc=? AND r.confirmed IS NULL AND NOT ${superseded} ORDER BY r.number DESC LIMIT 1`,
       doc
     );
   function requireNoDraft(doc) {

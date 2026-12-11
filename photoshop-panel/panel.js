@@ -850,14 +850,7 @@ function uploadParts(doc, scope, options) {
     if (!groups.has(board)) groups.set(board, []);
     groups.get(board).push(layer);
   }
-  const names = new Map();
-  for (const board of boards) {
-    const key = board.name.trim().toLowerCase();
-    names.set(key, (names.get(key) || 0) + 1);
-  }
   return Array.from(groups, ([board, layers]) => {
-    if (names.get(board.name.trim().toLowerCase()) > 1)
-      throw Error(`源稿里有多个「${board.name}」画板，请区分名称后上传。`);
     return {
       boardId: board.id,
       name: board.name,
@@ -865,6 +858,42 @@ function uploadParts(doc, scope, options) {
       options: options.boardIds ? { ...options, boardIds: [board.id] } : options
     };
   });
+}
+
+// UXP supports native dialog elements. Use ordinary DOM text for all PSD and project labels.
+async function chooseTarget(part, match) {
+  if (match.exact && match.choices.length === 1) return match.choices[0];
+  if (!match.choices.length) return null;
+  const dialog = document.createElement('dialog');
+  const title = document.createElement('h3');
+  title.textContent = `关联「${part.name}」${part.boardId === undefined ? '' : ` · PS 图层 #${part.boardId}`}`;
+  dialog.appendChild(title);
+  let picked;
+  function option(label, value) {
+    const button = document.createElement('button');
+    button.textContent = label;
+    button.onclick = () => {
+      picked = value;
+      dialog.close();
+    };
+    dialog.appendChild(button);
+  }
+  for (const b of match.choices)
+    option(`${b.fileName} · 文件 #${b.doc} · ${b.name} (#${b.boardKey}) · V${b.number}`, b);
+  if (!match.exact) option('作为新画板上传', null);
+  option('取消上传', undefined);
+  document.body.appendChild(dialog);
+  try {
+    await dialog.uxpShowModal({
+      title: '选择历史画板',
+      resize: 'both',
+      size: { width: 380, height: 340 }
+    });
+  } finally {
+    dialog.remove();
+  }
+  if (picked === undefined) throw Error('已取消上传');
+  return picked;
 }
 
 function reportBoardImports(parts) {
@@ -920,14 +949,45 @@ async function send(scope, options = {}) {
       throw Error('当前设计稿已切换，请重新选择画板。');
     parts = uploadParts(doc, scope, options);
     renderJobList(parts);
+    const matchSource =
+      parts.every((part) => part.boardId !== undefined) ||
+      (options.boardIds?.length === 0 && !doc.artboards.length);
+    if (matchSource) for (const part of parts) part.layerKey = String(part.boardId ?? 'image');
+    const sourceId = matchSource ? await documentIdentity(doc) : null;
+    const lookup = matchSource && (await workbench.boardTargets(sourceId, parts));
     for (const part of parts) {
       currentPart = part;
       if (app.activeDocument?.id !== doc.id) throw Error('当前设计稿已切换，请重新发送。');
-      part.destination = await workbench.target(part.name, part === parts[0]);
+      if (lookup) {
+        const layerKey = part.layerKey;
+        const choice = await chooseTarget(
+          part,
+          lookup.matches.find((m) => m.layerKey === layerKey)
+        );
+        part.identity = {
+          sourceId,
+          layerKey,
+          location: lookup.location,
+          doc: choice?.doc,
+          targetBoard: choice?.asset
+        };
+      }
+      part.destination = await workbench.target(
+        part.name,
+        !lookup && part === parts[0],
+        part.identity
+      );
     }
     const totals = { boards: 0, slices: 0 };
+    const ongoing = new Map();
     for (const part of parts) {
       currentPart = part;
+      const targetDoc = part.identity?.doc;
+      if (ongoing.has(targetDoc)) {
+        const prior = await ongoing.get(targetDoc);
+        if (prior.phase !== 'done') throw Error('同一文件的上一张画板未完成上传，请核对后重试。');
+        part.destination = await workbench.target(part.name, true, part.identity);
+      }
       label.textContent = label.title = part.destination.body.name;
       const id = await transfer(doc, part, scope, totals);
       part.jobId = id;
@@ -938,11 +998,25 @@ async function send(scope, options = {}) {
         if (parts.length > 1) label.textContent = label.title = parts.map((p) => p.name).join('、');
         reportBoardImports(parts);
       }
-      workbench.watchImport(id, (job) => {
-        part.job = job;
-        if (complete) reportBoardImports(parts);
-        else renderJobList(parts);
-      });
+      let settled;
+      if (targetDoc)
+        ongoing.set(
+          targetDoc,
+          new Promise((resolve) => {
+            settled = resolve;
+          })
+        );
+      workbench.watchImport(
+        id,
+        (job) => {
+          part.job = job;
+          if (['done', 'error', 'unavailable', 'forbidden', 'review'].includes(job.phase))
+            settled?.(job);
+          if (complete) reportBoardImports(parts);
+          else renderJobList(parts);
+        },
+        () => settled?.({ phase: 'stopped' })
+      );
     }
   } catch (error) {
     control('progress-back').style.display = 'flex';

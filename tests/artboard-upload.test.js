@@ -99,9 +99,9 @@ test('插件画板上传可用零切图替换所选画板，保留图层、源�
   const png = await sharp({ create: { width: 12, height: 8, channels: 4, background: '#abc' } })
     .png()
     .toBuffer();
-  async function upload(boards, scope, designScale, previous, manifestFields) {
+  async function upload(boards, scope, designScale, previous, manifestFields, options) {
     const files = {};
-    const artboards = boards.map(([id, marked]) => {
+    const artboards = boards.map(([id, marked, name]) => {
       const preview = `previews/${id}.png`,
         file = `slices/${id}/icon.png`;
       files[preview] = png;
@@ -109,7 +109,7 @@ test('插件画板上传可用零切图替换所选画板，保留图层、源�
       const layer = { layerId: Number(id) + 100, name: '图标', x: 0, y: 0, width: 12, height: 8 };
       return {
         id,
-        name: `画板 ${id}`,
+        name: name ?? `画板 ${id}`,
         width: 12,
         height: 8,
         preview,
@@ -135,7 +135,8 @@ test('插件画板上传可用零切图替换所选画板，保留图层、源�
       {
         format: 'plugin',
         note: '更新画板',
-        ...(previous && { base: previous.id, doc: previous.doc })
+        ...(previous && { base: previous.id, doc: previous.doc }),
+        ...options
       },
       token
     );
@@ -228,6 +229,114 @@ test('插件画板上传可用零切图替换所选画板，保留图层、源�
   });
   const legacy = await upload([['10', true]], 'layers', undefined, update);
   assert.deepEqual(board(await request(`/releases/${legacy.id}`), '10').designScale, ios);
+
+  await t.test('PS 来源标识区分同名画板，改名沿用资产、评论和文件夹并记录每次交付', async () => {
+    const base = `/projects/${project.id}`;
+    const groupId = (await request(base + '/groups', { name: '同名画板' })).id;
+    const sourceId = 'psd-origin-1';
+    const lookup = async (layerKey, name, source = sourceId) =>
+      (
+        await request(
+          base + '/photoshop/targets',
+          { groupId, sourceId: source, boards: [{ layerKey, name }] },
+          token
+        )
+      )[0];
+    async function deliver(layerKey, name, source = sourceId) {
+      const { choices } = await lookup(layerKey, name, source);
+      assert.ok(choices.length <= 1);
+      const target = choices[0];
+      const head = target?.head && (await request(`/releases/${target.head}`));
+      return upload(
+        [[layerKey, false, name]],
+        'selected',
+        web,
+        head,
+        { documentId: source },
+        {
+          groupId,
+          documentName: name,
+          sourceId: source,
+          layerKey,
+          targetBoard: target?.asset,
+          newBoard: !target,
+          revision: head?.revision,
+          ...(head && !head.confirmed && { editDraft: '1' })
+        }
+      );
+    }
+    // Native packages uploaded by an older plugin carry the source IDs already.
+    const first = await upload(
+      [['41', false, 'S']],
+      'selected',
+      web,
+      null,
+      { documentId: sourceId },
+      { groupId, documentName: 'S' }
+    );
+    const asset = (await lookup('41', 'A')).choices[0].asset;
+    const other = await deliver('42', 'A');
+    const comment = await request(`/releases/${first.id}/comments`, {
+      board: asset,
+      x: 1,
+      y: 1,
+      body: '旧名称的标注'
+    });
+    const second = await deliver('41', 'A');
+    assert.equal(second.doc, first.doc);
+    assert.equal(second.number, 2);
+    assert.notEqual(other.doc, second.doc);
+    const history = async (r) => request(`/releases/${r.id}`);
+    assert.equal(board(await history(first), '41').name, 'S');
+    assert.equal(board(await history(second), '41').id, asset);
+    assert.equal((await history(second)).boardRename, '画板改名：S → A');
+    assert.equal((await request(`/releases/${first.id}/comments`))[0].id, comment.id);
+    assert.equal((await deliver('41', 'A')).duplicate, true);
+    await request(`/releases/${second.id}/confirm`, { note: '审核通过' });
+    assert.equal((await history(second)).boardRename, '画板改名：S → A');
+    const third = await deliver('41', 'B');
+    const fourth = await deliver('41', 'A');
+    assert.deepEqual([third.number, fourth.number], [3, 4]);
+    assert.equal((await history(fourth)).boardRename, '画板改名：B → A');
+    const copy = await deliver('41', 'A', 'other-psd');
+    assert.notEqual(copy.doc, first.doc);
+    const files = await request(base + '/documents?canvas=1');
+    for (const r of [fourth, other, copy]) {
+      const file = files.find((doc) => doc.id === r.doc);
+      assert.equal(file.name, 'A');
+      assert.deepEqual(file.boards[0].groupIds, [groupId]);
+    }
+    await assert.rejects(
+      request(
+        base + '/import/jobs',
+        {
+          format: 'plugin',
+          documentName: 'A',
+          groupId,
+          sourceId,
+          layerKey: '41',
+          doc: other.doc,
+          targetBoard: (await lookup('42', 'A')).choices[0].asset
+        },
+        token
+      ),
+      /关联已变化/
+    );
+    await assert.rejects(
+      upload(
+        [['43', false, 'A']],
+        'selected',
+        web,
+        null,
+        { documentId: 'wrong-psd' },
+        { groupId, sourceId, layerKey: '43', newBoard: true, documentName: 'A' }
+      ),
+      /与所选 PSD/
+    );
+    const race = await Promise.allSettled([deliver('44', '新板'), deliver('44', '新板')]);
+    assert.equal(race.filter((r) => r.status === 'fulfilled').length, 1);
+    assert.equal((await lookup('44', '新板')).choices.length, 1);
+  });
 
   await t.test('从相同源稿补录历史侧栏，版本比较和复用相同预览的其他图层快照各自独立', async () => {
     const archive = first.items.find((item) => item.kind === 'archive');

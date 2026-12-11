@@ -7,6 +7,7 @@ import { releaseName } from './release-name.js';
 export function historyCardContent(release) {
   const title = el('span', null, 'history-title');
   title.append(el('strong', releaseName(release)));
+  if (release.boardRename) title.append(el('small', release.boardRename));
   if (!release.confirmed) title.append(el('small', '草稿', 'branch-draft'));
   const author = el('span', null, 'history-author');
   author.append(

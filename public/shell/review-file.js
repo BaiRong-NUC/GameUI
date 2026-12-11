@@ -111,8 +111,8 @@ export function reviewFile(root, context) {
     version.setAttribute('aria-label', '交付版本');
     version.onchange = handle(() => pickRelease(Number(version.value)));
     if (tab !== 'assets') actions.append(version);
-    const pending = doc.releases.find((release) => !release.confirmed);
     const latest = doc.releases[0];
+    const pending = doc.releases.find((r) => !r.confirmed && !r.supersededDraft);
     if (pending && row.id !== pending.id)
       actions.append(button(`查看 V${pending.number} 待确认草稿`, () => pickRelease(pending.id)));
     else if (row.id !== latest.id)

@@ -367,7 +367,7 @@ export function reviewShell(
     if (
       doc.canEdit &&
       project.permissions.includes('confirm') &&
-      row.id === doc.releases.find((r) => !r.confirmed)?.id
+      row.id === doc.releases.find((r) => !r.confirmed && !r.supersededDraft)?.id
     ) {
       history.append(
         button(

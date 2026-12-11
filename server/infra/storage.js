@@ -60,6 +60,12 @@ export function openStore(directory) {
     }
   }
   upgrade(db, transaction);
+  db.exec(`CREATE TABLE IF NOT EXISTS photoshop_board_links (
+    doc INTEGER NOT NULL REFERENCES documents ON DELETE CASCADE, boardKey TEXT NOT NULL,
+    sourceId TEXT NOT NULL, layerKey TEXT NOT NULL, PRIMARY KEY(doc,boardKey), UNIQUE(doc,sourceId,layerKey));
+    CREATE TABLE IF NOT EXISTS photoshop_board_renames (
+    release INTEGER PRIMARY KEY REFERENCES releases ON DELETE CASCADE, boardKey TEXT NOT NULL,
+    beforeName TEXT NOT NULL, afterName TEXT NOT NULL);`);
   const statement = (sql) => db.prepare(sql);
   transaction(() => {
     migrateLibrary(db);

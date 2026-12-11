@@ -733,7 +733,7 @@ document.addEventListener('keydown', (e) => {
   else closePicker();
 });
 
-async function target(name, refresh = true) {
+async function uploadLocation(refresh = true) {
   const prior = selectedProjectId,
     priorGroup = groupId,
     key = activeDocumentKey();
@@ -749,12 +749,37 @@ async function target(name, refresh = true) {
   const project = projects.find((p) => String(p.id) === selectedProjectId);
   if (!user || !project) throw Error('请先登录并选择目标项目。');
   if (!groupId) throw Error('请选择目标分组。');
+  return project;
+}
+
+async function boardTargets(sourceId, parts) {
+  const project = await uploadLocation();
+  const location = { pid: project.id, groupId: Number(groupId) || undefined };
+  const matches = await json(`/projects/${project.id}/photoshop/targets`, {
+    sourceId,
+    groupId: location.groupId,
+    boards: parts.map((part) => ({ layerKey: part.layerKey, name: part.name }))
+  });
+  return { location, matches };
+}
+
+async function target(name, refresh = true, identity) {
+  const project = await uploadLocation(refresh);
+  if (
+    identity &&
+    (identity.location.pid !== project.id ||
+      identity.location.groupId !== (Number(groupId) || undefined))
+  )
+    throw Error('上传位置已变更，请重新选择项目和分组。');
   const documentName = name.trim();
   const latest = groupFiles(files);
-  const matches = latest.filter((f) => f.name.toLowerCase() === documentName.toLowerCase());
+  const matches = identity
+    ? latest.filter((f) => f.id === identity.doc)
+    : latest.filter((f) => f.name.toLowerCase() === documentName.toLowerCase());
   if (matches.length > 1)
     throw Error(`分组内有多个「${documentName}」，请在工作台区分名称后重试。`);
   const file = matches[0];
+  if (identity?.doc && !file) throw Error('关联的画板已移动，请重新选择上传位置。');
   if (file && !writable(file, project)) throw Error('当前账号不能编辑该文件或其最新草稿。');
   const head = file?.releases[0];
   return {
@@ -762,7 +787,13 @@ async function target(name, refresh = true) {
     body: {
       format: 'plugin',
       name: file?.name || documentName,
-      ...(!file && { documentName }),
+      ...((!file || identity) && { documentName }),
+      ...(identity && {
+        sourceId: identity.sourceId,
+        layerKey: identity.layerKey,
+        targetBoard: identity.targetBoard,
+        newBoard: !file
+      }),
       ...(Number(groupId) && { groupId: Number(groupId) }),
       ...(file && {
         doc: file.id,
@@ -870,12 +901,15 @@ async function upload(destination, bytes, onProgress, reuseImages) {
 
 let importWatch;
 function stopWatchingImport() {
-  if (importWatch) clearTimeout(importWatch.timer);
+  if (importWatch) {
+    clearTimeout(importWatch.timer);
+    for (const item of importWatch.jobs.values()) item.onStop?.();
+  }
   importWatch = null;
 }
 
-function watchImport(id, onJob) {
-  const entry = { onJob, misses: 0 };
+function watchImport(id, onJob, onStop) {
+  const entry = { onJob, onStop, misses: 0 };
   if (importWatch) {
     importWatch.jobs.set(id, entry);
     return;
@@ -928,6 +962,7 @@ function notifyMembers(parts) {
   });
 }
 module.exports = {
+  boardTargets,
   target,
   upload,
   run,

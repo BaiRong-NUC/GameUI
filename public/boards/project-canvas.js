@@ -149,6 +149,8 @@ export function projectCanvas(
     card.setAttribute('aria-label', b.name);
     card.setAttribute('aria-pressed', 'false');
     card.title = `${b.doc.name} · ${b.name}（双击查看详情）`;
+    if (b.sourceArchive)
+      card.title += ` · ${b.sourceArchive.replace(/\.zip$/i, '')} · PS 图层 #${b.sourceLayer ?? b.key}`;
     const thumb = image(null, '');
     thumb.dataset.preview = assetUrl(release, b.id);
     thumb.dataset.longEdge = Math.max(b.width, b.height);

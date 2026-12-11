@@ -9,11 +9,13 @@ export function canvasBoardProjection(s, releaseId, doc, role, uid, restoreBatch
        EXISTS(SELECT 1 FROM comments c WHERE c.release=r.id AND c.board=b.value->>'id') AS hasComments,
        coalesce(m.name,b.value->>'name') AS name,b.value->>'width' AS width,b.value->>'height' AS height,
        b.value->>'x' AS originX,b.value->>'y' AS originY,
-       (SELECT a.value->>'documentId' FROM json_each(r.items) a WHERE a.value->>'kind'='archive' LIMIT 1) AS sourceDocument,
-       p.x,p.y,coalesce(m.hidden,0) AS hidden,coalesce(m.inheritGroup,1) AS inheritGroup,t.batchHash,
+       coalesce(l.sourceId, CASE WHEN b.value->>'sourceUnverified' IS NOT 1 THEN (SELECT a.value->>'documentId' FROM json_each(r.items) a WHERE a.value->>'kind'='archive' LIMIT 1) END) AS sourceDocument,
+       CASE WHEN l.sourceId IS NOT NULL OR b.value->>'sourceUnverified' IS NOT 1 THEN (SELECT a.value->>'name' FROM json_each(r.items) a WHERE a.value->>'kind'='archive' AND a.value->>'documentId' IS NOT NULL LIMIT 1) END AS sourceArchive,
+       l.layerKey AS sourceLayer,p.x,p.y,coalesce(m.hidden,0) AS hidden,coalesce(m.inheritGroup,1) AS inheritGroup,t.batchHash,
        (SELECT json_group_array(g.groupId ORDER BY g.groupId) FROM canvas_board_groups g WHERE g.asset=m.asset) AS groupsJson
      FROM releases r,json_each(r.items) b
      LEFT JOIN assets a ON a.id=b.value->>'id'
+     LEFT JOIN photoshop_board_links l ON l.doc=r.doc AND l.boardKey=coalesce(b.value->>'key',a.key)
      LEFT JOIN board_positions p ON p.asset=b.value->>'id'
      LEFT JOIN canvas_board_metadata m ON m.doc=r.doc AND m.boardKey=coalesce(b.value->>'key',a.key)
      LEFT JOIN canvas_board_deletions t ON t.asset=m.asset

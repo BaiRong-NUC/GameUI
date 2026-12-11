@@ -95,6 +95,7 @@ export function releaseRail(doc, row, user, project, selectRelease, loadDocs, vi
         `V${r.number}`,
         origin,
         inReview ? releaseName(r) : r.displayName,
+        r.boardRename,
         r.note || '未填写版本说明',
         r.confirmed ? '已确认' : '草稿'
       ]

@@ -209,6 +209,8 @@ function installUploadOptions({ app, action, canUpload, onUpload }) {
   }
   function render() {
     const picked = new Set(selected());
+    const nameCounts = new Map();
+    for (const name of boards.values()) nameCounts.set(name, (nameCounts.get(name) || 0) + 1);
     const scroll = list.scrollTop;
     while (items.firstChild) items.removeChild(items.firstChild);
     for (const [id, name] of boards) {
@@ -235,8 +237,8 @@ function installUploadOptions({ app, action, canUpload, onUpload }) {
       icon.setAttribute('src', 'icons/board.png');
       icon.setAttribute('alt', '');
       const title = document.createElement('span');
-      title.textContent = name;
-      row.title = name;
+      title.textContent = nameCounts.get(name) > 1 ? `${name} · #${id}` : name;
+      row.title = id == null ? name : `${name} · PS 图层 #${id}`;
       row.appendChild(icon);
       row.appendChild(title);
       items.appendChild(row);
