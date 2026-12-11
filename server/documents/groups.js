@@ -100,9 +100,15 @@ export function installDocumentGroups(app, s, access) {
       ? []
       : s
           .all(
-            `SELECT a.id FROM assets a JOIN documents d ON d.id=a.doc
-      JOIN versions v ON v.asset=a.id WHERE d.pid=? AND a.kind='board' AND v.author=?
-      GROUP BY a.id ORDER BY max(v.created) DESC,a.id DESC`,
+            `WITH activity AS (
+              SELECT a.id,u.uploadedAt AS time FROM board_upload_activity u JOIN assets a ON a.id=u.asset
+                JOIN documents d ON d.id=a.doc WHERE d.pid=? AND u.uid=?
+              UNION ALL
+              SELECT a.id,v.created FROM assets a JOIN documents d ON d.id=a.doc
+                JOIN versions v ON v.asset=a.id WHERE d.pid=? AND a.kind='board' AND v.author=?
+            ) SELECT id FROM activity GROUP BY id ORDER BY max(time) DESC,id DESC`,
+            req.params.pid,
+            req.user.id,
             req.params.pid,
             req.user.id
           )

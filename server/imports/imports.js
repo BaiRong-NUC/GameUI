@@ -610,6 +610,17 @@ export function createImporter(s, c, access) {
     }
     const result = s.transaction(() => {
       const result = commit();
+      // Remember the submitted boards even when Photoshop reused all image bytes.
+      s.run(
+        `INSERT INTO board_upload_activity(uid,asset,uploadedAt)
+        SELECT ?,a.id,? FROM releases r,json_each(r.items) i JOIN assets a ON a.id=i.value->>'id'
+        WHERE r.id=? AND i.value->>'kind'='board' AND coalesce(i.value->>'key',a.key) IN (SELECT value FROM json_each(?))
+        ON CONFLICT(uid,asset) DO UPDATE SET uploadedAt=excluded.uploadedAt`,
+        req.user.id,
+        new Date().toISOString(),
+        result.id,
+        JSON.stringify(parsed.artboards.map((b) => b.id))
+      );
       if (req.jobId)
         s.run(
           "UPDATE import_jobs SET phase='done',result=?,updated=? WHERE id=?",

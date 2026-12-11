@@ -292,6 +292,7 @@ test('插件画板上传可用零切图替换所选画板，保留图层、源�
     assert.equal((await history(second)).boardRename, '画板改名：S → A');
     assert.equal((await request(`/releases/${first.id}/comments`))[0].id, comment.id);
     assert.equal((await deliver('41', 'A')).duplicate, true);
+    assert.equal((await request(base + '/recent-folder')).uploads[0], asset);
     await request(`/releases/${second.id}/confirm`, { note: '审核通过' });
     assert.equal((await history(second)).boardRename, '画板改名：S → A');
     const third = await deliver('41', 'B');

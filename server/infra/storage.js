@@ -65,7 +65,10 @@ export function openStore(directory) {
     sourceId TEXT NOT NULL, layerKey TEXT NOT NULL, PRIMARY KEY(doc,boardKey), UNIQUE(doc,sourceId,layerKey));
     CREATE TABLE IF NOT EXISTS photoshop_board_renames (
     release INTEGER PRIMARY KEY REFERENCES releases ON DELETE CASCADE, boardKey TEXT NOT NULL,
-    beforeName TEXT NOT NULL, afterName TEXT NOT NULL);`);
+    beforeName TEXT NOT NULL, afterName TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS board_upload_activity (
+    uid INTEGER NOT NULL REFERENCES users ON DELETE CASCADE,asset INTEGER NOT NULL REFERENCES assets ON DELETE CASCADE,
+    uploadedAt TEXT NOT NULL, PRIMARY KEY(uid,asset));`);
   const statement = (sql) => db.prepare(sql);
   transaction(() => {
     migrateLibrary(db);

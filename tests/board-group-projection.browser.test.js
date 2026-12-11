@@ -6,6 +6,19 @@ import test from 'node:test';
 import { chromium } from 'playwright-core';
 import sharp from 'sharp';
 import { service } from './service.js';
+import { initialFolder } from '../public/project-files/folder-scope.js';
+
+test('首页依次选取单独使用的文件夹、本人最近上传位置和最近更新的可见文件夹', () => {
+  const folders = [{ id: 1 }, { id: 2 }, { id: 3 }];
+  const docs = [
+    { updatedAt: '2026-01-03', groupId: 2, boards: [{ id: 30, groupIds: [2] }] },
+    { updatedAt: '2026-01-01', groupId: 1, boards: [{ id: 10, groupIds: [1] }] }
+  ];
+  assert.equal(initialFolder(docs, folders, { folder: '3', uploads: [10] }), '3');
+  assert.equal(initialFolder(docs, folders, { folder: null, uploads: [99, 10] }), '1');
+  assert.equal(initialFolder(docs, folders, { folder: '99', uploads: [] }), '2');
+  assert.equal(initialFolder(docs, folders, { folder: 'none', uploads: [10] }), 'none');
+});
 
 test('同一画板在父子分组都可定位，祖先计数、总览和画板详情一致', async (t) => {
   const data = await fs.mkdtemp(path.join(os.tmpdir(), 'board-groups-'));
@@ -73,6 +86,21 @@ test('同一画板在父子分组都可定位，祖先计数、总览和画板�
   await rootGroup.click();
   await page.goto(`/?project=${project.id}`);
   await page.getByRole('heading', { name: '首页' }).waitFor();
+  const invite = await post(`${base}/invites`, { data: { role: 'designer' } });
+  const member = await browser.newContext({ baseURL: server.url });
+  const accepted = await member.request.post(`/api/invites/${invite.token}/accept`, {
+    data: { name: '另一位美术', password: 'second-designer' }
+  });
+  assert.ok(accepted.ok(), await accepted.text());
+  assert.equal((await (await member.request.get(`/api${base}/recent-folder`)).json()).folder, null);
+  const memberPage = await member.newPage();
+  await memberPage.goto(`/?project=${project.id}`);
+  await memberPage.getByRole('heading', { name: '设计', exact: true }).waitFor();
+  assert.equal(
+    (await (await client.request.get(`/api${base}/recent-folder`)).json()).folder,
+    String(child.id)
+  );
+  await member.close();
   await rootGroup.click();
   await card.dblclick();
   await page
