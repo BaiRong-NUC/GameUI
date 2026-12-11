@@ -1,11 +1,6 @@
 import { reject } from '../infra/storage.js';
 import { itemFor } from '../releases/catalog.js';
-import { capabilities } from '../identity/auth.js';
 import { canvasBoards } from '../documents/canvas-boards.js';
-
-export function canReadUpdate(confirmed, admin, lead, role) {
-  return Boolean(confirmed || admin || lead || capabilities[role]?.includes('upload'));
-}
 
 export function installBoardNotifications(app, s, catalog) {
   s.run(`CREATE TABLE IF NOT EXISTS board_notifications(
@@ -30,17 +25,12 @@ export function installBoardNotifications(app, s, catalog) {
       if (itemFor(row, board).kind !== 'board') reject(400, '请选择画板');
 
       const members = s.all(
-        `SELECT m.uid,m.role,u.admin,l.uid lead FROM members m
-        JOIN users u ON u.id=m.uid LEFT JOIN project_leads l USING(pid,uid)
+        `SELECT m.uid FROM members m JOIN users u ON u.id=m.uid
         WHERE m.pid=? AND m.uid<>? AND u.removed=0`,
         req.params.pid,
         req.user.id
       );
-      const allowed = new Set(
-        members
-          .filter((m) => canReadUpdate(row.confirmed, m.admin, m.lead, m.role))
-          .map((m) => m.uid)
-      );
+      const allowed = new Set(members.map((m) => m.uid));
       if (ids.some((id) => !allowed.has(id)))
         reject(403, '收件人须为可查看此版本的其他项目成员，请重新选择');
 

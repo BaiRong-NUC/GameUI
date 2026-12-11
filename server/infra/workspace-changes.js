@@ -77,13 +77,9 @@ export function installWorkspaceChanges(app, store) {
         project &&
         rid &&
         store.one(
-          `SELECT r.id FROM releases r JOIN documents d ON d.id=r.doc WHERE r.id=? AND d.pid=?
-        AND (r.confirmed IS NOT NULL OR ? OR EXISTS (SELECT 1 FROM members WHERE pid=d.pid AND uid=? AND role IN ('owner','designer')) OR EXISTS (SELECT 1 FROM project_leads WHERE pid=d.pid AND uid=?))`,
+          `SELECT r.id FROM releases r JOIN documents d ON d.id=r.doc WHERE r.id=? AND d.pid=?`,
           rid,
-          pid,
-          account.admin,
-          account.id,
-          account.id
+          pid
         )
           ? revision('comments', rid)
           : 0;

@@ -43,16 +43,10 @@ export async function notifyBoardMembers(project, doc, board) {
     if (person.id === session.user?.id) continue;
     const manager = leads.has(person.id) || person.role === 'owner';
     const check = input('recipient', 'checkbox', String(person.id));
-    check.disabled = !release.confirmed && !(person.admin || manager || person.role === 'designer');
     check.setAttribute('aria-label', person.name);
     const role = person.admin ? '管理员' : manager ? '项目管理员' : roleName[person.role];
     const row = el('label', null, 'person-line');
-    row.append(
-      avatar(person),
-      el('strong', person.name),
-      el('small', check.disabled ? '无草稿权限' : role, 'person-roles'),
-      check
-    );
+    row.append(avatar(person), el('strong', person.name), el('small', role, 'person-roles'), check);
     list.append(row);
   }
   if (!list.children.length) list.append(el('p', '项目中没有其他成员', 'people-empty'));

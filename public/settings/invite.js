@@ -22,8 +22,8 @@ export function invite(pid, projectName) {
   hint.setAttribute('aria-live', 'polite');
   for (const [value, description] of [
     ['designer', '上传设计稿，确认版本交付'],
-    ['developer', '查看已交付画板，下载切图'],
-    ['viewer', '浏览已交付的设计预览']
+    ['developer', '查看草稿和已发布画板，下载切图'],
+    ['viewer', '预览草稿和已发布画板']
   ]) {
     const label = el('label');
     const radio = input('role', 'radio', value);

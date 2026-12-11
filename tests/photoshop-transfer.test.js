@@ -255,7 +255,7 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
   const inbox = await viewerInbox();
   assert.equal(inbox.length, 1);
   assert.equal(inbox[0].release, original.id);
-  assert.equal(inbox[0].canView, false);
+  assert.equal(inbox[0].canView, true);
   assert.deepEqual(await api('/me/design-updates'), []);
   const hiddenItem = firstRow.items.find((i) => i.key === '10');
   assert.equal(hiddenItem.hidden, true);

@@ -213,13 +213,8 @@ export function installAssetDownloads(app, s, c) {
   });
   app.get('/api/releases/:id/assets/:aid/history', async (req, res) => {
     const row = c.release(req, req.params.id),
-      item = itemFor(row, req.params.aid),
-      { role } = c.document(req, row.doc);
-    const rows = s.all(
-      c.select +
-        `WHERE r.doc=? ${capabilities[role].includes('upload') ? '' : 'AND r.confirmed IS NOT NULL'} ORDER BY r.number DESC`,
-      row.doc
-    );
+      item = itemFor(row, req.params.aid);
+    const rows = s.all(c.select + 'WHERE r.doc=? ORDER BY r.number DESC', row.doc);
     const history = [];
     const seen = new Set();
     for (const r of rows) {

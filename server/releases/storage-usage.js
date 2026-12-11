@@ -42,8 +42,8 @@ export function recordStorageWrites(s, release, writes, editing) {
   );
 }
 
-export function documentStorage(s, doc, drafts) {
-  const where = drafts ? 'r.doc=?' : 'r.doc=? AND r.confirmed IS NOT NULL';
+export function documentStorage(s, doc) {
+  const where = 'r.doc=?';
   const releases = {};
   for (const row of s.all(
     `SELECT r.id,st.addedBytes FROM releases r LEFT JOIN release_storage st ON st.release=r.id WHERE ${where}`,

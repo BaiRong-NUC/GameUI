@@ -2,7 +2,7 @@ import { roleName } from '../identity/roles.js';
 import { el } from '../shared/ui.js';
 
 const designDownloads = 'PSD/PSB 源稿、画板原图、切图和切图包、Unity 布局';
-const publishedBoards = '已加入项目中确认发布的画板';
+const projectBoards = '已加入项目的草稿和已发布画板';
 const columns = ['身份', '可见画板', '管理与协作', '可下载内容'];
 const roles = [
   [
@@ -19,17 +19,17 @@ const roles = [
   ],
   [
     roleName.designer,
-    '已加入项目的草稿和已发布画板',
+    projectBoards,
     '创建文件夹，上传、修改和发布自己文件夹内的设计，维护自己创建的未分组文件。可评论和回复。',
     designDownloads
   ],
   [
     roleName.developer,
-    publishedBoards,
-    '查看图层尺寸、标注和已发布的历史版本，发表评论和回复。',
+    projectBoards,
+    '查看图层尺寸、标注和版本记录，可评论和回复。设计内容只读。',
     '切图和切图包、Unity 布局'
   ],
-  [`${roleName.viewer}（游客）`, publishedBoards, '预览画板，查看标注和已有评论。', '仅预览']
+  [`${roleName.viewer}（游客）`, projectBoards, '预览画板，查看标注和已有评论。', '仅预览']
 ];
 
 export function roleGuide() {

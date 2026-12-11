@@ -1,7 +1,6 @@
 import { assetVersions } from '../assets/versions.js';
-import { documentAccess } from '../documents/documents.js';
+import { canManageDesign, documentAccess } from '../documents/documents.js';
 import { reject } from '../infra/storage.js';
-import { capabilities } from '../identity/auth.js';
 
 export function itemFor(row, id) {
   const item = row.items.find((i) => i.id === Number(id));
@@ -46,13 +45,12 @@ export function catalog(s, access) {
     const row = s.one(select + 'WHERE r.id=?', id);
     if (!row) reject(404, '交付版本不存在');
     const { doc, role } = document(req, row.doc, action);
-    if (!row.confirmed && !capabilities[role].includes('upload')) reject(403, '此交付仍为草稿');
     return { row: { ...row, items: JSON.parse(row.items) }, doc, role };
   }
   function managedRelease(req, id, verb) {
     const result = readRelease(req, id);
-    if (result.role !== 'owner' && result.row.author !== req.user.id)
-      reject(403, `只有管理员、项目管理员或版本提交人可以${verb}此版本`);
+    if (!canManageDesign(result.role, req.user.id, result.row.author))
+      reject(403, `只有管理员、项目管理员或提交此版本的美术可以${verb}此版本`);
     return result;
   }
   function describe(row) {

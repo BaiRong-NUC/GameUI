@@ -126,6 +126,32 @@ test('项目版本统计随确认交付、画板删除、撤销和版本删除�
   await expectCounts(1, 1);
 });
 
+test('美术转为研发或访客后可预览本人草稿，不能改动原文件夹内的画板和版本', async (t) => {
+  const { api, project, get, both, group, upload, doc } = await setupCanvas(t);
+  const { user } = await get('/session', 'designer');
+  const folder = await group('我的设计', 'designer');
+  const draft = await upload(both, { groupId: folder }, project, 'designer');
+  const url = `/releases/${draft.id}`;
+  for (const role of ['developer', 'viewer']) {
+    await api('root', 'PATCH', `${project}/members/${user.id}`, { role });
+    const design = await doc(draft.doc, 'designer');
+    assert.equal(design.groupId, folder);
+    assert.equal(design.releases[0].id, draft.id);
+    assert.equal(design.canArrange, false);
+    assert.equal(design.canEdit, false);
+    await api(
+      'designer',
+      'PUT',
+      `${url}/boards/${design.boards[0].id}/position`,
+      { x: 8, y: 4 },
+      403
+    );
+    await api('designer', 'PATCH', url, { displayName: '新名字' }, 403);
+    await api('designer', 'DELETE', url, {}, 403);
+    await api('designer', 'POST', `${url}/confirm`, {}, 403);
+  }
+});
+
 test('项目画布的画板操作与交付历史', async (t) => {
   const {
     data,
@@ -283,7 +309,7 @@ test('项目画布的画板操作与交付历史', async (t) => {
       current.boards.map((i) => [i.id, i.name]),
       [[b.id, '跨版本保留']]
     );
-    assert.equal((await doc(first.doc, 'viewer')).releases[0].id, first.id);
+    assert.equal((await doc(first.doc, 'viewer')).releases[0].id, next.id);
     await confirm(next.id);
     const one = await upload(pack(['A'], 'A', moved, 'full'), { doc: first.doc, base: next.id });
     assert.notEqual(one.id, next.id);
@@ -293,10 +319,7 @@ test('项目画布的画板操作与交付历史', async (t) => {
     current = await doc(first.doc);
     assert.equal(current.hasHiddenBoards, true);
     assert.deepEqual(current.boards, []);
-    assert.deepEqual(
-      (await doc(first.doc, 'viewer')).boards.map((i) => i.name),
-      ['跨版本保留']
-    );
+    assert.deepEqual((await doc(first.doc, 'viewer')).boards, []);
     assert.deepEqual(await get(`/releases/${first.id}`), history);
     assert.deepEqual(unzipSync(await get(archiveRoute)), archiveFiles);
     assert.equal((await get(`/releases/${first.id}/comments`))[0].body, '确认位置');

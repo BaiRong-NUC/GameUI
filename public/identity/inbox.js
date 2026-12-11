@@ -35,7 +35,7 @@ function notificationCard(item) {
     const link = el('a', comment ? '查看评论' : item.board ? '查看画板' : '查看设计', 'inbox-link');
     link.href = `?${params}`;
     body.append(link);
-  } else body.append(el('small', '交付确认后可查看设计', 'muted'));
+  } else body.append(el('small', '当前无法查看此设计', 'muted'));
   card.append(avatar({ id: item.senderId, name: item.sender }), body);
   return card;
 }

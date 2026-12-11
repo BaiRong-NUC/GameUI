@@ -134,13 +134,12 @@ export function reviewFile(root, context) {
     }
     if (
       tab !== 'assets' &&
-      row.confirmed &&
       perms.includes('slice') &&
       deliverySlices(row.items).some((item) => !item.hidden)
     )
       actions.append(
         link(
-          `下载交付 V${row.number} 切图包`,
+          `下载${row.confirmed ? '交付' : '草稿'} V${row.number} 切图包`,
           apiUrl(`/releases/${row.id}/slices.zip`),
           'button primary'
         )

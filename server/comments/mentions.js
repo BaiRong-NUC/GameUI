@@ -1,5 +1,3 @@
-import { canReadUpdate } from '../projects/update-inbox.js';
-
 export function notifyMentionedMembers(s, release, board, sender, body, job, created) {
   if (
     !body.includes('@') ||
@@ -7,8 +5,8 @@ export function notifyMentionedMembers(s, release, board, sender, body, job, cre
   )
     return;
   const members = s.all(
-    `SELECT m.uid,u.name,u.admin,m.role,l.uid lead FROM documents d JOIN members m USING(pid)
-     JOIN users u ON u.id=m.uid LEFT JOIN project_leads l USING(pid,uid)
+    `SELECT m.uid,u.name FROM documents d JOIN members m USING(pid)
+     JOIN users u ON u.id=m.uid
      WHERE d.id=? AND u.removed=0 ORDER BY length(u.name) DESC`,
     release.doc
   );
@@ -22,11 +20,7 @@ export function notifyMentionedMembers(s, release, board, sender, body, job, cre
     );
     if (!member) continue;
     i += member.name.length;
-    if (
-      member.uid !== sender &&
-      canReadUpdate(release.confirmed, member.admin, member.lead, member.role)
-    )
-      recipients.add(member.uid);
+    if (member.uid !== sender) recipients.add(member.uid);
   }
   if (!recipients.size) return;
   s.run(

@@ -223,10 +223,13 @@ test('交付标注评论删除权限', async (t) => {
     assert.deepEqual(await list('peer', first.id), peerRows);
   });
 
-  await t.test('降为访客仍可删除已发布历史版本的本人评论，草稿权限优先', async () => {
+  await t.test('降为访客可查看草稿与收到提及，保留本人评论管理权限', async () => {
     await request('admin', 'PATCH', `/projects/${pid}/members/${author.id}`, { role: 'viewer' });
     const privateMention = await post('admin', current, '请 @author 查看此草稿');
-    assert.deepEqual(await inbox('author'), []);
+    assert.deepEqual(
+      (await inbox('author')).map((n) => [n.commentId, n.canView]),
+      [[privateMention, true]]
+    );
     await remove('admin', current, privateMention);
     await request('author', 'PUT', `${comments(first.id)}/${keep}/read`, { read: true });
     await request(
@@ -236,11 +239,9 @@ test('交付标注评论删除权限', async (t) => {
       { body: '访客回复' },
       403
     );
-    await request('author', 'PUT', `${comments(current)}/${recent}/read`, { read: true }, 403);
+    await request('author', 'PUT', `${comments(current)}/${recent}/read`, { read: true });
     assert.deepEqual(await list('author', first.id), existing);
-    const draft = { error: '此交付仍为草稿' };
-    assert.deepEqual(await list('author', current, 403), draft);
-    assert.deepEqual(await remove('author', current, recent, 403), draft);
+    assert.deepEqual(await list('author', current), protectedRows);
     assert.deepEqual(await remove('author', first.id, old), ok);
     assert.deepEqual(await remove('author', first.id, old, 404), missing);
     assert.deepEqual(await list('author', first.id), [existing[1]]);

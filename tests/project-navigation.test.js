@@ -188,7 +188,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   const statsValues = page.locator('.detail-stats[aria-busy=false] dd');
   await statsValues.first().waitFor();
   assert.deepEqual((await statsValues.allTextContents()).slice(-2), ['1', '0']);
-  assert.equal((await ctx.request.get(`/api/releases/${releases[1]}`)).status(), 403);
+  assert.equal((await ctx.request.get(`/api/releases/${releases[1]}`)).status(), 200);
   await post(admin, `/releases/${releases[1]}/confirm`, { data: {} });
   await search.fill('不存在');
   await heading(page, '没有匹配的项目');
@@ -643,7 +643,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
     const developer = table
       .getByRole('row')
       .filter({ has: rootPage.getByRole('rowheader', { name: '研发' }) });
-    assert.match(await developer.textContent(), /确认发布的画板/);
+    assert.match(await developer.textContent(), /草稿和已发布画板/);
     assert.match(await developer.textContent(), /切图和切图包、Unity 布局/);
     await shot(rootPage, size + '-role-guide');
     await guide.press('Enter');

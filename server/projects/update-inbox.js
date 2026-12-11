@@ -1,6 +1,4 @@
 import { reject } from '../infra/storage.js';
-import { canReadUpdate } from './board-notifications.js';
-export { canReadUpdate };
 
 export function installUpdateInbox(app, s, access) {
   s.run(`CREATE TABLE IF NOT EXISTS design_updates(job TEXT PRIMARY KEY, sender INTEGER NOT NULL,
@@ -59,24 +57,23 @@ export function installUpdateInbox(app, s, access) {
       : 'p.name project,p.id pid,d.name title,d.id doc,r.id release,n.sender senderId,u.name sender,n.created,b.note,';
     return s
       .all(
-        `SELECT ${fields} n.job,a.isRead,r.confirmed,m.role,l.uid lead,b.board,
+        `SELECT ${fields} n.job,a.isRead,b.board,
       CASE WHEN b.board IS NOT NULL THEN (SELECT json_extract(i.value,'$.name') FROM json_each(r.items) i
         WHERE json_extract(i.value,'$.id')=b.board AND json_extract(i.value,'$.kind')='board' LIMIT 1) END boardName
       FROM design_recipients a JOIN design_updates n USING(job) LEFT JOIN board_notifications b USING(job)
       JOIN releases r ON r.id=n.release JOIN documents d ON d.id=r.doc JOIN projects p ON p.id=d.pid
-      JOIN members m ON m.pid=p.id AND m.uid=a.uid LEFT JOIN project_leads l ON l.pid=m.pid AND l.uid=m.uid
+      JOIN members m ON m.pid=p.id AND m.uid=a.uid
       JOIN users u ON u.id=n.sender WHERE a.uid=? ${unreadOnly ? 'AND a.isRead=0' : 'ORDER BY n.created DESC,n.rowid DESC'}`,
         user.id
       )
-      .flatMap(({ confirmed, role, lead, board, boardName, note, job, isRead, ...row }) => {
-        const canView = canReadUpdate(confirmed, user.admin, lead, role);
-        if (board != null && (!canView || boardName == null)) return [];
+      .flatMap(({ board, boardName, note, job, isRead, ...row }) => {
+        if (board != null && boardName == null) return [];
         const thread = /^comment:(\d+)(?::reply:(\d+))?$/.exec(job);
         const notification = {
           ...row,
           job,
           isRead: Boolean(isRead),
-          canView,
+          canView: true,
           category: thread ? 'comments' : 'updates'
         };
         if (board != null) Object.assign(notification, { board, boardName, note });

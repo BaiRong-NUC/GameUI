@@ -265,16 +265,19 @@ test('项目库、设置与旧库迁移', async (t) => {
     );
     assert.deepEqual(
       (await get('viewer', A + '/documents?sort=name')).map((d) => d.id),
-      [alpha.doc, alphaTwin.doc, z.doc]
+      [alpha.doc, alphaTwin.doc, secret.doc, z.doc]
     );
     const byTime = await get('viewer', A + '/documents?sort=updated');
     assert.deepEqual(
       byTime.map((d) => d.id),
-      [z.doc, alphaTwin.doc, alpha.doc]
+      [secret.doc, z.doc, alphaTwin.doc, alpha.doc]
     );
-    assert.equal(byTime[0].updatedAt, byTime[0].releases[0].confirmed);
+    assert.equal(byTime[0].updatedAt, byTime[0].releases[0].created);
     assert.equal(docs.find((d) => d.id === z.doc).updatedAt, '2090-01-01T00:00:00.000Z');
-    assert.deepEqual(await get('viewer', A + '/documents?q=Hidden'), []);
+    assert.deepEqual(
+      (await get('viewer', A + '/documents?q=Hidden')).map((d) => d.id),
+      [secret.doc]
+    );
     assert.deepEqual(await get('viewer', A + '/documents?q=%25'), []);
     await get('viewer', A + '/documents?sort=other', 400);
   });

@@ -67,8 +67,6 @@ export async function checkCorrections({
   const pr = await artist('/releases/' + packed.id),
     pkg = pr.items.find((i) => i.kind === 'board').packs[0];
   const route = boardRoute(packed.id) + '/packs/' + pkg.id;
-  await dev(route, undefined, 403);
-  await artist(`/releases/${packed.id}/confirm`, {});
   await dev(boardRoute(rasterRow.id) + '/packs/' + pkg.id, undefined, 404);
   await request('viewer', route + '/download', undefined, 403);
   const entries = await dev(route),
@@ -121,6 +119,7 @@ export async function checkCorrections({
     }
   }
   await request('viewer', boardRoute(packed.id) + '/unity.zip', undefined, 403);
+  await artist(`/releases/${packed.id}/confirm`, {});
   const replacement = new FormData();
   replacement.set('base', packed.id);
   replacement.set('doc', pr.doc);

@@ -63,6 +63,10 @@ test('画板历史版本 · 侧栏与完整图改名、预览、权限和确认�
   const read = async (id) => (await author.request.get(`/api/releases/${id}`)).json();
   const board = (await read(draft.id)).items.find((i) => i.kind === 'board');
   const url = `/?project=${project.id}&doc=${draft.doc}&board=${board.id}&tab=release`;
+  const readonly = await viewer.newPage();
+  await readonly.goto(url);
+  await readonly.locator('.history-card.selected .branch-draft').waitFor();
+  assert.equal(await readonly.locator('.history-rail .branch-more').count(), 0);
   const page = await author.newPage();
   page.setDefaultTimeout(8000);
   const errors = [];
@@ -126,8 +130,7 @@ test('画板历史版本 · 侧栏与完整图改名、预览、权限和确认�
   await click(dialog, '确认并发布');
   await current.getByRole('button', { name: /夜间主题.*已确认/ }).waitFor();
   assert.equal((await read(draft.id)).displayName, '夜间主题');
-  const readonly = await viewer.newPage();
-  await readonly.goto(url);
+  await readonly.reload();
   await readonly.locator('.history-card.selected').getByText('夜间主题').waitFor();
   assert.equal(await readonly.locator('.history-rail .branch-more').count(), 0);
   await click(current, 'V2 版本操作');

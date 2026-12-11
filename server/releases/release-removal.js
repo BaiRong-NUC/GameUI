@@ -1,17 +1,15 @@
 import { canManageDesign } from '../documents/documents.js';
-import { capabilities } from '../identity/auth.js';
 import fs from 'node:fs';
 import { digest, reject } from '../infra/storage.js';
 
 function impact(s, c, req) {
-  const { row, doc, role } = c.managedRelease(req, req.params.id, '删除');
+  const { row, doc } = c.managedRelease(req, req.params.id, '删除');
   const history = s.all(
     `SELECT r.id,r.number,r.displayName,r.confirmed,r.parentNumber,r.created,u.name authorName,u.removed authorRemoved
      FROM releases r JOIN users u ON u.id=r.author WHERE r.doc=? ORDER BY number`,
     doc.id
   );
-  const branches = history.filter((r) => r.confirmed || capabilities[role].includes('upload'));
-  const others = branches.filter((r) => r.id !== row.id);
+  const others = history.filter((r) => r.id !== row.id);
   const previous = others.findLast((r) => r.number < row.number && r.confirmed);
   const affected = [];
   if (row.confirmed) {
@@ -33,7 +31,7 @@ function impact(s, c, req) {
     confirmed: !!row.confirmed,
     comments: comments.n,
     latestAfter: others.at(-1)?.number ?? null,
-    branches,
+    branches: history,
     children: others.filter((r) => r.parentNumber === row.number).map((r) => r.number),
     comparisonBaseAfter: previous?.number ?? null,
     affected

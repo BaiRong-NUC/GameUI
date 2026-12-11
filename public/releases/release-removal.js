@@ -4,7 +4,11 @@ import { versionGraph } from './version-graph.js';
 import { numberedReleaseName } from './release-name.js';
 
 export function canRemoveRelease(user, release, project) {
-  return user.admin || project.permissions.includes('invite') || release.author === user.id;
+  return (
+    user.admin ||
+    project.permissions.includes('invite') ||
+    (project.permissions.includes('upload') && release.author === user.id)
+  );
 }
 
 export function removeReleaseButton(release, reload, label = `删除 V${release.number}`) {

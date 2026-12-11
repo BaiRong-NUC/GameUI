@@ -8,7 +8,7 @@ import { chromium } from 'playwright-core';
 import { service } from './service.js';
 import { boardMoveFixture } from './scope-fixture.js';
 
-test('指定成员的画板通知、草稿撤权、去重和收件箱直达', async (t) => {
+test('指定成员的画板通知、草稿共享、去重和收件箱直达', async (t) => {
   const data = await mkdtempDisposable(path.join(tmpdir(), 'gameui-board-notify-'));
   const server = service(data.path);
   t.after(async () => {
@@ -61,6 +61,20 @@ test('指定成员的画板通知、草稿撤权、去重和收件箱直达', as
     (await admin.request.get('/api' + base + '/documents?canvas=1')).json();
   let [doc] = await listDocs();
   const board = doc.boards.find((b) => b.name === 'B');
+  await t.test('草稿页向研发提供切图包下载，访客只读', async () => {
+    for (const member of [dev, viewer]) {
+      const page = await member.who.newPage();
+      await page.goto(`/?project=${project.id}&doc=${doc.id}&version=${release.id}&tab=compare`);
+      await page.locator('.release-meta .draft').waitFor();
+      const link = page.getByRole('link', { name: '下载草稿 V1 切图包' });
+      if (member === dev) {
+        const [download] = await Promise.all([page.waitForEvent('download'), link.click()]);
+        assert.equal(await download.failure(), null);
+      } else assert.equal(await link.count(), 0);
+      assert.equal(await page.getByRole('button', { name: '更多草稿操作' }).count(), 0);
+      await page.close();
+    }
+  });
   const payload = {
     release: release.id,
     doc: doc.id,
@@ -82,19 +96,20 @@ test('指定成员的画板通知、草稿撤权、去重和收件箱直达', as
       [roster, doc, board]
     );
   await open();
-  assert.equal(await sender.getByRole('checkbox', { name: '研发乙' }).isDisabled(), true);
+  assert.ok(await sender.getByRole('checkbox', { name: '研发乙' }).isEnabled());
+  assert.ok(await sender.getByRole('checkbox', { name: '访客丙' }).isEnabled());
   assert.equal(await sender.getByRole('checkbox', { name: '通知管理员' }).count(), 0);
   assert.equal(await sender.getByRole('checkbox', { name: '外部成员' }).count(), 0);
   assert.equal(await sender.getByRole('button', { name: '发送通知' }).isEnabled(), false);
   await sender.getByRole('button', { name: '取消' }).click();
   for (const [who, data, route, status] of [
-    [admin, { ...payload, recipients: [artist.id, dev.id] }, base, 403],
+    [admin, { ...payload, recipients: [artist.id, outsider.id] }, base, 403],
     [admin, { ...payload, recipients: [outsider.id] }, base, 403],
     [admin, { ...payload, recipients: [] }, base, 400],
     [admin, { ...payload, board: 999999 }, base, 404],
     [admin, payload, `/projects/${other.id}`, 404],
     [viewer.who, payload, base, 403],
-    [dev.who, payload, base, 403],
+    [dev.who, { ...payload, recipients: [dev.id] }, base, 403],
     [outsider.who, payload, base, 403]
   ])
     assert.equal((await send(who, data, route)).status(), status);
@@ -108,8 +123,8 @@ test('指定成员的画板通知、草稿撤权、去重和收件箱直达', as
       (await admin.request.patch(`/api${base}/members/${artist.id}`, { data: { role } })).ok()
     );
   await role('viewer');
-  assert.deepEqual(await inbox(artist.who), []);
-  assert.equal((await artist.who.request.get('/api/releases/' + release.id)).status(), 403);
+  assert.equal((await inbox(artist.who))[0].canView, true);
+  assert.equal((await artist.who.request.get('/api/releases/' + release.id)).status(), 200);
   await role('designer');
   await post(admin, `/releases/${release.id}/confirm`, { data: {} });
   [doc] = await listDocs();

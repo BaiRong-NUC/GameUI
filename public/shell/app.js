@@ -836,7 +836,7 @@ function render(selectedSlice) {
       'p',
       perms.includes('upload')
         ? '在 Photoshop 的「GameUI 交付」插件中选择此项目并上传画板。'
-        : '确认后的设计交付会显示在这里。',
+        : '美术上传的草稿和已发布画板会显示在这里。',
       'muted'
     )
   );

@@ -9,7 +9,7 @@ export function installDocumentList(app, s, c, access) {
     asset INTEGER PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE, x INTEGER NOT NULL, y INTEGER NOT NULL)`);
   s.run('CREATE INDEX IF NOT EXISTS comments_by_release_board ON comments(release,board)');
   installCanvasBoards(app, s, access);
-  const canArrange = (role, uid, doc) => role === 'owner' || uid === doc.groupCreatorId;
+  const canArrange = (role, uid, doc) => canManageDesign(role, uid, doc.groupCreatorId);
   function movableBoards(req, releaseId, projectId) {
     const release = c.release(req, releaseId);
     const { doc, role } = c.document(req, release.doc);
@@ -85,11 +85,7 @@ export function installDocumentList(app, s, c, access) {
     const visible = [];
     for (const doc of docs) {
       const releases = s
-        .all(
-          c.select +
-            `WHERE r.doc=? ${canEdit ? '' : 'AND r.confirmed IS NOT NULL'} ORDER BY r.number DESC`,
-          doc.id
-        )
+        .all(c.select + 'WHERE r.doc=? ORDER BY r.number DESC', doc.id)
         .map(c.describe);
       if (!canEdit && !releases.length) continue;
       let updatedAt = null;

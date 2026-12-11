@@ -114,10 +114,14 @@ test('项目邀请 → PS 导入 → 按素材去重 → 确认交付 → 历史
   assert.ok(draftStats.bytes > 0);
   for (const role of ['developer', 'viewer']) {
     assert.deepEqual(await request(role, statsPath), draftStats);
-    assert.deepEqual(await request(role, `/projects/${pid}/documents?canvas=1`), []);
-    await request(role, `/releases/${rid}`, undefined, 403);
+    const [visible] = await request(role, `/projects/${pid}/documents?canvas=1`);
+    assert.equal(visible.releases[0].id, rid);
+    assert.equal(visible.boards.length, 2);
+    assert.ok(visible.boards.every((b) => !b.canEdit && !b.canDelete));
+    assert.equal(visible.canArrange, false);
+    assert.equal((await request(role, `/releases/${rid}`)).confirmed, null);
+    await request(role, `/releases/${rid}/confirm`, {}, 403);
   }
-  await request('developer', `/releases/${rid}/confirm`, {}, 403);
   await request('other', `/releases/${rid}`, undefined, 403);
   const firstRow = await request('designer', `/releases/${rid}`),
     slices = firstRow.items.filter((i) => i.kind === 'slice'),
@@ -138,13 +142,15 @@ test('项目邀请 → PS 导入 → 按素材去重 → 确认交付 → 历史
     const [visible] = await request(role, `/projects/${pid}/documents?canvas=1`);
     assert.deepEqual(
       visible.releases.map((r) => r.id),
-      [rid]
+      [v2.id, rid]
     );
     assert.ok(visible.boards.some((b) => b.id === board.id));
     const usage = await request(role, `/documents/${doc}/storage`);
-    assert.deepEqual(Object.keys(usage.releases), [String(rid)]);
+    assert.deepEqual(Object.keys(usage.releases), [String(rid), String(v2.id)]);
     assert.ok((await request(role, `/releases/${rid}`)).confirmed);
-    await request(role, `/releases/${v2.id}/assets/${board.id}/preview`, undefined, 403);
+    await request(role, `/releases/${v2.id}/assets/${board.id}/preview`, undefined, 200, true);
+    const history = await request(role, `/releases/${v2.id}/assets/${a.id}/history`);
+    assert.equal(history[0].release, v2.id);
   }
   assert.deepEqual(
     secondRow.summary.changed.map((i) => i.id),
@@ -153,7 +159,10 @@ test('项目邀请 → PS 导入 → 按素材去重 → 确认交付 → 历史
   assert.equal(secondRow.summary.added.length + secondRow.summary.removed.length, 0);
   const nums = secondRow.items.filter((i) => i.kind === 'slice').map((i) => i.number);
   assert.deepEqual(nums.sort(), [1, 1, 1, 2]);
-  await request('developer', `/releases/${v2.id}/slices.zip`, undefined, 403);
+  for (const url of [`/releases/${v2.id}/slices.zip`, `/releases/${v2.id}/assets/${a.id}/file`]) {
+    await request('developer', url, undefined, 200, true);
+    await request('viewer', url, undefined, 403);
+  }
   await request('designer', `/releases/${v2.id}/confirm`, {});
   const reimport = await reviewedImport(upload(files.v2, '重试', v2.id, doc));
   assert.equal(reimport.id, v2.id);
@@ -253,7 +262,7 @@ test('项目邀请 → PS 导入 → 按素材去重 → 确认交付 → 历史
   const visible = await request('developer', `/projects/${pid}/documents`);
   assert.deepEqual(
     visible[0].releases.map((r) => r.id),
-    [v2.id, rid]
+    [changed.id, v2.id, rid]
   );
   assert.equal((await request('developer', `/releases/${v2.id}/comments`))[0].body, comment.body);
   const history = await request('developer', `/releases/${v2.id}/assets/${a.id}/history`);
