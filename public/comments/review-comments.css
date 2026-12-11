@@ -205,7 +205,6 @@
   border: 0;
   border-radius: 4px;
   color: #5c6272;
-  font: bold 17px/1 sans-serif;
   background: transparent;
 }
 .review-comments .comment-more {
@@ -316,7 +315,8 @@
 }
 .bubble-messages {
   min-height: 0;
-  overflow: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
   overscroll-behavior: contain;
 }
 .bubble-message {

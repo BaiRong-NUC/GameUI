@@ -135,8 +135,19 @@
   border-color: color-mix(in srgb, var(--comment-color) 45%, white);
 }
 .comment-more {
+  min-width: 24px;
   border-color: transparent;
   padding: 4px 7px;
+}
+.comment-more::before {
+  content: '';
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow:
+    -5px 0 currentColor,
+    5px 0 currentColor;
 }
 .layer-box.annotation {
   background: color-mix(in srgb, var(--comment-color) 14%, transparent);

@@ -18,7 +18,7 @@ export function commentActions(
   { comment, number, endpoint, canEdit, location, refresh, removed }
 ) {
   if (!canEdit && comment.canDelete !== true) return;
-  const more = el('button', '···', 'comment-more');
+  const more = el('button', null, 'comment-more');
   more.type = 'button';
   more.setAttribute('aria-label', `第 ${number} 条评论的更多操作`);
   const menu = actionMenu(more, `comment-actions-${location}-${comment.id}`);

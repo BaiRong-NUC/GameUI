@@ -21,7 +21,7 @@ test('画板评论浮层、阅读筛选、跨成员回复和标记显隐', async
       : { channel: 'msedge' }
   );
   t.after(() => browser.close());
-  const options = { baseURL: server.url, viewport: { width: 1280, height: 800 } };
+  const options = { baseURL: server.url, locale: 'zh-CN', viewport: { width: 1280, height: 800 } };
   const admin = await browser.newContext(options),
     peer = await browser.newContext(options);
   async function post(context, route, payload) {
@@ -218,12 +218,29 @@ test('画板评论浮层、阅读筛选、跨成员回复和标记显隐', async
   assert.notEqual(await bg(regionPin), await bg(pin));
   assert.equal(await bg(thread), 'rgba(0, 0, 0, 0)');
   await regionPin.click();
+  const messages = bubble.locator('.bubble-messages');
+  assert.ok(await messages.evaluate((n) => n.scrollWidth <= n.clientWidth));
   await bubble.getByRole('button', { name: '第 1 条评论的更多操作' }).click();
   await bubble.getByRole('button', { name: '编辑评论' }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('textbox').fill('标题区域更新');
+  const updatedBody = '标题区域更新\n' + 'longFilename'.repeat(20);
+  await dialog.getByRole('textbox').fill(updatedBody);
   await dialog.getByRole('button', { name: '保存' }).click();
   await bubble.getByText('标题区域更新').waitFor();
+  for (const body of [
+    bubble.locator('.bubble-message p'),
+    panel.locator('.comment-body').filter({ hasText: '标题区域更新' })
+  ]) {
+    assert.ok(
+      await body.evaluate((n) => {
+        const range = document.createRange();
+        range.selectNodeContents(n);
+        range.setStart(n.firstChild, n.textContent.indexOf('\n') + 1);
+        return range.getClientRects().length > 1 && n.scrollWidth <= n.clientWidth;
+      })
+    );
+  }
+  assert.ok(await messages.evaluate((n) => n.scrollWidth <= n.clientWidth));
   for (const dismiss of ['Escape', '关闭', '取消']) {
     await bubble.locator('.comment-more').click();
     await bubble.locator('.danger-action').click();
