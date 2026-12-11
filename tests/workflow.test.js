@@ -108,8 +108,12 @@ test('项目邀请 → PS 导入 → 按素材去重 → 确认交付 → 历史
   const same = await request('designer', endpoint, upload(repacked, '重复导入'));
   assert.equal(same.id, rid);
   assert.equal(same.duplicate, true);
-  assert.deepEqual(await request('developer', `/projects/${pid}/documents`), []);
-  await request('developer', `/releases/${rid}`, undefined, 403);
+  for (const role of ['developer', 'viewer']) {
+    assert.deepEqual(await request(role, `/projects/${pid}/documents?canvas=1`), []);
+    const stats = await request(role, `/projects/${pid}/stats`);
+    assert.deepEqual([stats.branches, stats.releases], [0, 0]);
+    await request(role, `/releases/${rid}`, undefined, 403);
+  }
   await request('developer', `/releases/${rid}/confirm`, {}, 403);
   await request('other', `/releases/${rid}`, undefined, 403);
   const firstRow = await request('designer', `/releases/${rid}`),
@@ -124,6 +128,18 @@ test('项目邀请 → PS 导入 → 按素材去重 → 确认交付 → 历史
   await request('designer', `/releases/${rid}/confirm`, {});
   const v2 = await reviewedImport(upload(files.v2, '调整导航标记配色', rid, doc));
   const secondRow = await request('designer', `/releases/${v2.id}`);
+  for (const role of ['developer', 'viewer']) {
+    const [visible] = await request(role, `/projects/${pid}/documents?canvas=1`);
+    assert.deepEqual(
+      visible.releases.map((r) => r.id),
+      [rid]
+    );
+    assert.ok(visible.boards.some((b) => b.id === board.id));
+    const stats = await request(role, `/projects/${pid}/stats`);
+    assert.deepEqual([stats.branches, stats.releases], [1, 1]);
+    assert.ok((await request(role, `/releases/${rid}`)).confirmed);
+    await request(role, `/releases/${v2.id}/assets/${board.id}/preview`, undefined, 403);
+  }
   assert.deepEqual(
     secondRow.summary.changed.map((i) => i.id),
     [a.id]
