@@ -344,6 +344,35 @@ dialog:has(.workspace-inbox) .dialog-head {
   color: var(--danger);
   background: var(--danger-soft);
 }
+.inbox-confirm {
+  width: min(400px, calc(100vw - 32px));
+  padding: 22px 22px 0;
+  border-radius: 16px;
+}
+.inbox-confirm::backdrop {
+  background: rgb(34 43 62 / 16%);
+}
+.inbox-confirm h2 {
+  font-size: 18px;
+  margin-bottom: 4px;
+}
+.inbox-confirm-preview {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  margin: 16px 0;
+  padding: 12px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  max-height: 30dvh;
+  overflow: auto;
+}
+.inbox-confirm > .error:not(:empty) {
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
 .inbox-empty {
   display: grid;
   place-items: center;

@@ -5,8 +5,7 @@ import { inboxFilters } from './inbox-filters.js';
 
 const labels = { requests: '改名请求', comments: '评论通知', updates: '更新通知' };
 
-function notificationCard(item, dismiss) {
-  const card = el('article', null, 'inbox-item');
+function notificationMessage(item) {
   const body = el('div', null, 'inbox-message');
   const comment = item.category === 'comments';
   const title = comment
@@ -26,8 +25,15 @@ function notificationCard(item, dismiss) {
   );
   body.append(meta, el('h3', title));
   if (item.note) body.append(el('p', item.note, 'inbox-note'));
+  return body;
+}
+
+function notificationCard(item, dismiss) {
+  const card = el('article', null, 'inbox-item');
+  const body = notificationMessage(item);
   const actions = el('div', null, 'inbox-actions');
   if (item.canView) {
+    const comment = item.category === 'comments';
     const params = new URLSearchParams({ project: item.pid, doc: item.doc, version: item.release });
     if (item.board) params.set('board', item.board);
     if (comment) {
@@ -38,10 +44,64 @@ function notificationCard(item, dismiss) {
     link.href = `?${params}`;
     actions.append(link);
   } else actions.append(el('small', '当前无法查看此设计', 'muted'));
-  actions.append(button('删除通知', () => dismiss(item), 'inbox-dismiss'));
+  const remove = button('删除通知', () => dismiss(item), 'inbox-dismiss');
+  remove.dataset.dismissJob = item.job;
+  actions.append(remove);
   body.append(actions);
   card.append(avatar({ id: item.senderId, name: item.sender }), body);
   return card;
+}
+
+function confirmDismiss(panel, item, afterDelete) {
+  const dialog = el('dialog', null, 'inbox-confirm');
+  const title = el('h2', '删除这条通知？');
+  title.id = 'inbox-confirm-title';
+  const impact = el('p', '仅从你的信箱中移除。', 'muted');
+  impact.id = 'inbox-confirm-impact';
+  dialog.setAttribute('role', 'alertdialog');
+  dialog.setAttribute('aria-labelledby', title.id);
+  dialog.setAttribute('aria-describedby', impact.id);
+  const preview = el('div', null, 'inbox-confirm-preview');
+  preview.append(avatar({ id: item.senderId, name: item.sender }), notificationMessage(item));
+  const error = el('p', '', 'error');
+  error.setAttribute('role', 'alert');
+  const actions = el('div', null, 'dialog-actions');
+  const cancel = button('取消', () => dialog.close());
+  cancel.autofocus = true;
+  const confirm = button(
+    '确认删除',
+    async () => {
+      confirm.disabled = cancel.disabled = true;
+      confirm.textContent = '正在删除…';
+      error.textContent = '';
+      try {
+        await api(`/me/design-updates/${encodeURIComponent(item.job)}`, null, 'DELETE');
+      } catch (reason) {
+        error.textContent = reason.message;
+        confirm.textContent = '确认删除';
+        confirm.disabled = cancel.disabled = false;
+        confirm.focus();
+        return;
+      }
+      dialog.close();
+      await afterDelete();
+    },
+    'danger-confirm'
+  );
+  dialog.oncancel = (event) => {
+    if (confirm.disabled) event.preventDefault();
+  };
+  dialog.onclose = () => {
+    dialog.remove();
+    if (!confirm.disabled && panel.closest('dialog[open]')) {
+      const trigger = panel.querySelector(`[data-dismiss-job="${CSS.escape(item.job)}"]`);
+      (trigger ?? panel.querySelector('[aria-pressed="true"]'))?.focus();
+    }
+  };
+  actions.append(cancel, confirm);
+  dialog.append(title, impact, preview, error, actions);
+  panel.append(dialog);
+  dialog.showModal();
 }
 
 function requestCard(item, decide) {
@@ -92,12 +152,16 @@ export function openInbox(admin, refreshBadge) {
   let active,
     ticket = 0;
   const visible = () => panel.isConnected && panel.closest('dialog').open;
-  async function dismiss(item) {
-    if (!window.confirm('从我的信箱删除这条通知？')) return;
-    await api(`/me/design-updates/${encodeURIComponent(item.job)}`, null, 'DELETE');
-    notice('已从我的信箱删除');
-    if (visible()) await panel.refresh();
-    await refreshBadge();
+  function dismiss(item) {
+    confirmDismiss(panel, item, async () => {
+      notice('已从我的信箱删除');
+      if (visible()) {
+        await panel.refresh();
+        if (visible() && document.activeElement === document.body)
+          tabs.querySelector('[aria-pressed="true"]')?.focus();
+      }
+      await refreshBadge();
+    });
   }
   async function decide(item, status) {
     await api(`/settings/inbox/${item.id}`, { status });

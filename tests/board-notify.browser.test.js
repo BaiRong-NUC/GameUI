@@ -231,11 +231,30 @@ test('指定成员的画板通知、草稿共享、去重和收件箱直达', as
     await cards.getByText('验收 Match').waitFor();
     assert.equal(await cards.count(), 1);
     const dismiss = cards.getByRole('button', { name: '删除通知' });
-    page.once('dialog', (d) => d.dismiss());
     await dismiss.click();
+    const prompt = page.getByRole('alertdialog', { name: '删除这条通知？' });
+    await prompt.getByText('验收 Match').waitFor();
+    const cancel = prompt.getByRole('button', { name: '取消' });
+    assert.ok(await cancel.evaluate((node) => node === document.activeElement));
+    assert.ok(await prompt.evaluate((node) => node.scrollWidth <= node.clientWidth));
+    await cancel.click();
+    await prompt.waitFor({ state: 'detached' });
+    assert.ok(await dismiss.evaluate((node) => node === document.activeElement));
     assert.equal(await cards.count(), 1);
-    page.once('dialog', (d) => d.accept());
     await dismiss.click();
+    await page.keyboard.press('Escape');
+    await prompt.waitFor({ state: 'detached' });
+    assert.equal(await search.inputValue(), '  MATCH   通知验收  ');
+    await dismiss.click();
+    const confirm = prompt.getByRole('button', { name: '确认删除' });
+    await page.route(
+      '**/api/me/design-updates/*',
+      (route) => route.fulfill({ status: 503, json: { error: '暂时无法删除' } }),
+      { times: 1 }
+    );
+    await confirm.click();
+    await prompt.getByText('暂时无法删除').waitFor();
+    await confirm.click();
     await mailbox.getByText('没有符合条件的结果').waitFor();
     assert.equal((await send(admin, shared)).status(), 200);
     assert.ok((await inbox(artist.who)).some((n) => n.note === shared.note));
