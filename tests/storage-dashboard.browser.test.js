@@ -34,7 +34,7 @@ test('普通成员可从项目库和直达链接查看存储概览，详情搜�
   assert.equal(member.status(), 201);
   await page.goto('/');
   await page.getByRole('button', { name: '数据大屏', exact: true }).click();
-  await page.getByText('数据盘总容量', { exact: true }).waitFor();
+  await page.getByText('项目存储总容量', { exact: true }).waitFor();
   const names = ['ParkingLoop', 'BusTraffic', 'Ant', 'Arrow2', 'Arrow3D', '项目'.repeat(40)];
   let projects = [...names, ...Array.from({ length: 30 }, (_, i) => `空项目${i + 1}`)].map(
     (name, i) => ({ id: i + 1, name, bytes: i === 0 ? 500_000 : 0 })
@@ -54,6 +54,22 @@ test('普通成员可从项目库和直达链接查看存储概览，详情搜�
   const search = dialog.getByRole('searchbox');
   const refresh = page.getByRole('button', { name: '刷新', exact: true });
   await card.getByText('ParkingLoop').waitFor();
+  const metrics = page.locator('.capacity-metrics strong');
+  const distribution = page
+    .locator('.capacity-card')
+    .filter({ has: page.getByRole('heading', { name: '数据盘空间分布' }) });
+  assert.deepEqual(await metrics.allTextContents(), ['800.5 MB', '500 KB', '800 MB']);
+  await distribution.getByRole('img', { name: '总容量 1 GB' }).waitFor();
+  assert.deepEqual(await distribution.locator('.capacity-line span').allTextContents(), [
+    '项目文件',
+    '服务器内文件',
+    '可用空间'
+  ]);
+  assert.deepEqual(await distribution.locator('.capacity-line small').allTextContents(), [
+    '0.05%',
+    '19.95%',
+    '80%'
+  ]);
   assert.deepEqual(await card.locator('.capacity-line span').allTextContents(), ['ParkingLoop']);
 
   [500_000, 200_000, 120_000, 100_000, 60_000, 20_000].forEach((bytes, i) => {
@@ -108,6 +124,7 @@ test('普通成员可从项目库和直达链接查看存储概览，详情搜�
   projects = projects.map((p) => ({ ...p, bytes: 0 }));
   await refresh.click();
   await card.getByText('共 36 个项目，0 个已占用存储空间。').waitFor();
+  assert.deepEqual(await metrics.allTextContents(), ['800 MB', '0 B', '800 MB']);
   await open.click();
   assert.equal(await gradient(), 'none');
   assert.equal(await dialog.getByRole('row').count(), 37);

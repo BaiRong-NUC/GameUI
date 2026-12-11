@@ -132,11 +132,12 @@ export function storageDashboard() {
     refresh.disabled = true;
     try {
       const data = await api('/admin/storage');
+      const projectCapacity = data.projectBytes + data.free;
       const metrics = el('div', null, 'capacity-metrics');
       for (const [label, value] of [
-        ['数据盘总容量', data.total],
-        ['已用空间', data.total - data.free],
-        ['可用空间', data.free]
+        ['项目存储总容量', projectCapacity],
+        ['已用容量', data.projectBytes],
+        ['剩余容量', data.free]
       ]) {
         const metric = el('div');
         metric.append(el('span', label), el('strong', formatBytes(value)));
