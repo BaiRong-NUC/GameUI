@@ -204,15 +204,24 @@ test('画板评论浮层、阅读筛选、跨成员回复和标记显隐', async
   assert.deepEqual(await inbox(guest), []);
   await btn('通知成员').click();
   await search.fill('研');
+  const notifiedPeer = picker.locator('.person-line').filter({ hasText: '研发' });
+  await notifiedPeer.getByText('你已通知').waitFor();
+  assert.equal(await notifiedPeer.getByRole('checkbox').count(), 0);
   await picker.getByRole('checkbox', { name: '通知全项目' }).check();
-  await picker.getByText('已选 2 人').waitFor();
+  await picker.getByText('已通知 1 人 · 已选 1 人').waitFor();
   await picker.getByRole('button', { name: '发送通知' }).click();
   await picker.waitFor({ state: 'hidden' });
+  await btn('通知成员').click();
+  await picker.getByText('已通知 2 人 · 已选 0 人').waitFor();
+  assert.equal(await picker.getByRole('button', { name: '发送通知' }).isDisabled(), true);
+  await picker.getByRole('button', { name: '取消' }).click();
   const recipientPage = await guest.newPage();
   await recipientPage.goto('/');
   await recipientPage.getByRole('button', { name: /信箱/ }).click();
-  await recipientPage.getByText('设计师 请你查看这条评论').waitFor();
-  await recipientPage.getByRole('link', { name: '查看评论' }).click();
+  const card = recipientPage.locator('.inbox-item').filter({ hasText: region.body });
+  await card.getByText(region.body, { exact: true }).waitFor();
+  assert.doesNotMatch(await card.innerText(), /请你查看这条评论/);
+  await card.getByRole('link', { name: '查看评论', exact: true }).click();
   await recipientPage.locator('.comment-bubble').getByText(region.body, { exact: true }).waitFor();
   await recipientPage.close();
   assert.equal(

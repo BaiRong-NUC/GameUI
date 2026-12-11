@@ -130,6 +130,19 @@ export function installComments(app, s, c) {
     });
     res.status(201).json({ id });
   });
+  app.get('/api/releases/:id/comments/:commentId/notify', (req, res) => {
+    const { row } = c.readRelease(req, req.params.id, 'comment');
+    const thread = requireThread(row, req.params.commentId);
+    const recipients = s.all(
+      `SELECT u.id,u.name,max(n.sender=?) AS sentByMe FROM design_updates n
+       JOIN design_recipients r USING(job) JOIN users u ON u.id=r.uid
+       WHERE n.release=? AND n.job GLOB ? GROUP BY u.id ORDER BY u.name,u.id`,
+      req.user.id,
+      row.id,
+      `comment:${thread.id}:notify:*`
+    );
+    res.set('Cache-Control', 'private, no-store').json(recipients);
+  });
   app.post('/api/releases/:id/comments/:commentId/notify', (req, res) => {
     const sent = s.transaction(() => {
       const { row, doc } = c.readRelease(req, req.params.id, 'comment');

@@ -8,15 +8,20 @@ export async function notifyCommentMembers(endpoint, projectId, currentUserId) {
   const loading = el('p', '正在读取项目成员…', 'muted');
   panel.append(loading);
   const open = () => panel.isConnected && panel.closest('dialog').open;
-  let project;
+  let project, recipients;
   try {
-    project = await api(`/projects/${projectId}`);
+    [project, recipients] = await Promise.all([api(`/projects/${projectId}`), api(endpoint)]);
   } catch (error) {
     loading.textContent = error.message;
     return;
   }
   if (!open()) return;
-  const members = project.members.filter((person) => person.id !== currentUserId);
+  const history = new Map(recipients.map((person) => [person.id, person]));
+  const roster = new Map(project.members.map((person) => [person.id, person]));
+  const members = [
+    ...project.members.filter((person) => person.id !== currentUserId || history.has(person.id)),
+    ...recipients.filter((person) => !roster.has(person.id))
+  ];
   if (!members.length) {
     loading.textContent = '项目中没有其他成员';
     return;
@@ -39,20 +44,30 @@ export async function notifyCommentMembers(endpoint, projectId, currentUserId) {
     const row = el('label', null, 'person-line');
     const check = input('member', 'checkbox');
     check.setAttribute('aria-label', person.name);
+    const delivery = history.get(person.id);
+    const selectable = roster.has(person.id) && person.id !== currentUserId && !delivery?.sentByMe;
     const role = person.admin
       ? '管理员'
       : leads.has(person.id)
         ? '项目管理员'
         : roleName[person.role];
-    row.append(avatar(person), el('strong', person.name), el('small', role, 'person-roles'), check);
+    row.append(avatar(person), el('strong', person.name));
+    if (delivery)
+      row.append(el('small', delivery.sentByMe ? '你已通知' : '已通知', 'recipient-notified'));
+    row.append(
+      el('small', person.id === currentUserId ? '我' : (role ?? '已移出项目'), 'person-roles')
+    );
+    if (selectable) row.append(check);
     check.onchange = () => {
       if (check.checked) selected.add(person.id);
       else selected.delete(person.id);
       update();
     };
     list.append(row);
-    return { person, row, check };
+    return { person, row, check, selectable };
   });
+  const available = rows.filter((entry) => entry.selectable).length;
+  all.disabled = available === 0;
   const empty = el('p', '没有匹配的项目成员', 'people-empty');
   list.append(empty);
   dialogForm(panel, [search, allRow, list], '发送通知', '发送中…', async () => {
@@ -69,15 +84,15 @@ export async function notifyCommentMembers(endpoint, projectId, currentUserId) {
   function update() {
     const term = search.value.trim().toLowerCase();
     let matches = 0;
-    for (const { person, row, check } of rows) {
+    for (const { person, row, check, selectable } of rows) {
       row.hidden = !person.name.toLowerCase().includes(term);
       if (!row.hidden) matches++;
-      check.checked = all.checked || selected.has(person.id);
+      check.checked = selectable && (all.checked || selected.has(person.id));
       check.disabled = all.checked;
     }
     empty.hidden = matches > 0;
-    const total = all.checked ? members.length : selected.size;
-    count.textContent = `已选 ${total} 人`;
+    const total = all.checked ? available : selected.size;
+    count.textContent = `已通知 ${history.size} 人 · 已选 ${total} 人`;
     submit.disabled = total === 0;
   }
   all.onchange = search.oninput = update;

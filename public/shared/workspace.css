@@ -306,6 +306,11 @@ dialog:has(.workspace-inbox) .dialog-head {
   color: var(--muted);
   font-size: 13px;
 }
+.inbox-comment-text {
+  white-space: pre-wrap;
+  font-size: 14px;
+  line-height: 1.6;
+}
 .inbox-meta {
   display: flex;
   align-items: baseline;
@@ -326,6 +331,30 @@ dialog:has(.workspace-inbox) .dialog-head {
 }
 .inbox-link:hover {
   text-decoration: underline;
+}
+.inbox-comment-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 7px;
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+  font-weight: 600;
+}
+.inbox-comment-link::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+.inbox-comment-link:hover {
+  background: var(--accent-hover);
+  color: white;
+  text-decoration: none;
 }
 .inbox-actions {
   display: flex;

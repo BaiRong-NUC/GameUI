@@ -114,6 +114,8 @@ test('交付标注评论删除权限', async (t) => {
     const path = `${comments(current)}/${id}`;
     const notify = (recipients, status = 200) =>
       request('author', 'POST', path + '/notify', { recipients }, status);
+    const history = (user) => request(user, 'GET', path + '/notify');
+    assert.deepEqual(await history('author'), []);
     await notify([peer.id, -1], 400);
     await notify([author.id], 400);
     await notify([], 400);
@@ -126,10 +128,16 @@ test('交付标注评论删除权限', async (t) => {
     );
     assert.deepEqual(await inbox('peer'), []);
     assert.deepEqual(await notify([peer.id, peer.id]), { sent: 1 });
+    const recipient = { id: peer.id, name: peer.name };
+    assert.deepEqual(await history('author'), [{ ...recipient, sentByMe: 1 }]);
+    assert.deepEqual(await history('admin'), [{ ...recipient, sentByMe: 0 }]);
+    assert.deepEqual(await request('author', 'GET', `${comments(current)}/${recent}/notify`), []);
+    await request('author', 'GET', `${comments(first.id)}/${id}/notify`, undefined, 404);
     const [item] = await inbox('peer');
     assert.equal(item.commentNotification, true);
     assert.equal(item.commentId, id);
     await request('peer', 'DELETE', '/me/design-updates/' + encodeURIComponent(item.job));
+    assert.deepEqual(await history('peer'), [{ ...recipient, sentByMe: 0 }]);
     assert.deepEqual(await notify('all'), { sent: 1 });
     assert.deepEqual(await notify('all'), { sent: 0 });
     assert.deepEqual(await inbox('peer'), []);

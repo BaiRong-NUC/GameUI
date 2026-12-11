@@ -120,6 +120,12 @@ label.person-line {
   color: var(--muted);
   white-space: nowrap;
 }
+.person-line .recipient-notified {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: #edf6f0;
+  color: #306347;
+}
 .project-header-meta {
   flex-wrap: wrap;
 }

@@ -8,13 +8,6 @@ const labels = { requests: '改名请求', comments: '评论通知', updates: '�
 function notificationMessage(item) {
   const body = el('div', null, 'inbox-message');
   const comment = item.category === 'comments';
-  const title = item.commentNotification
-    ? `${item.sender} 请你查看这条评论`
-    : comment
-      ? `${item.sender} 在${item.replyId ? '回复' : '评论'}中提到了你`
-      : item.board
-        ? `${item.sender} 请你查看画板「${item.boardName}」`
-        : `${item.sender} 更新了「${item.title}」`;
   const meta = el('div', null, 'inbox-meta');
   meta.append(
     el(
@@ -25,8 +18,16 @@ function notificationMessage(item) {
     ),
     el('time', time(item.created))
   );
-  body.append(meta, el('h3', title));
-  if (item.note) body.append(el('p', item.note, 'inbox-note'));
+  body.append(meta);
+  if (comment) {
+    body.append(el('p', item.note, 'inbox-comment-text'));
+  } else {
+    const title = item.board
+      ? `${item.sender} 请你查看画板「${item.boardName}」`
+      : `${item.sender} 更新了「${item.title}」`;
+    body.append(el('h3', title));
+    if (item.note) body.append(el('p', item.note, 'inbox-note'));
+  }
   return body;
 }
 
@@ -43,6 +44,7 @@ function notificationCard(item, dismiss) {
       if (item.replyId) params.set('reply', item.replyId);
     }
     const link = el('a', comment ? '查看评论' : item.board ? '查看画板' : '查看设计', 'inbox-link');
+    if (comment) link.classList.add('inbox-comment-link');
     link.href = `?${params}`;
     actions.append(link);
   } else actions.append(el('small', '当前无法查看此设计', 'muted'));
