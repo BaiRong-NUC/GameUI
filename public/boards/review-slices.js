@@ -126,12 +126,15 @@ function sliceExport(row, selected, slice) {
   return { settings, download, refresh };
 }
 
-function previewNotice(permissions) {
+function previewNotice(permissions, row) {
   const hint = el('p', null, 'review-slice-access');
-  hint.append(
-    layerIcon('eye'),
-    el('span', permissions.includes('slice') ? '草稿仅供预览，发布后可下载' : '访客仅可预览切图')
-  );
+  let message = '访客仅可预览切图。';
+  if (!row.confirmed) {
+    message = permissions.includes('slice')
+      ? '因为此版本未发布，暂时只能预览切图。发布后可下载。'
+      : '因为此版本未发布，当前显示草稿预览。访客仅可预览切图。';
+  }
+  hint.append(layerIcon('eye'), el('span', message));
   return hint;
 }
 
@@ -147,7 +150,7 @@ export function reviewSliceProperties(row, slice, permissions, showAll) {
   if (canDownloadSlices(permissions, row)) {
     const { settings, download } = sliceExport(row, new Set([slice.id]), slice);
     panel.append(settings, download);
-  } else panel.append(previewNotice(permissions));
+  } else panel.append(previewNotice(permissions, row));
   panel.append(button('查看所有切图', showAll, 'review-slice-all'));
   return panel;
 }
@@ -189,7 +192,7 @@ export function reviewSlices(row, slices, permissions, overlay, position, missin
     options.open = true;
     options.append(el('summary', '下载配置'), exporter.settings);
     panel.append(options, exporter.download);
-  } else panel.append(previewNotice(permissions));
+  } else panel.append(previewNotice(permissions, row));
   function refresh() {
     all.checked = selected.size === slices.length;
     all.indeterminate = selected.size > 0 && !all.checked;

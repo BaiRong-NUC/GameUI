@@ -77,7 +77,11 @@ test('指定成员的画板通知、草稿共享、去重和收件箱直达', as
       await page.getByRole('button', { name: '切图预览' }).click();
       await page
         .locator('.slice-workspace')
-        .getByText(member === dev ? '草稿仅供预览，发布后可下载' : '访客仅可预览切图')
+        .getByText(
+          member === dev
+            ? '因为此版本未发布，暂时只能预览切图。发布后可下载。'
+            : '因为此版本未发布，当前显示草稿预览。访客仅可预览切图。'
+        )
         .waitFor();
       assert.equal(await page.locator('.review-slices a[download]').count(), 0);
       await page.close();
