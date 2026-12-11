@@ -228,6 +228,29 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   await page.getByRole('button', { name: '应用', exact: true }).click();
   await tree.getByRole('button', { name: 'Test', exact: true }).waitFor({ state: 'detached' });
   assert.equal(await tree.locator('[data-action-group="none"]').count(), 2);
+  for (const context of [designer, viewer, await member('项目游客', 'viewer')]) {
+    const memberPage = await context.newPage();
+    await memberPage.goto(`/?project=${project.id}&group=none`);
+    const memberTree = memberPage.getByRole('navigation', { name: '设计文件列表' });
+    await memberTree
+      .getByRole('button', { name: 'Test', exact: true })
+      .getByTitle('创建人 · 分组创建人')
+      .waitFor();
+    const entry = memberTree.getByRole('button', { name: '选择画板 首页', exact: true });
+    await entry.getByTitle('创建人 · 管理员').waitFor();
+    await memberPage.getByRole('button', { name: '排序与筛选' }).click();
+    await memberPage.getByLabel(/^创建人/).selectOption({ label: '管理员' });
+    await memberPage.getByRole('button', { name: '应用', exact: true }).click();
+    await memberTree
+      .getByRole('button', { name: 'Test', exact: true })
+      .waitFor({ state: 'detached' });
+    await entry.hover();
+    await memberTree.getByRole('button', { name: '首页 的更多操作' }).click();
+    const menu = memberTree.locator('.board-action-menu:popover-open');
+    assert.ok(await menu.getByRole('button', { name: '重命名', exact: true }).isDisabled());
+    assert.ok(await menu.getByRole('button', { name: '删除', exact: true }).isDisabled());
+    await memberPage.close();
+  }
   for (const release of [first, second]) {
     assert.ok(
       (

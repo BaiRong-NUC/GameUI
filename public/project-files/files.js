@@ -19,7 +19,6 @@ function lineIcon(symbol, className) {
 export function projectFiles(project, openFile, reload, selectGroup, selectBoard, getHistory) {
   const base = `/projects/${project.id}`;
   const canEdit = project.permissions.includes('upload');
-  const showFileCreator = project.permissions.includes('invite');
   const pane = el('section', null, 'file-pane canvas-files');
   const heading = el('div', null, 'file-pane-heading');
   const title = el('h2', '设计文件');
@@ -162,7 +161,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
       creator = person.value;
       close();
       await fetchFiles();
-    })(field('文件排序', sort), field(showFileCreator ? '创建人' : '分组创建人', person));
+    })(field('文件排序', sort), field('创建人', person));
   }
   function change(title, submit, controls, save) {
     const body = modal(title);
@@ -342,15 +341,10 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
   }
   function entryLabel(choice, name, doc) {
     const author = signature(doc.creatorName, doc.creatorRemoved) ?? '未知';
-    choice.append(el('span', name, 'file-name'));
-    if (showFileCreator) {
-      const creator = el('small', author, 'file-creator');
-      creator.title = `创建人 · ${author}`;
-      choice.append(creator);
-    }
-    choice.title = [name, name !== doc.name && doc.name, showFileCreator && `创建人 · ${author}`]
-      .filter(Boolean)
-      .join(' · ');
+    const creator = el('small', author, 'file-creator');
+    creator.title = `创建人 · ${author}`;
+    choice.append(el('span', name, 'file-name'), creator);
+    choice.title = [name, name !== doc.name && doc.name, creator.title].filter(Boolean).join(' · ');
     choice.setAttribute('aria-description', choice.title);
   }
   function boardRow(doc, board, groupId) {
@@ -507,12 +501,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
       if (!groupsForFile.size && !canvasDoc?.hasHiddenBoards) groupsForFile.set(file.groupId, []);
       for (const [groupId, members] of groupsForFile) {
         const group = groupsById.get(groupId) ?? ungrouped;
-        if (
-          creator &&
-          !matchesGroupCreator(group) &&
-          !(showFileCreator && creatorKey(file) === creator)
-        )
-          continue;
+        if (creator && !matchesGroupCreator(group) && creatorKey(file) !== creator) continue;
         let boards = members;
         if (filtering && !file.name.toLowerCase().includes(searchText) && !matchesGroup(group)) {
           boards = members.filter((b) => b.name.toLowerCase().includes(searchText));
@@ -702,9 +691,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
       if (groups !== groupList || sourceDocs !== docs) {
         groups = groupList;
         creators.clear();
-        const visibleDocs = showFileCreator
-          ? docs.filter((d) => d.boards?.length || !d.hasHiddenBoards)
-          : [];
+        const visibleDocs = docs.filter((d) => d.boards?.length || !d.hasHiddenBoards);
         for (const item of [...groups, ...visibleDocs])
           creators.set(
             creatorKey(item),
