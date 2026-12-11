@@ -96,6 +96,34 @@ async function setupCanvas(t) {
   };
 }
 
+test('项目版本统计随确认交付、画板删除、撤销和版本删除更新', async (t) => {
+  const { api, get, project, pack, moved, both, upload, confirm, doc, edit, restore } =
+    await setupCanvas(t);
+  async function expectCounts(branches, releases) {
+    const stats = await get(project + '/stats');
+    assert.deepEqual([stats.branches, stats.releases], [branches, releases]);
+  }
+  const first = await upload(pack(['A'], 'A', moved, 'full'));
+  await expectCounts(1, 0);
+  await confirm(first.id);
+  const next = await upload(both, { doc: first.doc, base: first.id });
+  await expectCounts(2, 1);
+
+  const [a, b] = (await doc(first.doc)).boards;
+  const removed = await edit({ ids: [a.id], action: 'delete' });
+  await expectCounts(1, 0);
+  await confirm(next.id);
+  await expectCounts(1, 1);
+  await edit({ ids: [b.id], action: 'delete' });
+  await expectCounts(0, 0);
+  await restore(removed.undoToken);
+  await expectCounts(2, 2);
+
+  const { token } = await get(`/releases/${next.id}/removal`);
+  await api('root', 'DELETE', `/releases/${next.id}`, { token });
+  await expectCounts(1, 1);
+});
+
 test('项目画布的画板操作与交付历史', async (t) => {
   const {
     data,

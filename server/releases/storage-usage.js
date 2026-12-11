@@ -61,13 +61,19 @@ export function documentStorage(s, doc, drafts) {
 
 export function projectStats(s, pid, drafts) {
   const where = `r.doc IN (SELECT id FROM documents WHERE pid=?)${drafts ? '' : ' AND r.confirmed IS NOT NULL'}`;
+  // A version with several boards counts once. The left join also keeps boardless deliveries.
   const counts = s.one(
-    `WITH visible AS (SELECT r.doc,r.number,r.parentNumber FROM releases r WHERE ${where})
-     SELECT count(*) AS releases,
-       count(DISTINCT CASE WHEN lower(d.name) LIKE '%.psd' OR lower(d.name) LIKE '%.psb' THEN d.id END) AS psds,
-       count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM visible child
-         WHERE child.doc=v.doc AND child.parentNumber=v.number)) AS branches
-     FROM visible v JOIN documents d ON d.id=v.doc`,
+    `WITH visible AS (
+       SELECT r.doc,d.name,r.confirmed,min(coalesce(m.hidden,0)) AS allBoardsHidden
+       FROM releases r JOIN documents d ON d.id=r.doc
+       LEFT JOIN json_each(r.items) b ON b.value->>'kind'='board'
+       LEFT JOIN assets a ON a.id=b.value->>'id'
+       LEFT JOIN canvas_board_metadata m ON m.doc=r.doc AND m.boardKey=coalesce(b.value->>'key',a.key)
+       WHERE ${where} GROUP BY r.id
+     ) SELECT count(*) FILTER (WHERE allBoardsHidden=0) AS branches,
+       count(confirmed) FILTER (WHERE allBoardsHidden=0) AS releases,
+       count(DISTINCT doc) FILTER (WHERE lower(name) LIKE '%.psd' OR lower(name) LIKE '%.psb') AS psds
+     FROM visible`,
     pid
   );
   let bytes = 0;

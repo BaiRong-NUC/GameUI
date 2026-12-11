@@ -84,17 +84,17 @@ export function projectDetails(enterProject) {
   const fields = [
     ['psds', 'PSD / PSB 文件'],
     ['bytes', '存储占用'],
-    ['branches', '版本分支'],
-    ['releases', '交付版本']
+    ['branches', '版本分支', '当前可见的草稿和已确认交付的版本，排除画板已全部删除的版本'],
+    ['releases', '交付版本', '已确认交付的版本，排除画板已全部删除的版本']
   ];
-  const values = fields.map(([, name]) => {
+  const values = fields.map(([, name, description]) => {
     const cell = el('div');
+    if (description) cell.title = description;
     const value = el('dd');
     cell.append(el('dt', name), value);
     grid.append(cell);
     return value;
   });
-  grid.children[2].title = '按可见版本树的末端统计，每个文件的主线也算一条';
   stats.append(el('h3', '项目统计'), grid);
   panel.append(el('h2', '项目详情'), heading, roles, stats);
 

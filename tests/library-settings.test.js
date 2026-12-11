@@ -248,9 +248,9 @@ test('项目库、设置与旧库迁移', async (t) => {
   });
   await t.test('旧文档、可见更新时间、名称及稳定排序、搜索', async () => {
     const stats = await get('designer', A + '/stats');
-    assert.deepEqual([stats.psds, stats.branches, stats.releases], [0, 4, 6]);
+    assert.deepEqual([stats.psds, stats.branches, stats.releases], [0, 6, 4]);
     const published = await get('viewer', A + '/stats');
-    assert.deepEqual([published.psds, published.branches, published.releases], [0, 3, 4]);
+    assert.deepEqual([published.psds, published.branches, published.releases], [0, 4, 4]);
     assert.ok(published.bytes > 0 && stats.bytes >= published.bytes);
     await get('empty', A + '/stats', 403);
     const docs = await get('designer', A + '/documents');
