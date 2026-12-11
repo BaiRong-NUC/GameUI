@@ -11,6 +11,7 @@ for (const file of [
   'panel-init.js',
   'slice-marks.js',
   'upload-options.js',
+  'board-removals.js',
   'workbench.js',
   'selection.js',
   'render-cache.js',

@@ -331,6 +331,7 @@ function installUploadOptions({ app, action, canUpload, onUpload }) {
         scope: canvas ? 'full' : 'selected',
         documentId,
         boardIds: canvas ? [] : picked,
+        ...(scope === 'all' && { completeInventory: true }),
         markedOnly: true,
         designScale: { ...scale }
       });

@@ -20,7 +20,7 @@ function pluginRoute(req) {
     req.method === 'POST' &&
     (req.path === '/logout' ||
       req.path === '/projects' ||
-      /^\/projects\/\d+\/(groups|design-updates|photoshop\/targets)$/.test(req.path) ||
+      /^\/projects\/\d+\/(groups|design-updates|photoshop\/(targets|removals))$/.test(req.path) ||
       (req.body?.format === 'plugin' && /^\/projects\/\d+\/import\/jobs$/.test(req.path)))
   );
 }

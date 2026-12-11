@@ -151,6 +151,45 @@ test('面板的新建、搜索和选择分开生效，工作台删除的分组�
   assert.equal(await page.locator('#folder-label').textContent(), '未分组');
 });
 
+test('PS 删除核对框展示缩略图与曾用名，并按勾选的同名画板返回 ID', async (t) => {
+  const page = await browserPage(t);
+  await page.addStyleTag({ path: 'photoshop-panel/panel.css' });
+  await page.evaluate(() => {
+    window.module = { exports: {} };
+    HTMLDialogElement.prototype.uxpShowModal = function () {
+      this.showModal();
+      return new Promise((resolve) => this.addEventListener('close', resolve, { once: true }));
+    };
+  });
+  await page.addScriptTag({ path: 'photoshop-panel/board-removals.js' });
+  const open = () =>
+    page.evaluate(() => {
+      window.selection = window.module.exports.chooseRemovals('设计.psd', [
+        {
+          asset: 19,
+          names: ['S', 'A'],
+          layerKey: '22',
+          thumbnail:
+            'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+        },
+        { asset: 24, names: ['A'], layerKey: '31' }
+      ]);
+    });
+  await open();
+  const dialog = page.getByRole('dialog');
+  assert.equal(await dialog.locator('img').count(), 1);
+  await dialog.getByRole('button', { name: '全部保留' }).click();
+  assert.deepEqual(await page.evaluate(() => window.selection), []);
+  await open();
+  await dialog.getByRole('checkbox', { name: /PS 图层 #31/ }).click();
+  assert.equal(
+    await dialog.getByRole('checkbox', { name: /S → A/ }).getAttribute('aria-checked'),
+    'true'
+  );
+  await dialog.getByRole('button', { name: '移除选中的 1 张' }).click();
+  assert.deepEqual(await page.evaluate(() => window.selection), [19]);
+});
+
 test('面板从 PS 画板 ID 构造上传选项，无画板文档使用完整范围', async (t) => {
   const page = await browserPage(t);
   // Exercise the real panel markup and module with host-owned Photoshop objects replaced.
@@ -197,7 +236,13 @@ test('面板从 PS 画板 ID 构造上传选项，无画板文档使用完整范
   });
   assert.equal(await boxes.count(), 3);
   await upload.click();
-  assert.deepEqual(await page.evaluate(() => requests.pop().boardIds), [21, 32, 10]);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const upload = requests.pop();
+      return [upload.completeInventory, upload.boardIds];
+    }),
+    [true, [21, 32, 10]]
+  );
   await boxes.first().click();
   await boxes.last().click();
   await page.locator('#platform').click();
@@ -268,6 +313,7 @@ test('面板从 PS 画板 ID 构造上传选项，无画板文档使用完整范
         scope: 'full',
         documentId: 75,
         boardIds: [],
+        completeInventory: true,
         markedOnly: true,
         designScale: readDesignScale({ platform, factor })
       });

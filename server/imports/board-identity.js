@@ -4,7 +4,7 @@ import { checkPluginDestination } from '../documents/groups.js';
 // An old native delivery already contains both identifiers in its archive and board items.
 // Explicit links also cover legacy records whose original export omitted the document ID.
 export function sourceBoards(s, pid, groupId, uid) {
-  return s.all(
+  const boards = s.all(
     `WITH heads AS (
     SELECT d.id AS doc,d.name AS fileName,d.creatorId,r.id AS head,r.number,r.revision,r.items,
       (SELECT j.value FROM json_each(r.items) j WHERE j.value->>'kind'='archive' LIMIT 1) AS archive
@@ -36,6 +36,29 @@ export function sourceBoards(s, pid, groupId, uid) {
     groupId,
     uid
   );
+  // A later website import can replace the archive. Recover the ID from older native
+  // snapshots only when every identified delivery of that board agrees on its origin.
+  const unknown = boards.filter((b) => !b.sourceId && !b.archiveSource);
+  if (unknown.length) {
+    const history = s.all(
+      `WITH archives AS MATERIALIZED (
+      SELECT r.doc,r.items,a.value->>'documentId' AS sourceId FROM releases r,json_each(r.items) a
+      WHERE r.doc IN (SELECT value FROM json_each(?)) AND a.value->>'kind'='archive' AND a.value->>'documentId' IS NOT NULL
+    ) SELECT h.doc,CASE WHEN i.value->>'kind'='board' THEN i.value->>'key' ELSE i.value->>'board' END AS layerKey,
+      json_group_array(DISTINCT h.sourceId) AS sources FROM archives h,json_each(h.items) i
+      WHERE i.value->>'kind' IN ('board','slice') AND i.value->>'sourceUnverified' IS NOT 1 GROUP BY h.doc,layerKey`,
+      JSON.stringify([...new Set(unknown.map((b) => b.doc))])
+    );
+    const sources = new Map(
+      history.map((h) => [JSON.stringify([h.doc, h.layerKey]), JSON.parse(h.sources)])
+    );
+    for (const b of unknown) {
+      const ids = sources.get(JSON.stringify([b.doc, b.boardKey]));
+      if (ids?.length === 1) b.sourceId = ids[0];
+      else if (ids?.length) b.possibleSources = ids;
+    }
+  }
+  return boards;
 }
 
 export function boardCandidates(rows, sourceId, layerKey, name) {
@@ -47,6 +70,7 @@ export function boardCandidates(rows, sourceId, layerKey, name) {
     choices: rows.filter(
       (b) =>
         !b.sourceId &&
+        (!b.possibleSources || b.possibleSources.includes(sourceId)) &&
         (!b.archiveSource || b.archiveSource === sourceId) &&
         (b.layerKey === layerKey || b.name.toLowerCase() === name.toLowerCase())
     )

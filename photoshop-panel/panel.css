@@ -925,3 +925,30 @@ input:disabled,
 #notification-status {
   text-align: center;
 }
+#inventory-status {
+  text-align: center;
+  font-size: 12px;
+  color: #596574;
+}
+.removal-list {
+  max-height: 200px;
+  overflow-y: auto;
+}
+.removal-option {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  margin-bottom: 4px;
+}
+.removal-option img {
+  width: 56px;
+  height: 42px;
+  object-fit: contain;
+  margin: 0 8px;
+}
+.removal-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}

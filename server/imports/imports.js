@@ -2,6 +2,7 @@ import { canvasPng } from '../assets/canvas.js';
 import { checkDraftAnnotations, saveDraft } from './edit-draft.js';
 import { checkPluginDestination, importGroup } from '../documents/groups.js';
 import { checkBoardTarget, installBoardIdentity, readBoardIdentity } from './board-identity.js';
+import { installBoardRemovals } from './board-removals.js';
 import { createDocument } from '../documents/documents.js';
 import { safePath } from '../assets/asset-path.js';
 import { applyBoardScales } from './design-scale.js';
@@ -304,6 +305,7 @@ function importedItems(
 }
 export function installImports(app, s, c, access) {
   installBoardIdentity(app, s, access);
+  installBoardRemovals(app, s, access);
   s.run(
     'CREATE TABLE IF NOT EXISTS source_previews(version INTEGER PRIMARY KEY REFERENCES versions,hash TEXT NOT NULL)'
   );
@@ -499,12 +501,6 @@ export function createImporter(s, c, access) {
         : deliveryDigest(parsed, source ? (source.hash ?? digest(source.buffer)) : null, digest);
     function commit() {
       const role = access(req, pid, 'upload');
-      const target = identity && checkBoardTarget(s, pid, req.body, req.user.id, existing);
-      if (target) {
-        if (parsed.coverBoard === parsed.artboards[0].id) parsed.coverBoard = target.boardKey;
-        parsed.artboards[0].id = target.boardKey;
-        parsed.linkedLegacy = !target.sourceId;
-      }
       if (plugin)
         checkPluginDestination(
           s,
@@ -513,6 +509,12 @@ export function createImporter(s, c, access) {
           req.user.id,
           existing && c.document(req, existing.id, 'upload').doc
         );
+      const target = identity && checkBoardTarget(s, pid, req.body, req.user.id, existing);
+      if (target) {
+        if (parsed.coverBoard === parsed.artboards[0].id) parsed.coverBoard = target.boardKey;
+        parsed.artboards[0].id = target.boardKey;
+        parsed.linkedLegacy = !target.archiveSource;
+      }
       // A different request may have removed the release owning the cached blobs.
       if (reusedParse && !cache.exists(pid, source.hash, source.originalname))
         reject(409, '复用的解析版本已变化，请重新提交');

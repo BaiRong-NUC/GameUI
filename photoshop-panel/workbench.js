@@ -754,7 +754,7 @@ async function uploadLocation(refresh = true) {
 
 async function boardTargets(sourceId, parts) {
   const project = await uploadLocation();
-  const location = { pid: project.id, groupId: Number(groupId) || undefined };
+  const location = { pid: project.id, groupId: Number(groupId) || undefined, server, uid: user.id };
   const matches = await json(`/projects/${project.id}/photoshop/targets`, {
     sourceId,
     groupId: location.groupId,
@@ -763,14 +763,28 @@ async function boardTargets(sourceId, parts) {
   return { location, matches };
 }
 
-async function target(name, refresh = true, identity) {
-  const project = await uploadLocation(refresh);
+function checkLocation(location, project) {
   if (
-    identity &&
-    (identity.location.pid !== project.id ||
-      identity.location.groupId !== (Number(groupId) || undefined))
+    location.pid !== project.id ||
+    location.groupId !== (Number(groupId) || undefined) ||
+    location.server !== server ||
+    location.uid !== user?.id
   )
     throw Error('上传位置已变更，请重新选择项目和分组。');
+}
+
+async function boardRemovals(location, inventory, confirmation) {
+  checkLocation(location, await uploadLocation(false));
+  return json(`/projects/${location.pid}/photoshop/removals`, {
+    ...inventory,
+    groupId: location.groupId,
+    ...confirmation
+  });
+}
+
+async function target(name, refresh = true, identity) {
+  const project = await uploadLocation(refresh);
+  if (identity) checkLocation(identity.location, project);
   const documentName = name.trim();
   const latest = groupFiles(files);
   const matches = identity
@@ -963,6 +977,7 @@ function notifyMembers(parts) {
 }
 module.exports = {
   boardTargets,
+  boardRemovals,
   target,
   upload,
   run,

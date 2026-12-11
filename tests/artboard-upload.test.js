@@ -230,7 +230,7 @@ test('插件画板上传可用零切图替换所选画板，保留图层、源�
   const legacy = await upload([['10', true]], 'layers', undefined, update);
   assert.deepEqual(board(await request(`/releases/${legacy.id}`), '10').designScale, ios);
 
-  await t.test('PS 来源标识区分同名画板，改名沿用资产、评论和文件夹并记录每次交付', async () => {
+  await t.test('PS 来源标识区分同名画板，改名沿用资产、评论和文件夹并记录每次交付', async (t) => {
     const base = `/projects/${project.id}`;
     const groupId = (await request(base + '/groups', { name: '同名画板' })).id;
     const sourceId = 'psd-origin-1';
@@ -336,6 +336,98 @@ test('插件画板上传可用零切图替换所选画板，保留图层、源�
     const race = await Promise.allSettled([deliver('44', '新板'), deliver('44', '新板')]);
     assert.equal(race.filter((r) => r.status === 'fulfilled').length, 1);
     assert.equal((await lookup('44', '新板')).choices.length, 1);
+
+    await t.test('最新网页交付缺少来源时从历史原生包找回画板', async () => {
+      const native = await upload(
+        [['70', false, '原名']],
+        'selected',
+        web,
+        null,
+        { documentId: 'archive-history' },
+        { groupId, documentName: '原名' }
+      );
+      await request(`/releases/${native.id}/confirm`, {});
+      const data = new FormData();
+      data.set('doc', String(native.doc));
+      data.set('base', String(native.id));
+      const manifest = {
+        kind: 'gameui-photoshop-delivery',
+        schemaVersion: 1,
+        document: '板.psd',
+        scope: 'selected',
+        artboards: [{ id: '70', name: '原名', width: 12, height: 8, preview: 'p.png', slices: [] }]
+      };
+      data.set(
+        'archive',
+        new Blob([zipSync({ 'manifest.json': strToU8(JSON.stringify(manifest)), 'p.png': png })]),
+        'legacy.zip'
+      );
+      const saved = await fetch(`${server.url}/api${base}/import`, {
+        method: 'POST',
+        headers: { cookie },
+        body: data
+      });
+      assert.equal(saved.status, 200, await saved.text());
+      const match = await lookup('70', '新名', 'archive-history');
+      assert.equal(match.exact, true);
+      assert.deepEqual(
+        match.choices.map((b) => b.doc),
+        [native.doc]
+      );
+      assert.deepEqual((await lookup('70', '原名', 'different-source')).choices, []);
+      assert.equal((await deliver('70', '新名', 'archive-history')).doc, native.doc);
+    });
+
+    await t.test('完整清单复核与确认只移除原来叫 S 的 A', async () => {
+      const endpoint = base + '/photoshop/removals';
+      const inventory = { groupId, sourceId, layerKeys: ['44', '42'], completeInventory: true };
+      const visible = async () =>
+        (await request(base + '/documents?canvas=1')).flatMap((f) => f.boards.map((b) => b.id));
+      const submit = (changes = {}) => request(endpoint, { ...inventory, ...changes }, token);
+      const otherAsset = (await lookup('42', 'A')).choices[0].asset;
+      const copyAsset = (await lookup('41', 'A', 'other-psd')).choices[0].asset;
+      await assert.rejects(submit({ completeInventory: false }), /完整画板清单/);
+      const otherUser = await request('/photoshop/login', {
+        name: 'another-artist',
+        password: '456'
+      });
+      await assert.rejects(request(endpoint, inventory, otherUser.token), /自己创建的分组/);
+      const otherGroup = (await request(base + '/groups', { name: '独立的上传目录' })).id;
+      assert.deepEqual((await submit({ groupId: otherGroup })).boards, []);
+      const preview = await submit();
+      assert.deepEqual(
+        preview.boards.map((b) => [b.asset, b.layerKey, b.names]),
+        [[asset, '41', ['S', 'A', 'B', 'A']]]
+      );
+      assert.match(preview.boards[0].thumbnail, /^data:image\/png;base64,iVBOR/);
+      assert.deepEqual(
+        (await submit({ sourceId: 'other-psd', layerKeys: [] })).boards.map((b) => b.asset),
+        [copyAsset]
+      );
+      const before = await visible();
+      assert.ok([asset, otherAsset, copyAsset].every((id) => before.includes(id)));
+      await assert.rejects(submit({ token: preview.token, ids: [otherAsset] }), /本次核对/);
+      await assert.rejects(
+        submit({ token: preview.token, ids: [asset], layerKeys: ['42'] }),
+        /已变化/
+      );
+      const rename = await fetch(`${server.url}/api${base}/canvas-boards`, {
+        method: 'PUT',
+        headers: { cookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'rename', ids: [asset], name: 'A（待复核）' })
+      });
+      assert.equal(rename.status, 200);
+      await assert.rejects(submit({ token: preview.token, ids: [asset] }), /已变化/);
+      const current = await submit();
+      assert.equal((await submit({ token: current.token, ids: [asset] })).updated, 1);
+      assert.deepEqual(
+        await visible(),
+        before.filter((id) => id !== asset)
+      );
+      assert.deepEqual((await submit()).boards, []);
+      assert.equal((await request(`/releases/${first.id}/comments`))[0].id, comment.id);
+      await assert.rejects(submit({ token: current.token, ids: [asset] }), /已变化/);
+    });
   });
 
   await t.test('从相同源稿补录历史侧栏，版本比较和复用相同预览的其他图层快照各自独立', async () => {

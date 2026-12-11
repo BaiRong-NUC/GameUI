@@ -127,9 +127,9 @@ export function installImportJobs(app, s, c, access, directory) {
           targetBoard: req.body.targetBoard,
           newBoard: req.body.newBoard === true
         });
-        checkBoardTarget(s, pid, options, req.user.id, doc);
       }
       checkPluginDestination(s, pid, options, req.user.id, doc);
+      if (identity) checkBoardTarget(s, pid, options, req.user.id, doc);
     }
     const reuse =
       format === 'plugin' && req.body.reuseImages && doc

@@ -5,6 +5,7 @@ const workbench = require('./workbench.js');
 const { planSlices, groupComposite } = require('./selection.js');
 const control = (id) => document.getElementById(id);
 let lastFullExport;
+let feedbackGeneration = 0;
 
 function renderJobList(parts) {
   const list = control('job-list');
@@ -27,6 +28,7 @@ function renderJobList(parts) {
 }
 
 function closeFeedback() {
+  feedbackGeneration++;
   workbench.stopWatchingImport();
   control('panel-scroll').removeAttribute('data-upload-feedback');
   control('upload-feedback').style.display = 'none';
@@ -925,6 +927,7 @@ function reportBoardImports(parts) {
 }
 
 async function send(scope, options = {}) {
+  const generation = ++feedbackGeneration;
   workbench.stopWatchingImport();
   control('panel-scroll').style.display = 'none';
   control('upload-feedback').style.display = 'flex';
@@ -937,6 +940,7 @@ async function send(scope, options = {}) {
   label.textContent = label.title = '';
   control('upload-counts').textContent = '';
   control('status').textContent = '';
+  control('inventory-status').textContent = '';
   let accepted = 0,
     complete = false,
     parts = [],
@@ -955,6 +959,44 @@ async function send(scope, options = {}) {
     if (matchSource) for (const part of parts) part.layerKey = String(part.boardId ?? 'image');
     const sourceId = matchSource ? await documentIdentity(doc) : null;
     const lookup = matchSource && (await workbench.boardTargets(sourceId, parts));
+    const layerKeys =
+      options.completeInventory === true && lookup && options.boardIds.map(String).sort();
+    async function checkInventory() {
+      if (
+        generation !== feedbackGeneration ||
+        app.activeDocument?.id !== doc.id ||
+        JSON.stringify(Array.from(doc.artboards, (b) => String(b.id)).sort()) !==
+          JSON.stringify(layerKeys) ||
+        (await documentIdentity(doc)) !== sourceId
+      )
+        throw Error('PSD 或画板清单已变化，请重新上传该页全部画板。');
+    }
+    async function reviewRemovals() {
+      await checkInventory();
+      const inventory = { completeInventory: true, sourceId, layerKeys };
+      const review = await workbench.boardRemovals(lookup.location, inventory);
+      if (!review.boards.length) return '';
+      await checkInventory();
+      const ids = await require('./board-removals.js').chooseRemovals(doc.name, review.boards);
+      if (!ids.length) return '已保留网站上的画板';
+      await checkInventory();
+      const result = await workbench.boardRemovals(lookup.location, inventory, {
+        ids,
+        token: review.token
+      });
+      return `已从网站移除 ${result.updated} 张画板`;
+    }
+    // If the last artboard was removed, reconcile it without creating a placeholder board.
+    if (layerKeys && !layerKeys.length) {
+      const message = await reviewRemovals();
+      if (message) {
+        renderJobList([]);
+        control('progress-back').style.display = 'flex';
+        reportExport(null, message, '已核对画板', 'done');
+        return;
+      }
+    } else if (layerKeys) await checkInventory();
+    let reviewed = false;
     for (const part of parts) {
       currentPart = part;
       if (app.activeDocument?.id !== doc.id) throw Error('当前设计稿已切换，请重新发送。');
@@ -1012,8 +1054,18 @@ async function send(scope, options = {}) {
           part.job = job;
           if (['done', 'error', 'unavailable', 'forbidden', 'review'].includes(job.phase))
             settled?.(job);
-          if (complete) reportBoardImports(parts);
-          else renderJobList(parts);
+          if (complete) {
+            reportBoardImports(parts);
+            if (layerKeys?.length && !reviewed && parts.every((p) => p.job?.phase === 'done')) {
+              reviewed = true;
+              void reviewRemovals()
+                .catch((e) => `移除核对未完成。${e.message}`)
+                .then((message) => {
+                  if (generation === feedbackGeneration)
+                    control('inventory-status').textContent = message;
+                });
+            }
+          } else renderJobList(parts);
         },
         () => settled?.({ phase: 'stopped' })
       );

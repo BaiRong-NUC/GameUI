@@ -85,7 +85,7 @@ export function setCanvasBoardGroups(s, asset, groupIds, currentBoard) {
 
 const expiredUndo = '此次删除已失效或已撤销，请刷新画布';
 
-function currentSelection(s, pid, ids, role, uid, action, restoreBatch) {
+export function currentSelection(s, pid, ids, role, uid, action, restoreBatch) {
   const docs = s.all(
     `SELECT d.*,(SELECT r.id FROM releases r WHERE r.doc=d.id ORDER BY number DESC LIMIT 1) AS head
     FROM (${documentSelect} WHERE d.pid=? AND d.id IN (
@@ -107,6 +107,28 @@ function currentSelection(s, pid, ids, role, uid, action, restoreBatch) {
     reject(404, '所选画板已移除或不在本项目当前版本中');
   }
   return selected;
+}
+
+// The caller resolves the current, authorized selection inside the same transaction.
+export function hideCanvasBoards(s, pid, uid, boards) {
+  const undoToken = randomBytes(32).toString('hex');
+  const batchHash = digest(undoToken);
+  for (const board of boards) {
+    const asset = metadataAsset(s, board.id, board.doc, board.key);
+    s.run('UPDATE canvas_board_metadata SET hidden=1 WHERE asset=?', asset);
+    s.run(
+      `INSERT INTO canvas_board_deletions(asset,board,pid,actor,batchHash,batchSize) VALUES(?,?,?,?,?,?)
+       ON CONFLICT(asset) DO UPDATE SET board=excluded.board,pid=excluded.pid,actor=excluded.actor,
+       batchHash=excluded.batchHash,batchSize=excluded.batchSize`,
+      asset,
+      board.id,
+      pid,
+      uid,
+      batchHash,
+      boards.length
+    );
+  }
+  return { updated: boards.length, undoToken };
 }
 
 function restoreBoards(s, pid, uid, role, token) {
@@ -193,11 +215,10 @@ export function installCanvasBoards(app, s, access) {
       const boards = currentSelection(s, pid, new Set(ids), role, uid, action);
       if (expected && boards.some((board) => expected[board.id] !== board.stateToken))
         reject(409, '所选画板已更新，请刷新后重试');
+      if (action === 'delete') return hideCanvasBoards(s, pid, uid, boards);
       const target = grouping
         ? importGroup(s, pid, { groupId, groupName: newGroupName }, uid, role)
         : null;
-      const undoToken = action === 'delete' ? randomBytes(32).toString('hex') : null;
-      const batchHash = undoToken && digest(undoToken);
       for (const board of boards) {
         if (action === 'move') {
           setCanvasBoardGroups(s, board.id, [target], board);
@@ -207,19 +228,6 @@ export function installCanvasBoards(app, s, access) {
         const asset = metadataAsset(s, board.id, board.doc, board.key);
         if (action === 'rename') {
           s.run('UPDATE canvas_board_metadata SET name=? WHERE asset=?', boardName, asset);
-        } else if (action === 'delete') {
-          s.run('UPDATE canvas_board_metadata SET hidden=1 WHERE asset=?', asset);
-          s.run(
-            `INSERT INTO canvas_board_deletions(asset,board,pid,actor,batchHash,batchSize) VALUES(?,?,?,?,?,?)
-            ON CONFLICT(asset) DO UPDATE SET board=excluded.board,pid=excluded.pid,actor=excluded.actor,
-            batchHash=excluded.batchHash,batchSize=excluded.batchSize`,
-            asset,
-            board.id,
-            pid,
-            uid,
-            batchHash,
-            boards.length
-          );
         } else {
           // A previously removed explicit group can leave a board implicitly ungrouped.
           if (board.groupIds.includes(null))
@@ -233,8 +241,7 @@ export function installCanvasBoards(app, s, access) {
       }
       return {
         updated: boards.length,
-        ...(grouping && { groupId: target }),
-        ...(undoToken && { undoToken })
+        ...(grouping && { groupId: target })
       };
     });
     if (action === 'delete') res.set('Cache-Control', 'no-store');

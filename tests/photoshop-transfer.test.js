@@ -802,7 +802,10 @@ test('全稿导出的进度跨画板累计，重传可复用同一历史状态�
 });
 
 // Exercise send, both transfer paths and the authenticated job watcher with a deterministic clock.
-async function uploadSession(jobReplies, { XMLHttpRequest, transfer, liveTargets = false } = {}) {
+async function uploadSession(
+  jobReplies,
+  { XMLHttpRequest, transfer, liveTargets = false, chooseRemovals } = {}
+) {
   const document = feedbackDocument();
   const el = (id) => document.getElementById(id);
   const server = 'http://studio.test:3211';
@@ -844,6 +847,7 @@ async function uploadSession(jobReplies, { XMLHttpRequest, transfer, liveTargets
     },
     './fflate.js': {},
     './selection.js': {},
+    './board-removals.js': { chooseRemovals },
     './upload-options.js': await pluginModule('photoshop-panel/upload-options.js')
   };
   let sequence = 0;
@@ -870,6 +874,12 @@ async function uploadSession(jobReplies, { XMLHttpRequest, transfer, liveTargets
         return Response.json(liveTargets ? [{ id: 2, name: '项目', permissions: ['upload'] }] : []);
       if (url.endsWith('/groups')) return Response.json([]);
       if (url.endsWith('/documents')) return Response.json(projectFiles);
+      if (url.endsWith('/photoshop/removals'))
+        return Response.json(
+          JSON.parse(options.body).token
+            ? { updated: 1 }
+            : { token: 'review', boards: [{ asset: 45, name: 'A', names: ['S', 'A'] }] }
+        );
       if (url.endsWith('/photoshop/targets'))
         return Response.json(
           JSON.parse(options.body).boards.map(({ layerKey }) => ({
@@ -1028,6 +1038,72 @@ test('多个同名画板分别按来源投递，新画板建档、已有画板�
       ['首页', '23', undefined, true]
     ]
   );
+});
+
+test('整页上传成功后才核对移除，取消或 PS 清单变动可保留网站画板', async (t) => {
+  for (const scenario of ['选中', '任务失败', '确认', '取消', '清单变动', '删光画板']) {
+    await t.test(scenario, async () => {
+      const answers = Promise.withResolvers();
+      const result = Promise.withResolvers();
+      const { send, doc, requests, settle, el } = await uploadSession([() => result.promise], {
+        liveTargets: true,
+        chooseRemovals: () => answers.promise
+      });
+      const empty = scenario === '删光画板';
+      doc.artboards = empty ? [] : [{ id: 23, name: 'A' }];
+      const start = send(empty ? 'full' : 'selected', {
+        documentId: doc.id,
+        boardIds: empty ? [] : [23],
+        completeInventory: scenario !== '选中'
+      });
+      const reviews = () =>
+        requests
+          .filter((r) => r.url.endsWith('/photoshop/removals'))
+          .map((r) => JSON.parse(r.body));
+      await settle();
+      assert.equal(reviews().length, empty ? 1 : 0);
+      if (empty) {
+        answers.resolve([45]);
+        await start;
+        assert.equal(requests.filter((r) => r.url.endsWith('/import/jobs')).length, 0);
+        assert.deepEqual(
+          reviews().map((r) => r.layerKeys),
+          [[], []]
+        );
+        assert.deepEqual(reviews()[1].ids, [45]);
+        return;
+      }
+      await start;
+      result.resolve([{ id: 'job-1', phase: scenario === '任务失败' ? 'error' : 'done' }]);
+      await settle();
+      if (scenario === '任务失败' || scenario === '选中') {
+        assert.deepEqual(reviews(), []);
+        return;
+      }
+      assert.deepEqual(
+        reviews().map((r) => r.layerKeys),
+        [['23']]
+      );
+      if (scenario === '清单变动') doc.artboards.push({ id: 24, name: 'A' });
+      answers.resolve(scenario === '取消' ? [] : [45]);
+      await settle();
+      if (scenario === '确认') {
+        assert.deepEqual(reviews()[1], {
+          completeInventory: true,
+          sourceId: 'fixture-psd',
+          layerKeys: ['23'],
+          ids: [45],
+          token: 'review'
+        });
+      } else {
+        assert.equal(reviews().length, 1);
+        assert.match(
+          el('inventory-status').textContent,
+          scenario === '取消' ? /已保留/ : /清单已变化/
+        );
+      }
+    });
+  }
 });
 
 test('202 仅表示已接收，零切图和长文件名在解析、核对及完成后保留', async () => {
