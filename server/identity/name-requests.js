@@ -65,7 +65,7 @@ export function installNameRequests(app, s) {
   app.get('/api/settings/inbox', (req, res) => {
     admin(req);
     res.json(
-      s.all(`SELECT r.id,r.original,r.requested,r.created FROM name_requests r JOIN users u ON u.id=r.uid
+      s.all(`SELECT r.id,r.uid,r.original,r.requested,r.created FROM name_requests r JOIN users u ON u.id=r.uid
       WHERE r.status='pending' AND u.removed=0 ORDER BY r.id`)
     );
   });

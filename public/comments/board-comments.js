@@ -16,6 +16,7 @@ export function boardComments({
   list,
   pins,
   threads,
+  linkedComment,
   updateCommentedBoards,
   beforeSelect = (action) => action(),
   selectComment,
@@ -186,9 +187,20 @@ export function boardComments({
     const next = all.filter(
       (c) => (board.partial ? c.boardKey === board.key : c.board === board.id) && !deleted.has(c.id)
     );
-    if (list.childElementCount && JSON.stringify(next) === JSON.stringify(comments)) return;
+    const target = linkedComment;
+    linkedComment = null;
+    if (!target && list.childElementCount && JSON.stringify(next) === JSON.stringify(comments))
+      return;
     comments = next;
+    const linked = panelOpen && target && comments.find((c) => c.id === target.id);
+    if (linked) threads.revealFilter(linked);
     render();
+    if (linked) {
+      const preview = list.querySelector(`[data-comment-id="${linked.id}"] .comment-preview`);
+      preview?.click();
+      preview?.scrollIntoView({ block: 'nearest' });
+      if (target.reply) threads.scrollToReply(target.reply);
+    }
   }
   return {
     refresh,

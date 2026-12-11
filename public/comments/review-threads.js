@@ -150,6 +150,7 @@ export function reviewThreads({
   pan.observe(surface, { attributes: true, attributeFilter: ['style'] });
   function entry(c, mountActions) {
     const message = el('article', null, 'bubble-message');
+    if (!mountActions) message.dataset.replyId = c.id;
     const name = signature(c.author, c.authorRemoved);
     const line = el('div', null, 'bubble-byline');
     line.append(el('strong', name), timestamp(c.created));
@@ -175,6 +176,14 @@ export function reviewThreads({
       list.before(tabs);
     },
     matches: (c) => filter === 'all' || (filter === 'read') === c.isRead,
+    revealFilter(c) {
+      if (this.matches(c)) return;
+      filter = 'all';
+      for (const tab of tabs.children) tab.setAttribute('aria-pressed', tab === tabs.firstChild);
+    },
+    scrollToReply(id) {
+      discussion.querySelector(`[data-reply-id="${id}"]`)?.scrollIntoView({ block: 'nearest' });
+    },
     showNew() {
       if (filter === 'read') tabs.children[1].click();
     },

@@ -382,6 +382,8 @@ export function reviewShell(
   const commentPanel = el('section', null, 'review-comments'),
     commentList = el('div', null, 'comments');
   const endpoint = `/releases/${row.id}/comments`;
+  const query = new URLSearchParams(location.search);
+  const linkedComment = Number(query.get('comment'));
   const canComment = project.permissions.includes('comment');
   const members = project.members ?? project.people ?? [];
   commentPanel.append(commentList);
@@ -391,6 +393,7 @@ export function reviewShell(
     board,
     canComment,
     currentUserId: user.id,
+    linkedComment: linkedComment ? { id: linkedComment, reply: Number(query.get('reply')) } : null,
     threads: reviewThreads({
       endpoint,
       viewport,
@@ -650,7 +653,7 @@ export function reviewShell(
       ? 'history'
       : ['slices', 'layers'].includes(tab)
         ? 'slices'
-        : commentsOpen
+        : linkedComment || commentsOpen
           ? 'comments'
           : 'inspect'
   );

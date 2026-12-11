@@ -654,7 +654,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
       groups = groupList;
       if (docs && creator && !groups.some((g) => creatorKey(g) === creator)) creator = '';
       if (!docs) {
-        list.replaceChildren(el('p', '正在加载设计文件…'));
+        list.replaceChildren();
         return;
       }
       if (sourceDocs !== docs) {

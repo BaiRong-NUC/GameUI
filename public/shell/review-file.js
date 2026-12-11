@@ -8,6 +8,7 @@ import { canRemoveRelease, removeReleaseButton } from '../releases/release-remov
 import { assetView } from '../assets/assets.js';
 import { sliceEditor } from '../assets/slice-editor.js';
 import { deliverySlices } from '../shared/delivery-slices.js';
+import { loadingState, loadFailure } from '../shared/loading.js';
 
 const panels = { assets: '源稿与素材', compare: '版本比较' };
 
@@ -43,10 +44,9 @@ export function reviewFile(root, context) {
   shell.append(top, content);
   root.append(shell);
   if (context.status || !row) {
-    const message = el('p', context.status || '此设计文件暂无交付版本。', 'review-file-empty');
-    message.setAttribute('role', 'status');
-    content.append(message);
-    if (context.retry) content.append(button('重试', context.retry));
+    if (context.retry) content.append(loadFailure(context.status, context.retry));
+    else if (context.status) content.append(loadingState(context.status));
+    else content.append(el('p', '此设计文件暂无交付版本。', 'review-file-empty'));
     return () => {};
   }
   if (tab === 'board') tab = 'assets';

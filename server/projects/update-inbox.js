@@ -7,6 +7,9 @@ export function installUpdateInbox(app, s, access) {
     release INTEGER NOT NULL REFERENCES releases ON DELETE CASCADE, created TEXT NOT NULL)`);
   s.run(`CREATE TABLE IF NOT EXISTS design_recipients(job TEXT REFERENCES design_updates ON DELETE CASCADE,
     uid INTEGER REFERENCES users ON DELETE CASCADE, PRIMARY KEY(uid,job))`);
+  if (!s.all('PRAGMA table_info(design_recipients)').some((column) => column.name === 'isRead'))
+    s.run('ALTER TABLE design_recipients ADD COLUMN isRead INTEGER NOT NULL DEFAULT 0');
+  s.run('CREATE INDEX IF NOT EXISTS unread_recipients ON design_recipients(uid) WHERE isRead=0');
 
   app.post('/api/projects/:pid/design-updates', (req, res) => {
     const pid = Number(req.params.pid);
@@ -50,25 +53,63 @@ export function installUpdateInbox(app, s, access) {
     res.json({ recipients });
   });
 
-  app.get('/api/me/design-updates', (req, res) => {
-    res.json(
-      s
-        .all(
-          `SELECT p.name project,p.id pid,d.name title,d.id doc,r.id release,r.confirmed,
-      u.name sender,n.created,m.role,l.uid lead,b.board,b.note,
+  function deliveries(user, unreadOnly = false) {
+    const fields = unreadOnly
+      ? ''
+      : 'p.name project,p.id pid,d.name title,d.id doc,r.id release,n.sender senderId,u.name sender,n.created,b.note,';
+    return s
+      .all(
+        `SELECT ${fields} n.job,a.isRead,r.confirmed,m.role,l.uid lead,b.board,
       CASE WHEN b.board IS NOT NULL THEN (SELECT json_extract(i.value,'$.name') FROM json_each(r.items) i
         WHERE json_extract(i.value,'$.id')=b.board AND json_extract(i.value,'$.kind')='board' LIMIT 1) END boardName
       FROM design_recipients a JOIN design_updates n USING(job) LEFT JOIN board_notifications b USING(job)
       JOIN releases r ON r.id=n.release JOIN documents d ON d.id=r.doc JOIN projects p ON p.id=d.pid
       JOIN members m ON m.pid=p.id AND m.uid=a.uid LEFT JOIN project_leads l ON l.pid=m.pid AND l.uid=m.uid
-      JOIN users u ON u.id=n.sender WHERE a.uid=? ORDER BY n.created DESC,n.rowid DESC`,
-          req.user.id
-        )
-        .flatMap(({ confirmed, role, lead, board, boardName, note, ...row }) => {
-          const canView = canReadUpdate(confirmed, req.user.admin, lead, role);
-          if (board == null) return [{ ...row, canView }];
-          return canView && boardName != null ? [{ ...row, canView, board, boardName, note }] : [];
-        })
+      JOIN users u ON u.id=n.sender WHERE a.uid=? ${unreadOnly ? 'AND a.isRead=0' : 'ORDER BY n.created DESC,n.rowid DESC'}`,
+        user.id
+      )
+      .flatMap(({ confirmed, role, lead, board, boardName, note, job, isRead, ...row }) => {
+        const canView = canReadUpdate(confirmed, user.admin, lead, role);
+        if (board != null && (!canView || boardName == null)) return [];
+        const thread = /^comment:(\d+)(?::reply:(\d+))?$/.exec(job);
+        const notification = {
+          ...row,
+          job,
+          isRead: Boolean(isRead),
+          canView,
+          category: thread ? 'comments' : 'updates'
+        };
+        if (board != null) Object.assign(notification, { board, boardName, note });
+        if (thread) notification.commentId = Number(thread[1]);
+        if (thread?.[2]) notification.replyId = Number(thread[2]);
+        return [notification];
+      });
+  }
+  app.get('/api/me/design-updates', (req, res) => {
+    res.set('Cache-Control', 'private, no-store').json(deliveries(req.user));
+  });
+  app.get('/api/me/inbox-counts', (req, res) => {
+    const counts = { comments: 0, updates: 0 };
+    for (const item of deliveries(req.user, true)) counts[item.category]++;
+    if (req.user.admin)
+      counts.requests = s.one(`SELECT count(*) n FROM name_requests r JOIN users u ON u.id=r.uid
+      WHERE r.status='pending' AND u.removed=0`).n;
+    res.set('Cache-Control', 'private, no-store').json(counts);
+  });
+  app.put('/api/me/design-updates/read', (req, res) => {
+    const jobs = req.body?.jobs;
+    if (
+      !Array.isArray(jobs) ||
+      !jobs.length ||
+      jobs.some((job) => typeof job !== 'string' || !job.length)
+    )
+      reject(400, '请选择要标为已读的通知');
+    s.run(
+      `UPDATE design_recipients SET isRead=1 WHERE uid=? AND isRead=0
+      AND job IN (SELECT value FROM json_each(?))`,
+      req.user.id,
+      JSON.stringify(jobs)
     );
+    res.json({ ok: true });
   });
 }

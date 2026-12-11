@@ -1,7 +1,9 @@
 import { storageDashboard } from '../project-library/storage-dashboard.js';
 import '../shared/workspace-watch.js';
-import { requestName, nameInbox, refreshOpenInbox } from '../identity/name-requests.js';
+import { requestName } from '../identity/name-requests.js';
+import { openInbox, refreshOpenInbox } from '../identity/inbox.js';
 import { $, api, apiUrl, el, notice, handle, button, close, brand } from '../shared/ui.js';
+import { loadingState, loadFailure } from '../shared/loading.js';
 import { reviewFile, filePanelActions } from './review-file.js';
 import { roleName } from '../identity/roles.js';
 import { boardHomeGroup, projectCanvas } from '../boards/project-canvas.js';
@@ -42,6 +44,8 @@ let user,
   generation = 0;
 const token = () => new URLSearchParams(location.hash.slice(1)).get('invite');
 let stopJobs;
+let inboxTotal = 0,
+  inboxRequest = 0;
 const boardHistories = new Map();
 let liveKey,
   stopLive,
@@ -116,7 +120,7 @@ function syncWorkspace() {
         next.content !== prev?.content ||
         next.catalog !== prev?.catalog
       )
-        await refreshOpenInbox();
+        await Promise.all([refreshInboxBadge(), refreshOpenInbox()]);
       if (liveKey !== key) return;
       if (next.comments !== prev?.comments) await cleanup.comments?.();
       if (next.content !== prev?.content) {
@@ -140,6 +144,8 @@ function syncWorkspace() {
   );
 }
 async function boot() {
+  inboxRequest++;
+  inboxTotal = 0;
   boardHistories.clear();
   stopLive?.();
   liveKey = undefined;
@@ -244,7 +250,8 @@ async function refreshAccess() {
 }
 function navigate(pid, page = pid ? 'project' : 'library') {
   const url = new URL(location.href);
-  for (const key of ['doc', 'version', 'tab', 'board', 'group']) url.searchParams.delete(key);
+  for (const key of ['doc', 'version', 'tab', 'board', 'group', 'comment', 'reply'])
+    url.searchParams.delete(key);
   if (pid) url.searchParams.set('project', pid);
   else url.searchParams.delete('project');
   if (page === 'storage') url.searchParams.set('dashboard', 'storage');
@@ -378,6 +385,8 @@ async function openDesign(
     if (state.overview && !url.searchParams.has('doc') && url.href !== location.href)
       window.history.replaceState(window.history.state, '', url);
   }
+  url.searchParams.delete('comment');
+  url.searchParams.delete('reply');
   for (const [key, value] of Object.entries({ doc, board, version, tab })) {
     if (value) url.searchParams.set(key, value);
     else url.searchParams.delete(key);
@@ -577,6 +586,30 @@ function profile(project) {
 function settingsButton() {
   return button('设置', () => navigate(state.project, 'settings'));
 }
+function paintInboxBadge(entry) {
+  entry.classList.toggle('has-unread', inboxTotal > 0);
+  entry.setAttribute(
+    'aria-description',
+    inboxTotal ? `${inboxTotal} 条未读通知或待处理请求` : '没有新通知'
+  );
+}
+async function refreshInboxBadge() {
+  const request = ++inboxRequest;
+  const counts = await api('/me/inbox-counts');
+  if (request !== inboxRequest) return;
+  inboxTotal = counts.comments + counts.updates + (counts.requests || 0);
+  const entry = root.querySelector('.inbox-trigger');
+  if (entry) paintInboxBadge(entry);
+}
+function inboxButton() {
+  const entry = button('', () => openInbox(user.admin, refreshInboxBadge), 'inbox-trigger');
+  const icon = el('span', null, 'inbox-icon');
+  icon.setAttribute('aria-hidden', 'true');
+  entry.append(icon, el('span', '信箱'));
+  entry.setAttribute('aria-haspopup', 'dialog');
+  paintInboxBadge(entry);
+  return entry;
+}
 function canvasHistory() {
   const key = JSON.stringify([state.project, new URLSearchParams(location.search).get('group')]);
   if (!boardHistories.has(key)) boardHistories.set(key, []);
@@ -624,7 +657,7 @@ function render(selectedSlice) {
     nav.append(pageTab('library', '项目库'));
     if (canManage) nav.append(pageTab('settings', '设置', state.project));
     if (user.admin) nav.append(pageTab('storage', '数据大屏'));
-    nav.append(button('信箱', () => nameInbox(boot, user.admin)));
+    nav.append(inboxButton());
     if (project) nav.append(button('返回项目', () => navigate(project.id)));
     inner.append(brand(), nav, profile());
     top.append(inner);
@@ -704,7 +737,7 @@ function render(selectedSlice) {
         return true;
       },
       status: loadError || (loadingDocs && (state.board ? '正在打开画板…' : '正在打开设计文件…')),
-      retry: loadError && (() => loadDocs())
+      retry: loadError && (() => applyLocation())
     };
     if (board && ['board', 'release', 'slices', 'layers'].includes(state.tab)) {
       cleanup = reviewShell(root, {
@@ -746,7 +779,7 @@ function render(selectedSlice) {
   projectNav.append(back, crumb);
   const headerMeta = el('div', null, 'project-header-meta');
   headerMeta.append(projectPeople(project, user.admin ? refreshAccess : undefined));
-  headerMeta.append(button('信箱', () => nameInbox(boot, user.admin)));
+  headerMeta.append(inboxButton());
   if (canManage) headerMeta.append(settingsButton());
   headerMeta.append(profile(project));
   header.append(projectNav, el('div', null, 'canvas-context'), files.trigger, headerMeta);
@@ -754,10 +787,9 @@ function render(selectedSlice) {
   const content = el('div', null, 'content');
   main.append(content);
   if (loadingDocs || loadError) {
-    const status = el('p', loadError || '正在加载设计文件…', 'muted');
-    status.setAttribute('role', 'status');
-    content.append(status);
-    if (loadError) content.append(button('重试', loadDocs));
+    content.append(
+      loadError ? loadFailure(loadError, () => applyLocation()) : loadingState('正在加载设计文件…')
+    );
     return;
   }
   if (docs.length) {
@@ -780,10 +812,8 @@ function render(selectedSlice) {
   return;
 }
 function openWorkspace() {
-  root.replaceChildren(el('p', '正在打开工作台…', 'empty'));
-  boot().catch((e) =>
-    root.replaceChildren(el('p', e.message, 'empty'), button('重试', openWorkspace))
-  );
+  root.replaceChildren(loadingState('正在打开工作台…'));
+  boot().catch((e) => root.replaceChildren(loadFailure(e.message, openWorkspace)));
 }
 window.history.scrollRestoration = 'manual';
 window.addEventListener('hashchange', openWorkspace);
