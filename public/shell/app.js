@@ -16,6 +16,7 @@ import { newProject } from '../project-library/new-project.js';
 import { watchImportJobs } from '../imports/job-status.js';
 import { auth } from '../identity/login.js';
 import { projectFiles } from '../project-files/files.js';
+import { folderScope, initialFolder } from '../project-files/folder-scope.js';
 import { avatar, projectPeople, roleBadges } from '../identity/avatars.js';
 
 const root = $('#app'),
@@ -47,6 +48,28 @@ let stopJobs;
 let inboxTotal = 0,
   inboxRequest = 0;
 const boardHistories = new Map();
+let savingFolder = Promise.resolve();
+function rememberFolder(key) {
+  const path = `/projects/${state.project}/recent-folder`;
+  const groupId = key === 'none' ? null : Number(key);
+  savingFolder = savingFolder
+    .then(() => api(path, { groupId }, 'PUT'))
+    .catch((error) => notice(error.message));
+}
+function switchFolders(group, compare) {
+  const url = new URL(location.href);
+  const next = { ...history.state };
+  if (compare) next.compareFolders = compare;
+  else {
+    delete next.compareFolders;
+    const key = String(group ?? 'none');
+    url.searchParams.set('group', key);
+    rememberFolder(key);
+  }
+  history.pushState(next, '', url);
+  files.setSelectedBoards([], true);
+  render();
+}
 let liveKey,
   stopLive,
   retryContent,
@@ -328,31 +351,23 @@ function applyLocation(selection) {
         project,
         openDesign,
         loadDocs,
-        (group) => {
-          const url = new URL(location.href);
-          const key = String(group ?? 'none');
-          if (url.searchParams.get('group') === key) url.searchParams.delete('group');
-          else url.searchParams.set('group', key);
-          window.history.pushState(window.history.state, '', url);
-          files.setSelectedBoards([], url.searchParams.has('group'));
-          render();
-        },
+        switchFolders,
         (id, group, locate, ids) => {
           if (ids && cleanup.restoreSelection && ids.every(cleanup.hasBoard))
             return cleanup.restoreSelection(ids);
-          const url = new URL(location.href);
           const scope = String(group ?? 'none');
-          if (!ids && scope === url.searchParams.get('group') && cleanup.selectBoard?.(id, locate))
+          if (
+            !ids &&
+            (folderScope().includes(scope) ||
+              (cleanup.hasBoard?.(id) && history.state?.compareFolders)) &&
+            cleanup.selectBoard?.(id, locate)
+          )
             return;
           // The tree also lists boards outside the currently filtered canvas.
           const content = root.querySelector('.canvas-shell .content');
           if (!content || !docs.some((d) => d.boards?.some((b) => b.id === id))) return;
-          if (ids) url.searchParams.delete('group');
-          else url.searchParams.set('group', scope);
-          window.history.pushState(window.history.state, '', url);
-          cleanup();
-          content.replaceChildren();
-          mountProjectCanvas(content);
+          if (ids) switchFolders(group, [...new Set([...folderScope(), scope])]);
+          else switchFolders(group);
           if (ids) cleanup.restoreSelection?.(ids);
           else cleanup.selectBoard?.(id, locate);
         },
@@ -462,9 +477,13 @@ async function readDocs(result, retryMissingRelease, background) {
   const ticket = ++generation;
   const oldBoardId = state.board;
   try {
-    const [list, groupList] = await Promise.all([
+    const base = `/projects/${state.project}`;
+    const [list, groupList, recent] = await Promise.all([
       api(`/projects/${state.project}/documents?canvas=1`),
-      api(`/projects/${state.project}/groups`)
+      api(`${base}/groups`),
+      state.overview && (!background || !new URLSearchParams(location.search).has('group'))
+        ? savingFolder.then(() => api(`${base}/recent-folder`))
+        : null
     ]);
     if (ticket !== generation) return;
     const doc = list.find((d) => d.id === state.doc);
@@ -515,6 +534,20 @@ async function readDocs(result, retryMissingRelease, background) {
     const previousBoard = boards.find((b) => b.id === state.board);
     docs = list;
     groups = groupList;
+    if (state.overview) {
+      const url = new URL(location.href);
+      const key = url.searchParams.get('group');
+      const valid = (id) => id === 'none' || groups.some((g) => String(g.id) === id);
+      const next = { ...history.state };
+      if (next.compareFolders) next.compareFolders = next.compareFolders.filter(valid);
+      if (!valid(key)) {
+        const folder = initialFolder(docs, groups, recent);
+        url.searchParams.set('group', folder);
+        if (!next.compareFolders && recent?.folder !== folder && docs.some((d) => d.boards.length))
+          rememberFolder(folder);
+      }
+      history.replaceState(next, '', url);
+    }
     if (background && sameDocument && sameRelease && !loadError) {
       cleanup.updateTree?.(docs, groups);
       return;
@@ -611,7 +644,7 @@ function inboxButton() {
   return entry;
 }
 function canvasHistory() {
-  const key = JSON.stringify([state.project, new URLSearchParams(location.search).get('group')]);
+  const key = JSON.stringify([state.project, folderScope().sort()]);
   if (!boardHistories.has(key)) boardHistories.set(key, []);
   return boardHistories.get(key);
 }

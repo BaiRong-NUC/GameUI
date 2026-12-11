@@ -1,6 +1,7 @@
 import { signature } from '../identity/signature.js';
 import { actionMenu } from '../shared/action-menu.js';
 import { boardActions } from './board-actions.js';
+import { folderScope } from './folder-scope.js';
 import { actionDialog, dialogForm } from '../shared/action-dialog.js';
 import { api, button, close, el, field, form, input, modal, notice, select } from '../shared/ui.js';
 
@@ -48,6 +49,18 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
     'M3 6h11m4 0h3M3 12h3m4 0h11M3 18h9m4 0h5M14 4v4M7 10v4m6 2v4',
     openFilters
   );
+  const compareTool = button(
+    '多选',
+    () => {
+      const single = new URLSearchParams(location.search).get('group');
+      selectGroup(
+        single === 'none' ? null : Number(single),
+        history.state?.compareFolders ? null : folderScope()
+      );
+    },
+    'folder-compare'
+  );
+  tools.prepend(compareTool);
   const active = el('div', null, 'file-filters');
   const list = el('nav', null, 'file-list');
   list.setAttribute('aria-label', '设计文件列表');
@@ -65,7 +78,8 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
     );
   }
   pane.append(heading, active, list);
-  const collapsed = new Set();
+  const openFolders = new Set();
+  let lastScope;
   let groups = [],
     files = [],
     sourceDocs,
@@ -174,7 +188,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
       '保存分组',
       async (values) => {
         await api(base + '/groups', { name: values.get('name'), parentId: parent?.id });
-        if (parent) collapsed.delete(parent.id);
+        if (parent) openFolders.add(parent.id);
         if (pop.matches(':popover-open')) pop.hidePopover();
         if (!destroyed) await reload();
       },
@@ -456,6 +470,20 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
     searchTool.classList.toggle('applied', filtering);
     filterTool.classList.toggle('applied', Boolean(creator) || sortBy !== 'name');
     const groupsById = new Map(groups.map((g) => [g.id, g]));
+    const selectedFolders = new Set(folderScope());
+    const comparing = Array.isArray(history.state?.compareFolders);
+    compareTool.setAttribute('aria-pressed', String(comparing));
+    compareTool.textContent = comparing ? '退出多选' : '多选';
+    const scopeKey = JSON.stringify([comparing, [...selectedFolders]]);
+    if (scopeKey !== lastScope) {
+      lastScope = scopeKey;
+      openFolders.clear();
+      for (const id of selectedFolders) {
+        if (id === 'none') openFolders.add(null);
+        for (let node = groupsById.get(Number(id)); node; node = groupsById.get(node.parentId))
+          openFolders.add(node.id);
+      }
+    }
     const matchesGroupCreator = (group) => group.id !== null && creatorKey(group) === creator;
     const children = new Map();
     for (const group of groups) {
@@ -524,13 +552,13 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
       const subgroups = group.id === null ? [] : (children.get(group.id) ?? []);
       const block = el('section', null, 'file-group'),
         bar = el('div', null, 'file-group-head');
-      const expanded = filtering || Boolean(creator) || !collapsed.has(group.id);
+      const expanded = filtering || Boolean(creator) || openFolders.has(group.id);
       const toggle = button(
         '',
         () => {
           if (filtering || creator) return;
-          if (expanded) collapsed.add(group.id);
-          else collapsed.delete(group.id);
+          if (expanded) openFolders.delete(group.id);
+          else openFolders.add(group.id);
           draw();
           list.querySelector(`[data-group="${group.id}"]`).focus();
         },
@@ -560,9 +588,16 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
       const groupChoice = button(
         '',
         () => {
-          if (drawer.open) drawer.close();
-          collapsed.delete(group.id);
-          selectGroup(group.id);
+          if (comparing) {
+            const next = new Set(selectedFolders);
+            const id = String(group.id ?? 'none');
+            if (!next.delete(id)) next.add(id);
+            selectGroup(group.id, [...next]);
+          } else {
+            if (drawer.open) drawer.close();
+            openFolders.add(group.id);
+            selectGroup(group.id);
+          }
         },
         'group-canvas-choice'
       );
@@ -572,8 +607,12 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
       groupChoice.dataset.canvasGroup = group.id ?? 'none';
       groupChoice.id = `file-group-${group.id ?? 'none'}`;
       groupChoice.setAttribute('aria-label', group.name);
-      const selected =
-        new URLSearchParams(location.search).get('group') === String(group.id ?? 'none');
+      const selected = selectedFolders.has(String(group.id ?? 'none'));
+      if (comparing) {
+        const mark = el('span', selected ? '✓' : '', 'folder-check');
+        mark.setAttribute('aria-hidden', 'true');
+        groupChoice.prepend(mark);
+      }
       groupChoice.setAttribute('aria-pressed', selected);
       block.classList.toggle('canvas-group-selected', selected);
       bar.append(groupChoice);
@@ -645,9 +684,8 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
       pane.classList.toggle('group-selection', folder);
       for (const row of list.querySelectorAll('.canvas-board-link'))
         row.setAttribute('aria-pressed', String(selectedBoards.has(Number(row.dataset.boardId))));
-      const group = new URLSearchParams(location.search).get('group');
       for (const choice of list.querySelectorAll('[data-canvas-group]')) {
-        const selected = choice.dataset.canvasGroup === group;
+        const selected = folderScope().includes(choice.dataset.canvasGroup);
         choice.setAttribute('aria-pressed', String(selected));
         choice.closest('.file-group').classList.toggle('canvas-group-selected', selected);
       }

@@ -56,12 +56,23 @@ test('同一画板在父子分组都可定位，祖先计数、总览和画板�
   page.setDefaultTimeout(8000);
   await page.goto(`/?project=${project.id}`);
   const copies = page.getByRole('button', { name: '选择画板 新版首页', exact: true });
+  await copies.first().waitFor();
+  assert.equal(await copies.count(), 1);
+  await page.getByRole('button', { name: '多选', exact: true }).click();
+  await page.locator(`[data-canvas-group="${child.id}"]`).click();
+  await page.getByRole('heading', { name: '已选 2 个文件夹' }).waitFor();
   await copies.nth(1).waitFor();
   assert.equal(await copies.count(), 2);
   const rootGroup = page.locator(`[data-canvas-group="${root.id}"]`);
   assert.equal(await rootGroup.locator('small').last().textContent(), '1');
   const card = page.locator('.doc-artboard');
   assert.equal(await card.count(), 1);
+  await page.getByRole('button', { name: '退出多选' }).click();
+  await page.locator(`[data-canvas-group="${child.id}"]`).click();
+  await page.getByRole('button', { name: '多选', exact: true }).click();
+  await rootGroup.click();
+  await page.goto(`/?project=${project.id}`);
+  await page.getByRole('heading', { name: '首页' }).waitFor();
   await rootGroup.click();
   await card.dblclick();
   await page
@@ -72,7 +83,7 @@ test('同一画板在父子分组都可定位，祖先计数、总览和画板�
   assert.deepEqual(await entries.allTextContents(), ['新版首页', '新版首页']);
   await update('delete');
   await page.goto(`/?project=${project.id}`);
-  await page.getByText('暂无文件', { exact: true }).first().waitFor();
+  await page.getByText('此范围还没有画板预览', { exact: true }).waitFor();
   assert.equal(await card.count(), 0);
   assert.equal(await page.locator('.canvas-board-row, .doc-link').count(), 0);
 });

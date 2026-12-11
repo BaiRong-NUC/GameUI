@@ -151,7 +151,14 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
           await p.goto('/');
           await p.goto('/?project=' + id);
         }
-        await heading(p, '全部画板');
+        await p.locator('.canvas-context h1').waitFor();
+        if (!(await boardRowsForDocument(p, documentName).count())) {
+          const response = await p.request.get(`/api/projects/${id}/documents?canvas=1`);
+          const doc = (await response.json()).find((item) => item.name === documentName);
+          await p
+            .locator(`[data-canvas-group="${doc.groupId ?? 'none'}"]`)
+            .evaluate((button) => button.click());
+        }
         await boardRowsForDocument(p, documentName).first().waitFor({ state: 'attached' });
         assert.equal(new URL(p.url()).searchParams.get('project'), String(id));
         const rail = p.locator('.project-rail-title'),
@@ -176,7 +183,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await click(page, '清空搜索');
   await search.fill('外传');
   await search.press('Enter');
-  await heading(page, '全部画板');
+  await heading(page, '未分组');
   assert.equal(
     await page.locator('.account-bar .lead-badge, .account-bar .admin-badge').count(),
     0
@@ -193,7 +200,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   assert.equal(await page.getByRole('button', { name: '保存项目管理员' }).count(), 0);
   await click(page, '关闭');
   await page.reload();
-  await heading(page, '全部画板');
+  await heading(page, '未分组');
   await click(page, '返回项目库');
   assert.equal(await search.inputValue(), '外传');
   assert.equal(await page.evaluate(() => document.activeElement.textContent), names[2]);
@@ -376,7 +383,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await click(page, '返回项目画布');
   const pane = page.locator('.file-pane:visible');
   await pane.getByRole('button', { name: '未分组', exact: true }).click();
-  await heading(page, '全部画板');
+  await heading(page, '未分组');
   await page.locator('.account-bar .lead-badge', { hasText: '项目管理员' }).waitFor();
   assert.equal(await page.locator('.account-bar .admin-badge').count(), 0);
   await boardRowsForDocument(page, docs[0])
@@ -443,6 +450,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await click(page, '保存分组');
   const nested = pane.locator('.nested-groups');
   await nested.getByRole('button', { name: '管理分组 图标' }).waitFor();
+  await nested.getByRole('button', { name: '图标，0 个文件' }).click();
   await moveDocument(extra[1], '图标');
   await boardRowsForDocument(nested, extra[1]).first().waitFor();
   const parentToggle = pane.getByRole('button', { name: '地图与导航，1 个文件', exact: true });
@@ -459,11 +467,13 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await click(page, '确认删除分组');
   await nested.waitFor({ state: 'detached' });
   await pane.getByRole('button', { name: '地图与导航，1 个文件', exact: true }).waitFor();
+  await pane.getByRole('button', { name: '主线界面，0 个文件' }).click();
   await moveDocument(docs[0], '主线界面');
   await moveDocument(extra[0], '主线界面');
   await moveDocument(extra[1], '地图与导航');
   await post(admin, `/projects/${ids[0]}/groups`, { data: { name: '管理员目录' } });
   await page.reload();
+  await pane.getByRole('button', { name: '主线界面，2 个文件' }).click();
   await pane.getByRole('button', { name: '管理分组 管理员目录' }).waitFor();
   await click(page, '管理分组 管理员目录');
   assert.equal(await page.getByRole('button', { name: '新建子分组' }).count(), 0);
@@ -516,11 +526,11 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await boardRowsForDocument(page, docs[0]).first().waitFor();
   await fileSearch('未命中');
   await pane.getByText('没有匹配的文件').waitFor();
-  await heading(page, '全部画板');
+  await heading(page, '未分组');
   await click(page, '清空搜索');
   await groupToggle.waitFor();
   assert.equal(await groupToggle.getAttribute('aria-expanded'), 'false');
-  await groupToggle.click();
+  await pane.getByRole('button', { name: '主线界面', exact: true }).click();
   await page
     .locator('.doc-artboard img')
     .first()
@@ -682,18 +692,18 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
     await arrived.promise;
     await click(page, '返回项目库');
     await page.getByRole('button', { name: labels[2], exact: true }).dblclick();
-    await heading(page, '全部画板');
+    await heading(page, '未分组');
     const finished = page.waitForEvent('requestfinished', (r) => r.url().endsWith(endpoint));
     resume.resolve();
     await finished;
-    await heading(page, '全部画板');
+    await heading(page, '未分组');
     await click(page, '返回项目库');
   }
   await page.goto('/?project=' + ids[3]);
   await heading(page, '项目库');
   assert.equal(new URL(page.url()).searchParams.has('project'), false);
   await page.goto('/?project=' + ids[1]);
-  await heading(page, '全部画板');
+  await heading(page, '未分组');
   assert.equal(await page.getByRole('button', { name: '新建分组' }).count(), 0);
   await page.reload();
   await click(page, '设置');

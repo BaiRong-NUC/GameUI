@@ -121,7 +121,7 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   assert.notEqual(new URL(linked.url()).searchParams.get('board'), '99999');
   assert.equal(new URL(linked.url()).searchParams.has('version'), false);
   await linked.goto(`/?project=${pid}&doc=99999&board=99999`);
-  await linked.getByRole('heading', { name: '全部画板' }).waitFor();
+  await linked.getByRole('heading', { name: '未分组' }).waitFor();
   assert.equal(new URL(linked.url()).searchParams.has('doc'), false);
   await linked.close();
   await root.goto(`/?project=${pid}&doc=${first.doc}&tab=compare`);
@@ -209,7 +209,8 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   );
   await jobLink.click();
   await root.locator('.review-surface').waitFor();
-  assert.equal(root.url(), draftUrl.href);
+  for (const key of ['project', 'doc', 'version', 'board'])
+    assert.equal(new URL(root.url()).searchParams.get(key), draftUrl.searchParams.get(key));
   await openReviewPanel(root, '源稿与素材');
   await root.getByText('当前最新版 V1', { exact: false }).waitFor();
   const sourceId = Number(await selected.inputValue());

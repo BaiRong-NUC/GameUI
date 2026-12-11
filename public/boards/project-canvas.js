@@ -2,6 +2,7 @@ import { button, el, image } from '../shared/ui.js';
 import { assetUrl } from '../assets/asset-info.js';
 import { canvasArrangement } from './canvas-arrangement.js';
 import { createCanvasView } from './canvas-view.js';
+import { folderScope } from '../project-files/folder-scope.js';
 
 export function boardHomeGroup(doc, board) {
   const memberships = board?.groupIds ?? [doc.groupId];
@@ -19,16 +20,22 @@ export function projectCanvas(
   reload
 ) {
   const group = new URLSearchParams(location.search).get('group');
+  const selected = new Set(folderScope());
+  const comparing = Array.isArray(window.history.state?.compareFolders);
   const byId = new Map(groups.map((g) => [g.id, g]));
   function inGroup(groupId) {
-    if (group === null) return true;
-    if (group === 'none') return groupId == null;
+    if (!selected.size && !comparing) return true;
+    if (groupId == null) return selected.has('none');
     for (let node = byId.get(groupId); node; node = byId.get(node.parentId)) {
-      if (String(node.id) === group) return true;
+      if (selected.has(String(node.id))) return true;
     }
     return false;
   }
-  const title = group === null ? '全部画板' : (byId.get(Number(group))?.name ?? '未分组');
+  const title = comparing
+    ? `已选 ${selected.size} 个文件夹`
+    : group === null
+      ? '全部画板'
+      : (byId.get(Number(group))?.name ?? '未分组');
   const viewport = el('section', null, 'project-viewport');
   viewport.setAttribute('aria-label', '项目画布');
   const plane = el('div', null, 'project-plane');
@@ -81,7 +88,13 @@ export function projectCanvas(
   parent.parentElement.querySelector('.canvas-context').replaceChildren(heading);
   viewport.append(plane);
   if (!boards.length) {
-    viewport.append(el('p', '此范围还没有画板预览', 'canvas-empty'));
+    viewport.append(
+      el(
+        'p',
+        comparing && !selected.size ? '请在左侧勾选文件夹' : '此范围还没有画板预览',
+        'canvas-empty'
+      )
+    );
     if (!history.length) return () => {};
   }
   const bounds = { id: 'layout' },

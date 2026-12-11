@@ -84,6 +84,48 @@ export function checkPluginDestination(s, pid, options, userId, doc) {
 
 export function installDocumentGroups(app, s, access) {
   const base = '/api/projects/:pid/groups';
+  const recent = '/api/projects/:pid/recent-folder';
+  s.run(`CREATE TABLE IF NOT EXISTS recent_folders (
+    pid INTEGER REFERENCES projects ON DELETE CASCADE, uid INTEGER REFERENCES users ON DELETE CASCADE,
+    groupId INTEGER REFERENCES document_groups ON DELETE CASCADE, PRIMARY KEY(pid,uid))`);
+  app.get(recent, (req, res) => {
+    access(req, req.params.pid);
+    const row = s.one(
+      'SELECT groupId FROM recent_folders WHERE pid=? AND uid=?',
+      req.params.pid,
+      req.user.id
+    );
+    const uploads = row
+      ? []
+      : s
+          .all(
+            `SELECT a.id FROM assets a JOIN documents d ON d.id=a.doc
+      JOIN versions v ON v.asset=a.id WHERE d.pid=? AND a.kind='board' AND v.author=?
+      GROUP BY a.id ORDER BY max(v.created) DESC,a.id DESC`,
+            req.params.pid,
+            req.user.id
+          )
+          .map((entry) => entry.id);
+    res.json({ folder: row ? String(row.groupId ?? 'none') : null, uploads });
+  });
+  app.put(recent, (req, res) => {
+    const pid = req.params.pid;
+    access(req, pid);
+    const id = req.body.groupId;
+    if (
+      id !== null &&
+      (!Number.isSafeInteger(id) ||
+        !s.one('SELECT id FROM document_groups WHERE id=? AND pid=?', id, pid))
+    )
+      reject(404, '文件夹已不可访问');
+    s.run(
+      `INSERT INTO recent_folders(pid,uid,groupId) VALUES(?,?,?) ON CONFLICT(pid,uid) DO UPDATE SET groupId=excluded.groupId`,
+      pid,
+      req.user.id,
+      id
+    );
+    res.json({});
+  });
   const document = documentAccess(s, access);
   function editableGroup(req) {
     const { pid, gid } = req.params;

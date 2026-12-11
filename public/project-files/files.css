@@ -427,3 +427,22 @@
   background: var(--accent-soft);
   border-radius: 7px;
 }
+.file-pane .folder-compare {
+  padding: 2px 6px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.folder-compare[aria-pressed='true'],
+.group-canvas-choice[aria-pressed='true'] .folder-check {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.folder-check {
+  box-sizing: border-box;
+  flex: 0 0 15px;
+  height: 15px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  line-height: 13px;
+  text-align: center;
+}

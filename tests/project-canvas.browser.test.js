@@ -221,6 +221,7 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   const first = await upload('首页', false),
     second = await upload('设置', true);
   const tree = page.getByRole('navigation', { name: '设计文件列表' });
+  await tree.getByRole('button', { name: '未分组', exact: true }).click();
   await tree.getByRole('button', { name: '选择画板 设置', exact: true }).waitFor();
   await page.getByRole('button', { name: '排序与筛选' }).click();
   await page.getByLabel(/^创建人/).selectOption({ label: '管理员' });
@@ -243,7 +244,7 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   page.setDefaultTimeout(6500);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.getByRole('heading', { name: '全部画板' }).waitFor();
+  await page.getByRole('heading', { name: '未分组' }).waitFor();
   await page.getByRole('button', { name: 'Test', exact: true }).click();
   await page.getByRole('heading', { name: 'Test' }).waitFor();
   await page.locator('.doc-artboard').nth(1).waitFor();
@@ -322,6 +323,7 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   assert.equal(await homeRow.getAttribute('aria-pressed'), 'false');
   await tree.getByRole('button', { name: '未分组', exact: true }).click();
   await page.getByText('此范围还没有画板预览').waitFor();
+  await tree.getByRole('button', { name: 'Test，2 个文件' }).click();
   await homeRow.dblclick();
   await page.getByRole('heading', { name: 'Test' }).waitFor();
   assert.equal(await card.getAttribute('aria-pressed'), 'true');
@@ -466,7 +468,7 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   assert.equal(await page.locator('.board-guides i').count(), 0);
   assert.equal(await page.getByRole('button', { name: '查看全部', exact: true }).count(), 0);
   await tree.getByRole('button', { name: 'Test', exact: true }).click();
-  await page.getByRole('heading', { name: '全部画板' }).waitFor();
+  await page.getByRole('heading', { name: 'Test' }).waitFor();
   await page.screenshot({ path: path.join(dir, 'overview.png') });
   let releaseResponse;
   const gate = new Promise((resolve) => {
@@ -687,7 +689,7 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   const removal = `/api/documents/${second.doc}`;
   const { token } = await (await admin.request.get(removal + '/removal')).json();
   assert.ok((await admin.request.delete(removal, { data: { token } })).ok());
-  await page.getByRole('heading', { name: '全部画板' }).waitFor();
+  await page.getByRole('heading', { name: 'Test' }).waitFor();
   assert.equal(await page.locator('.doc-artboard').count(), 1);
   for (const name of ['A', 'B', 'C']) await upload(name, false);
   const ungrouped = tree.getByRole('button', { name: '未分组', exact: true });
@@ -759,7 +761,7 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   assert.equal(new URL(page.url()).searchParams.has('board'), false);
   assert.equal(new URL(page.url()).searchParams.get('doc'), String(first.doc));
   await page.getByRole('button', { name: '返回项目画布' }).click();
-  await page.getByRole('heading', { name: '全部画板' }).waitFor();
+  await page.getByRole('heading', { name: '未分组' }).waitFor();
 
   await t.test('已打开的详情跟随画板菜单，固定历史书签保留交付快照', async () => {
     const original = await upload('主画板', true, null, '备用板');
@@ -808,6 +810,7 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
     assert.deepEqual((await choices.allTextContents()).sort(), ['主画板定稿', '备用板'].sort());
     const fallbackId = await choices.filter({ hasText: '备用板' }).getAttribute('data-board-id');
     const historyLength = await page.evaluate(() => history.length);
+    await manager.locator(`[data-group="${group.id}"]`).click();
     await boardMenu('主画板定稿', '删除');
     await dialog.getByRole('button', { name: '删除', exact: true }).click();
     await page.waitForURL((url) => url.searchParams.get('board') === fallbackId);
@@ -851,10 +854,10 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
 
     await boardMenu('备用板', '删除');
     await dialog.getByRole('button', { name: '删除', exact: true }).click();
-    await page.getByRole('heading', { name: '全部画板' }).waitFor();
+    await page.getByRole('heading', { name: '未分组' }).waitFor();
     assert.equal(new URL(page.url()).searchParams.has('doc'), false);
     await page.goto(documentUrl);
-    await page.getByRole('heading', { name: '全部画板' }).waitFor();
+    await page.getByRole('heading', { name: '未分组' }).waitFor();
     await page.goto(bookmark);
     await previewImage('主画板').waitFor();
     await manager.close();

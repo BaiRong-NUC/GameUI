@@ -227,6 +227,9 @@ test('画板行命令、跨组粘贴和全局快捷键在普通 HTTP 下操作�
   await boardCommand({ ids: [a.id], action: 'add', groupId: child.id }, () =>
     choice(m, '二级').click()
   );
+  await choice(page, '多选').click();
+  await page.locator(`[data-group="${folder.id}"]`).click();
+  await page.locator(`[data-canvas-group="${child.id}"]`).click();
   await row(page, a.id, child.id).waitFor();
   assert.equal(await page.locator(`[id="board-actions-${a.id}-${child.id}"]`).count(), 1);
   await row(page, a.id, team.id).click();
@@ -319,6 +322,8 @@ test('画板行命令、跨组粘贴和全局快捷键在普通 HTTP 下操作�
     { ids: [b.id], action: 'move', newGroupName: '新建归档' },
     () => name.press('Enter')
   );
+  await choice(page, '退出多选').click();
+  await page.locator(`[data-canvas-group="${newGroup.groupId}"]`).click();
   await row(page, b.id, newGroup.groupId).waitFor();
   const groupFilter = page.locator(`[data-canvas-group="${newGroup.groupId}"]`);
   const cards = page.locator('.doc-artboard');
@@ -342,6 +347,7 @@ test('画板行命令、跨组粘贴和全局快捷键在普通 HTTP 下操作�
   const added = await boardCommand({ ids: [b.id], action: 'add', newGroupName: '同时归档' }, () =>
     name.press('Enter')
   );
+  await page.locator(`[data-group="${added.groupId}"]`).click();
   await row(page, b.id, added.groupId).waitFor();
 
   await page.setViewportSize({ width: 320, height: 560 });
@@ -355,7 +361,8 @@ test('画板行命令、跨组粘贴和全局快捷键在普通 HTTP 下操作�
   await boardCommand({ ids: [b.id], action: 'move', groupId: team.id }, () =>
     choice(m, '美术分组').click()
   );
-  await row(page, b.id, team.id).waitFor();
+  await page.locator(`[data-canvas-group="${team.id}"]`).click();
+  await row(page, b.id, team.id).waitFor({ state: 'attached' });
 
   const artistPage = await openProject(artist);
   const artistBoard = (await docs(artist))
@@ -378,6 +385,8 @@ test('画板行命令、跨组粘贴和全局快捷键在普通 HTTP 下操作�
   assert.equal(sent.request().postDataJSON().board, a.id);
   m = await menuFor(artistPage, a.id, team.id);
   await choice(m, '复制').click();
+  await artistPage.locator(`[data-group="${folder.id}"]`).click();
+  await artistPage.locator(`[data-group="${child.id}"]`).click();
   m = await menuFor(artistPage, a.id, child.id);
   assert.ok(await choice(m, '粘贴').isDisabled());
   await artistPage.keyboard.press('Escape');
