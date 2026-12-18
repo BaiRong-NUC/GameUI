@@ -6,7 +6,7 @@ import { fillLegacyBoardFrames } from '../releases/partial-boards.js';
 import { canDownloadSlices, deliverySlices } from '../../public/shared/delivery-slices.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import { openImage } from '../infra/image.js';
+import { imagePreview, openImage } from '../infra/image.js';
 import { Zip, ZipPassThrough } from 'fflate';
 import { pipeline } from 'node:stream/promises';
 import { PDFDocument } from 'pdf-lib';
@@ -70,15 +70,7 @@ export function installAssetDownloads(app, s, c) {
       capabilities[c.document(req, row.doc).role].includes('source')
     )
       return res.type('png').sendFile(c.file(item), { dotfiles: 'allow' });
-    const buffer = await openImage(c.file(item))
-      .resize({
-        width: thumb ? 480 : 1680,
-        height: thumb ? 480 : 1680,
-        fit: 'inside',
-        withoutEnlargement: true
-      })
-      .webp({ lossless: true })
-      .toBuffer();
+    const buffer = await imagePreview(c.file(item), thumb);
     res.type('webp').send(buffer);
   });
   app.get('/api/releases/:id/assets/:aid/file', async (req, res) => {

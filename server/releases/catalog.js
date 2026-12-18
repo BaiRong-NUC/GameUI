@@ -46,7 +46,7 @@ export function catalog(s, access) {
   function releaseAccess(req, row, action) {
     const result = document(req, row.doc, action);
     if (action === 'slice' && !canDownloadSlices(capabilities[result.role], row))
-      reject(403, '研发只能下载已发布版本的切图');
+      reject(403, '研发只能下载已发布版本的切图、切图包和 Unity 布局');
     return result;
   }
   function readRelease(req, id, action = 'preview') {

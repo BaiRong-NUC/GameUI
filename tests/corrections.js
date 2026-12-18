@@ -48,6 +48,7 @@ export async function checkCorrections({
   assert.equal((await dev('/invites/' + invited.token + '/accept', {})).project, unrelated);
   await owner(account, undefined, 200, false, 'DELETE');
   await dev(`/releases/${firstRow.id}`, undefined, 403);
+  await dev(`/releases/${firstRow.id}/boards/${board.id}/unity.zip`, undefined, 403);
   assert.deepEqual(
     (await dev('/projects')).map((p) => p.id),
     [unrelated]
@@ -89,15 +90,27 @@ export async function checkCorrections({
     2
   );
   await dev(route + '/download?ids=999', undefined, 400);
-  for (const [rid, b] of [
-    [firstRow.id, board],
-    [packed.id, img]
+  for (const [role, rid, b] of [
+    ['designer', firstRow.id, board],
+    ['designer', packed.id, img],
+    ['developer', firstRow.id, board],
+    ['developer', packed.id, img]
   ]) {
-    const zip = unzipSync(await artist(boardRoute(rid, b.id) + '/unity.zip', undefined, 200, true));
+    const zip = unzipSync(
+      await request(role, boardRoute(rid, b.id) + '/unity.zip', undefined, 200, true)
+    );
     const manifest = JSON.parse(strFromU8(zip['manifest.json']));
     assert.deepEqual(manifest.canvas, { width: b.width, height: b.height });
-    assert.ok(zip['design.png']);
-    assert.ok(zip[manifest.design]);
+    assert.equal(manifest.releaseId, rid);
+    assert.equal(manifest.design, role === 'designer' ? 'design.png' : 'preview.webp');
+    assert.deepEqual(
+      Buffer.from(zip[manifest.design]),
+      await request(role, `/releases/${rid}/assets/${b.id}/preview`, undefined, 200, true)
+    );
+    if (role === 'developer') {
+      assert.equal(zip['design.png'], undefined);
+      await dev(`/releases/${rid}/assets/${b.id}/file`, undefined, 403);
+    }
     assert.equal(new Set(manifest.elements.map((e) => e.id)).size, manifest.elements.length);
     for (const e of manifest.elements) {
       assert.deepEqual(e.rectTransform.pivot, { x: 0, y: 1 });
@@ -124,7 +137,7 @@ export async function checkCorrections({
     }
   }
   await request('viewer', boardRoute(packed.id) + '/unity.zip', undefined, 403);
-  await dev(boardRoute(packed.id) + '/unity.zip', undefined, 403);
+  await dev(`/releases/${packed.id}/assets/${source.id}/file`, undefined, 403);
   const replacement = new FormData();
   replacement.set('base', packed.id);
   replacement.set('doc', pr.doc);
@@ -195,6 +208,14 @@ export async function checkCorrections({
               }
             },
             {
+              id: 23,
+              name: '-h-备用信号',
+              hidden: true,
+              left: 1,
+              top: 1,
+              imageData: { width: 1, height: 1, data: Uint8ClampedArray.of(10, 30, 40, 255) }
+            },
+            {
               id: 21,
               name: '工具栏',
               children: [
@@ -259,9 +280,32 @@ export async function checkCorrections({
   assert.equal((await artist(pathFor + '/history'))[0].downloadable, false);
   await artist(`/releases/${first.id}/confirm`, {});
   const directBoard = original.items.find((i) => i.kind === 'board');
-  const directZip = unzipSync(
-    await artist(boardRoute(first.id, directBoard.id) + '/unity.zip', undefined, 200, true)
+  const unityRoute = boardRoute(first.id, directBoard.id) + '/unity.zip';
+  const hidden = original.items.find((i) => i.kind === 'slice' && i.hidden && i.marked);
+  await dev(`${unityRoute}?show=${hidden.id}`, undefined, 400);
+  await dev(`${unityRoute}?show=${plain.id}`, undefined, 400);
+  const devZip = unzipSync(await dev(unityRoute, undefined, 200, true));
+  const devLayout = JSON.parse(strFromU8(devZip['manifest.json']));
+  assert.deepEqual(
+    devLayout.elements.map((e) => [e.name, e.spriteKind]),
+    [
+      ['信号', 'independent'],
+      ['路线标记', 'preview-crop']
+    ]
   );
+  assert.equal(devLayout.compositeSprite, 'appearance.png');
+  assert.deepEqual(
+    Buffer.from(devZip[devLayout.compositeSprite]),
+    await sharp(Buffer.from(devZip['preview.webp'])).png().toBuffer()
+  );
+  assert.deepEqual(
+    Buffer.from(devZip[devLayout.elements[1].sprite]),
+    await sharp(Buffer.from(devZip['preview.webp']))
+      .extract({ left: 1, top: 1, width: 2, height: 1 })
+      .png()
+      .toBuffer()
+  );
+  const directZip = unzipSync(await artist(unityRoute, undefined, 200, true));
   const directLayout = JSON.parse(strFromU8(directZip['manifest.json']));
   assert.deepEqual(
     await sharp(Buffer.from(directZip[directLayout.compositeSprite]))

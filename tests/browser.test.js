@@ -9,7 +9,7 @@ import { chromium } from 'playwright-core';
 import { checkBrowserCorrections } from './browser-corrections.js';
 import { checkCommentNavigation } from './browser-comment-navigation.js';
 import { checkScopeDialog } from './browser-scope.js';
-import { unzipSync } from 'fflate';
+import { strFromU8, unzipSync } from 'fflate';
 import { fixture } from './fixture.js';
 import { service } from './service.js';
 
@@ -80,6 +80,12 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
       .waitFor();
     await openReviewPanel(artist, '历史版本');
     await artist.locator('.history-card.selected .branch-draft').waitFor();
+    if (first) {
+      await dev.goto(artist.url());
+      await openReviewPanel(dev, '检查与编辑');
+      await dev.getByRole('button', { name: '切图预览', exact: true }).waitFor();
+      assert.equal(await dev.getByRole('link', { name: '导出 Unity 布局' }).count(), 0);
+    }
     await click(artist, first ? '确认交付 V1' : '确认交付 V2');
     await artist.getByRole('dialog').getByRole('heading', { name: '交付明细' }).waitFor();
     if (!first) {
@@ -134,7 +140,15 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
     .first();
   await layer.click();
   assert.equal(await layer.getAttribute('aria-pressed'), 'true');
-  assert.equal(await dev.getByRole('link', { name: '导出 Unity 布局' }).count(), 0);
+  const [unity] = await Promise.all([
+    dev.waitForEvent('download'),
+    dev.getByRole('link', { name: '导出 Unity 布局' }).click()
+  ]);
+  assert.match(unity.suggestedFilename(), /^unity-V2-board-\d+\.zip$/);
+  const layout = unzipSync(fs.readFileSync(await unity.path()));
+  assert.equal(JSON.parse(strFromU8(layout['manifest.json'])).design, 'preview.webp');
+  assert.ok(layout['preview.webp']);
+  assert.equal(layout['design.png'], undefined);
   await dev.locator('.props dd').first().waitFor();
   await click(dev, '添加评论 (N)');
   await surface.click({ position: { x: 20, y: 20 } });

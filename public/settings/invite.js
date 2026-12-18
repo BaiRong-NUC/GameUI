@@ -22,7 +22,7 @@ export function invite(pid, projectName, onCreated) {
   hint.setAttribute('aria-live', 'polite');
   for (const [value, description] of [
     ['designer', '上传设计稿，确认版本交付'],
-    ['developer', '查看和评论画板，可下载已发布版本的切图'],
+    ['developer', '查看和评论画板，可下载已发布版本的切图、切图包和 Unity 布局'],
     ['viewer', '查看和评论草稿及已发布画板']
   ]) {
     const label = el('label');

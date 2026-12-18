@@ -1,4 +1,5 @@
 import { apiUrl, el, image, link } from '../shared/ui.js';
+import { canDownloadSlices } from '../shared/delivery-slices.js';
 import { standaloneImage, assetUrl } from '../assets/asset-info.js';
 import { centerGuides } from '../assets/slice-editor.js';
 import { boardPacks } from '../releases/packs.js';
@@ -43,9 +44,11 @@ export function sliceInspection({
           layer.sliceKey ?? (layer.kind === 'slice' ? layer.key : String(layer.layerId))
         );
   const shown = new Map();
+  const canIncludeHidden = !board.partial && permissions.includes('source');
   const unityUrl = apiUrl(`/releases/${row.id}/boards/${board.id}/unity.zip`);
   const unityExport = link('导出 Unity 布局', unityUrl, 'button unity-export');
   function updateUnityExport() {
+    if (!canIncludeHidden) return;
     const ids = [...shown.keys()].map((index) => sliceFor(layers[index]).id);
     unityExport.href = ids.length ? `${unityUrl}?show=${ids.join(',')}` : unityUrl;
   }
@@ -80,12 +83,12 @@ export function sliceInspection({
     openSlice,
     sliceFor,
     togglePreview,
-    markedOnly
+    { markedOnly, canIncludeHidden }
   );
   const footer = el('div', null, 'inspector-footer');
-  if (!board.partial) {
+  if (!board.partial && canDownloadSlices(permissions, row)) {
     boardPacks(footer, row, board, permissions);
-    if (permissions.includes('source')) footer.append(unityExport);
+    footer.append(unityExport);
   }
   footer.hidden = !footer.childElementCount;
   function inspect(index) {

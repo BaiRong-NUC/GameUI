@@ -36,6 +36,9 @@
 .role-guide th[scope='row'] {
   white-space: nowrap;
 }
+.role-guide td:last-child {
+  text-wrap: balance;
+}
 .role-guide p {
   margin: 8px 0;
   color: var(--muted);

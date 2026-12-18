@@ -27,7 +27,7 @@ const roles = [
     roleName.developer,
     projectBoards,
     '查看图层尺寸、标注和版本记录，可评论和回复。设计内容只读。',
-    '已发布版本的切图和切图包'
+    '已发布版本的切图、切图包和 Unity 布局'
   ],
   [
     `${roleName.viewer}（游客）`,

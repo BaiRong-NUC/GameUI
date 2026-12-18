@@ -1,7 +1,10 @@
 ﻿import fs from 'node:fs';
-import { openImage } from '../infra/image.js';
+import { imagePreview, openImage } from '../infra/image.js';
 import { Zip, ZipPassThrough, strToU8 } from 'fflate';
+import { deliverySlices } from '../../public/shared/delivery-slices.js';
+import { capabilities } from '../identity/auth.js';
 import { boardFrom } from './packs.js';
+import { fillLegacyBoardFrames } from './partial-boards.js';
 import { reject } from '../infra/storage.js';
 
 // Legacy Unity handoff: direct Canvas children, top-left anchors and pixel coordinates.
@@ -35,15 +38,23 @@ function crop(rect, board, image) {
 }
 export function installUnity(app, s, c) {
   app.get('/api/releases/:rid/boards/:bid/unity.zip', async (req, res) => {
-    const row = c.release(req, req.params.rid, 'source'),
-      board = boardFrom(row, req.params.bid);
-    const boardFile = c.file(board);
-    const design = 'design.png';
-    const image = await openImage(boardFile).metadata();
-    const boardSlices = row.items.filter((i) => i.kind === 'slice' && i.board === board.key);
+    const { row, role } = c.readRelease(req, req.params.rid, 'slice');
+    const board = boardFrom(row, req.params.bid);
+    const canDownloadSource = capabilities[role].includes('source');
+    // A board may also store independent PNGs that are only for layer inspection.
+    if (!canDownloadSource) await fillLegacyBoardFrames(s, row.items);
+    const items = canDownloadSource ? row.items : deliverySlices(row.items);
+    const boardSlices = items.filter(
+      (i) => i.kind === 'slice' && i.board === board.key && (canDownloadSource || !i.hidden)
+    );
     const shownIds = new Set(req.query.show === undefined ? [] : String(req.query.show).split(','));
     const shown = boardSlices.filter((i) => shownIds.has(String(i.id)));
     if (shown.length !== shownIds.size) reject(400, '请选择当前画板中的切图');
+    const boardFile = c.file(board);
+    const design = canDownloadSource ? 'design.png' : 'preview.webp';
+    const reference = canDownloadSource ? boardFile : await imagePreview(boardFile);
+    const cropKind = canDownloadSource ? 'composite-crop' : 'preview-crop';
+    const image = await openImage(reference).metadata();
     const shownKeys = new Set(shown.map((i) => i.key));
     const slices = boardSlices.filter((i) => !i.hidden || shownIds.has(String(i.id)));
     const lastSliceId = slices.reduce((last, slice) => Math.max(last, slice.id), 0);
@@ -75,7 +86,7 @@ export function installUnity(app, s, c) {
           // Keep the layer's slot and metadata, but use the PNG's (possibly padded) rectangle.
           return element({ ...layer, ...slice, hidden: false }, slice.id, 'independent');
         }
-        return element(layer, lastSliceId + index + 1, 'composite-crop');
+        return element(layer, lastSliceId + index + 1, cropKind);
       });
     const standalone = slices
       .filter((s) => unmatchedSlices.has(s.key))
@@ -103,7 +114,7 @@ export function installUnity(app, s, c) {
         (l) => !l.hidden && (l.styleDetails || l.sliceWarning || l.blendMode || l.adjustment)
       )
     ) {
-      manifest.compositeSprite = design;
+      manifest.compositeSprite = canDownloadSource ? design : 'appearance.png';
     }
     res.attachment(`unity-V${row.number}-board-${board.id}.zip`);
     const archive = new Zip((error, data, last) => {
@@ -129,20 +140,23 @@ export function installUnity(app, s, c) {
     write(
       'README.txt',
       strToU8(
-        'Canvas 使用 manifest.canvas 的参考分辨率。元素是画板直接子级，锚点为左上角 (0,1)，轴心与位置取各元素的 rectTransform.pivot 和 anchoredPosition。independent 为独立切图，composite-crop 从画板合成图裁出。普通切图包在 assets 中，缺少布局坐标。字体与材质需在 Unity 内映射。' +
+        'Canvas 使用 manifest.canvas 的参考分辨率。元素是画板直接子级，锚点为左上角 (0,1)，轴心与位置取各元素的 rectTransform.pivot 和 anchoredPosition。independent 为独立切图，composite-crop 从画板合成图裁出，preview-crop 从画板预览图裁出。普通切图包在 assets 中，缺少布局坐标。字体与材质需在 Unity 内映射。' +
           (manifest.compositeSprite
             ? `\n要显示含特殊效果的整张画板，将 ${manifest.compositeSprite} 设为单个 Image 的 Sprite，并设为画板尺寸。`
             : '')
       )
     );
-    await stream(design, boardFile);
+    if (canDownloadSource) await stream(design, boardFile);
+    else write(design, reference);
+    if (manifest.compositeSprite === 'appearance.png')
+      write('appearance.png', await openImage(reference).png().toBuffer());
     for (const item of manifest.elements) {
       if (res.destroyed) return;
       if (item.spriteKind === 'independent') await stream(item.sprite, c.file(item));
       else
         write(
           item.sprite,
-          await openImage(boardFile)
+          await openImage(reference)
             .extract(crop(item, board, image))
             .png()
             .toBuffer()

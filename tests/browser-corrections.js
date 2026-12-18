@@ -95,7 +95,7 @@ export async function checkBrowserCorrections({ admin, artist, dev, dir, click, 
   await count.filter({ hasText: /^3$/ }).waitFor();
   await click(admin, '邀请成员');
   await admin.getByRole('dialog').getByRole('radio', { name: '研发' }).check();
-  await admin.getByRole('dialog').getByText('查看和评论画板，可下载已发布版本的切图').waitFor();
+  await admin.getByRole('dialog').getByText('已发布版本的切图、切图包和 Unity 布局').waitFor();
   await admin.getByRole('dialog').screenshot({ path: path.join(dir, 'project-invite.png') });
   await click(admin, '生成邀请链接');
   const url = await admin.getByLabel('邀请链接').inputValue();

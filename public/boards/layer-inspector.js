@@ -21,7 +21,7 @@ export function layerInspector(
   openSlice,
   sliceFor,
   togglePreview,
-  markedOnly = false
+  { markedOnly, canIncludeHidden } = {}
 ) {
   const measure = designMeasurements(board.designScale);
   const panel = el('section', null, 'layer-inspector');
@@ -109,9 +109,9 @@ export function layerInspector(
           toggle.replaceChildren(layerIcon(on ? 'eye' : 'eye-off'));
           toggle.setAttribute('aria-pressed', String(on));
           toggle.setAttribute('aria-label', `预览隐藏图层 ${layer.name}`);
-          toggle.title = on
-            ? '隐藏图层，并从本次 Unity 导出中移除'
-            : '显示图层，并加入本次 Unity 导出';
+          toggle.title = on ? '隐藏图层' : '显示图层';
+          if (canIncludeHidden)
+            toggle.title += on ? '，并从本次 Unity 导出中移除' : '，并加入本次 Unity 导出';
         }
         update(false);
         row.append(toggle);
@@ -182,7 +182,7 @@ export function layerInspector(
         el(
           'p',
           previewOwners.has(index)
-            ? `此图层随「${layers[previewOwners.get(index)].name}」一起预览和导出。`
+            ? `此图层随「${layers[previewOwners.get(index)].name}」一起预览${canIncludeHidden ? '和导出' : ''}。`
             : markedOnly
               ? '此隐藏图层仅提供属性。'
               : '此版本缺少该图层的独立切图。',
