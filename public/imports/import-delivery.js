@@ -26,11 +26,14 @@ function uploadDesign(ticket, data, report, reuse) {
     };
     request.onloadend = () => clearInterval(timer);
     request.onload = () => {
+      if (request.status === 408)
+        return reject(Error(request.response?.error || '上传超时，请检查网络后重新上传。'));
       if (request.status >= 200 && request.status < 300 && request.response?.job)
         resolve(request.response);
       else reject(Error(request.response?.error || `导入失败（HTTP ${request.status}）`));
     };
-    request.onerror = () => reject(Error('连接中断，请刷新项目查看草稿是否已保存。'));
+    request.onerror = request.ontimeout = () =>
+      reject(Error('连接中断，请刷新项目查看草稿是否已保存。'));
     request.onabort = () => reject(Error('上传已中断，请重新选择文件。'));
     report(reuse || '正在上传', 0);
     try {

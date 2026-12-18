@@ -6,6 +6,10 @@ import sharp from 'sharp';
 import { zipSync, strToU8, unzipSync } from 'fflate';
 import { service } from './service.js';
 import { runInNewContext } from 'node:vm';
+import { request as httpRequest } from 'node:http';
+import { PassThrough } from 'node:stream';
+import { finished } from 'node:stream/promises';
+import { receiveUpload } from '../server/imports/upload.js';
 
 async function pluginModule(file, modules = {}) {
   const module = { exports: {} };
@@ -49,10 +53,45 @@ function feedbackDocument() {
   };
 }
 
+test('接收文件时连续 120 秒无数据返回 408，接收完成后允许继续写盘', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const req = new PassThrough();
+  const res = {
+    status(code) {
+      assert.equal(code, 408);
+      return this;
+    },
+    set(key, value) {
+      assert.deepEqual([key, value], ['Connection', 'close']);
+      return this;
+    },
+    json({ error }) {
+      assert.match(error, /120 秒.*重新上传/);
+    }
+  };
+  const pending = receiveUpload(req, res, () => finished(req));
+  req.write('partial');
+  t.mock.timers.tick(119999);
+  assert.equal(req.destroyed, false);
+  t.mock.timers.tick(1);
+  await assert.rejects(pending, { status: 408 });
+  assert.equal(req.destroyed, true);
+
+  const complete = new PassThrough();
+  const disk = Promise.withResolvers();
+  const flushing = receiveUpload(complete, res, () => disk.promise);
+  complete.complete = true;
+  t.mock.timers.tick(180000);
+  assert.equal(complete.destroyed, false);
+  disk.resolve();
+  await flushing;
+});
+
 test('Photoshop 选区直接投递支持无画板文档，追加时保留未选切图', async (t) => {
   const root = path.resolve('.test-runs');
   await fs.mkdir(root, { recursive: true });
-  const server = service(await fs.mkdtemp(path.join(root, 'ps-transfer-')));
+  const directory = await fs.mkdtemp(path.join(root, 'ps-transfer-'));
+  const server = service(directory);
   await server.start();
   t.after(server.stop);
   let cookie;
@@ -231,6 +270,29 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
     }
     assert.fail('等待直投交付超时');
   }
+  await t.test('传输中途断开时作业结束并回收临时文件', async (t) => {
+    const job = await api(`/projects/${project.id}/import/jobs`, { format: 'plugin' });
+    const upload = httpRequest(`${server.url}/transfer/${job.id}/upload`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/zip', 'X-Upload-Ticket': job.token }
+    });
+    t.after(() => upload.destroy());
+    upload.on('error', (err) => assert.equal(err.code, 'ECONNRESET'));
+    upload.write(Buffer.alloc(136428));
+    const spool = path.join(directory, 'import-spool');
+    const status = async () => (await api('/import-jobs')).find((item) => item.id === job.id);
+    for (let i = 0; i < 100 && !(await fs.readdir(spool)).length; i++)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal((await status()).phase, 'uploading');
+    assert.equal((await fs.readdir(spool)).length, 1);
+    upload.destroy();
+    for (let i = 0; i < 100 && (await fs.readdir(spool)).length; i++)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(await fs.readdir(spool), []);
+    const failed = await status();
+    assert.equal(failed.phase, 'error');
+    assert.match(failed.error, /上传中断.*重新上传/);
+  });
   const original = await deliver([{ ...slice(10, '主页'), hidden: true }, slice(11, '播放')]);
   const firstRow = await api(`/releases/${original.id}`);
   const job = (await api('/import-jobs')).find((j) => j.result?.id === original.id);
@@ -1228,6 +1290,60 @@ test('XHR 发完字节后等待 202，服务器拒收时显示传输错误', asy
   assert.equal(el('progress-stage').textContent, '上传未完成');
   assert.equal(el('upload-detail').textContent, '投递已失效，请从工作台重新发起');
   assert.equal(requests.filter((r) => r.url.endsWith('/api/import-jobs')).length, 0);
+});
+
+test('插件保留低速上传，工作台报告中断后结束等待，重试使用新任务', async () => {
+  let aborted = 0;
+  let attempt = 0;
+  class Transfer {
+    upload = {};
+    open() {}
+    setRequestHeader() {}
+    send() {
+      if (++attempt === 1) return;
+      this.status = 202;
+      this.onload();
+    }
+    abort() {
+      aborted++;
+      this.onabort();
+    }
+  }
+  const pending = () => [{ id: 'job-1', phase: 'uploading', progress: 1 }];
+  const error = '上传中断，连续 120 秒未收到数据，请检查网络后重新上传。';
+  const jobs = [
+    pending,
+    pending,
+    () => [{ id: 'job-1', phase: 'error', error }],
+    () => [{ id: 'job-2', phase: 'done', result: {} }]
+  ];
+  const { send, settle, tick, el, timers } = await uploadSession(jobs, {
+    XMLHttpRequest: Transfer
+  });
+  const first = send();
+  await settle();
+  await tick();
+  await tick();
+  assert.equal(aborted, 0);
+  await tick();
+  await first;
+  assert.equal(aborted, 1);
+  assert.equal(el('upload-detail').textContent, error);
+  assert.equal(timers.size, 0);
+  await send();
+  await settle();
+  assert.equal(el('progress-stage').textContent, '解析完成');
+  assert.equal(timers.size, 0);
+});
+
+test('插件 fetch 收到 408 时显示重传提示并停止轮询', async () => {
+  const { send, el, timers } = await uploadSession([], {
+    transfer: () => new Response('', { status: 408 })
+  });
+  await send();
+  assert.equal(el('progress-stage').textContent, '上传未完成');
+  assert.match(el('upload-detail').textContent, /120 秒.*重新上传/);
+  assert.equal(timers.size, 0);
 });
 
 test('旧工作台拒绝查询状态时，full、layers 和 selected 均按原范围上传一次', async () => {

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { digest, reject, text } from '../infra/storage.js';
 import { runWorker } from '../infra/run-worker.js';
 import { pipeline } from 'node:stream/promises';
-import { stageDelivery } from './upload.js';
+import { receiveUpload, stageDelivery } from './upload.js';
 import { pluginImageHashes } from './plugin-delta.js';
 import { checkPluginDestination } from '../documents/groups.js';
 import { checkBoardTarget, readBoardIdentity } from './board-identity.js';
@@ -261,7 +261,9 @@ export function installImportJobs(app, s, c, access, directory) {
         if (delta) body.pluginDelta = true;
         stage = await fs.promises.mkdtemp(path.join(spool, 'gameui-upload-'));
         const target = path.join(stage, 'delivery.zip');
-        await pipeline(req, fs.createWriteStream(target, { flags: 'wx' }));
+        await receiveUpload(req, res, () =>
+          pipeline(req, fs.createWriteStream(target, { flags: 'wx' }))
+        );
         file = {
           path: target,
           originalname: 'Photoshop 交付.zip',
@@ -292,13 +294,14 @@ export function installImportJobs(app, s, c, access, directory) {
         job.id
       );
     } catch (err) {
-      if (stage) await fs.promises.rm(stage, { recursive: true, force: true, maxRetries: 3 });
       s.run(
         "UPDATE import_jobs SET phase='error',error=?,updated=? WHERE id=?",
         err.message,
         Date.now(),
         job.id
       );
+      if (stage) await fs.promises.rm(stage, { recursive: true, force: true, maxRetries: 3 });
+      if (res.writableEnded || res.destroyed) return;
       throw err;
     } finally {
       rates.delete(job.id);

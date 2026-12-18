@@ -818,6 +818,45 @@ async function target(name, refresh = true, identity) {
     }
   };
 }
+
+const interruptedUpload = '上传中断，请检查与工作台的连接后重新上传。';
+const stalledUpload = '上传中断，连续 120 秒没有传输进度，请检查网络后重新上传。';
+
+// Some UXP hosts buffer progress events. The receiver can still be getting
+// bytes while the panel's progress bar is stationary, even for several minutes.
+async function waitForUpload(jobId, transfer, cancel, report) {
+  let active = true;
+  let timer;
+  const failure = new Promise((_, reject) => {
+    async function poll() {
+      try {
+        const jobs = await json('/import-jobs');
+        if (!active) return;
+        const current = jobs.find((entry) => entry.id === jobId);
+        if (current?.phase === 'error') {
+          active = false;
+          reject(Error(current.error || interruptedUpload));
+          cancel();
+        } else if (current?.phase === 'uploading') {
+          report?.(current);
+        }
+      } catch (error) {
+        // Older workbenches restrict status queries but still accept uploads.
+        if (error.status === 403) active = false;
+      } finally {
+        if (active) timer = setTimeout(poll, report ? 1000 : 120000);
+      }
+    }
+    timer = setTimeout(poll, report ? 750 : 120000);
+  });
+  try {
+    return await Promise.race([transfer, failure]);
+  } finally {
+    active = false;
+    clearTimeout(timer);
+  }
+}
+
 async function upload(destination, bytes, onProgress, reuseImages) {
   const job = await json(`/projects/${destination.pid}/import/jobs`, {
     ...destination.body,
@@ -840,7 +879,7 @@ async function upload(destination, bytes, onProgress, reuseImages) {
   const xhr = onProgress && typeof XMLHttpRequest !== 'undefined' && new XMLHttpRequest();
   if (xhr && xhr.upload) {
     let timer;
-    await new Promise((resolve, reject) => {
+    const transfer = new Promise((resolve, reject) => {
       xhr.open('POST', url);
       xhr.setRequestHeader('Content-Type', contentType);
       xhr.setRequestHeader('X-Upload-Ticket', job.token);
@@ -866,6 +905,7 @@ async function upload(destination, bytes, onProgress, reuseImages) {
       };
       xhr.onload = () => {
         if (xhr.status === 202) return resolve();
+        if (xhr.status === 408) return reject(Error(stalledUpload));
         let message;
         try {
           message = JSON.parse(xhr.responseText).error;
@@ -874,38 +914,36 @@ async function upload(destination, bytes, onProgress, reuseImages) {
         }
         reject(Error(message || `上传失败（${xhr.status}）`));
       };
-      xhr.onerror = xhr.ontimeout = () => reject(Error('上传中断，请检查与工作台的连接。'));
+      xhr.onerror = xhr.ontimeout = () => reject(Error(interruptedUpload));
       xhr.onabort = () => reject(Error('上传已取消。'));
       xhr.send(bytes.buffer);
-    }).finally(() => clearInterval(timer));
+    });
+    try {
+      await waitForUpload(job.id, transfer, () => xhr.abort());
+    } finally {
+      clearInterval(timer);
+    }
     return job.id;
   }
   // Some UXP hosts expose fetch without XHR upload events. Read the receiver's rate there.
-  let active = true;
-  let timer;
-  async function poll() {
-    try {
-      const jobs = await json('/import-jobs');
-      const current = jobs.find((entry) => entry.id === job.id);
-      if (active && current?.phase === 'uploading')
-        onProgress(current.progress / 100, delta?.reused, current.bytesPerSecond);
-    } catch (error) {
-      if (error.status === 403) active = false;
-    } finally {
-      if (active) timer = setTimeout(poll, 1000);
-    }
-  }
-  if (onProgress) timer = setTimeout(poll, 750);
-  const response = await fetch(url, {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const transfer = fetch(url, {
     method: 'POST',
     redirect: 'error',
     credentials: 'omit',
     headers: { 'Content-Type': contentType, 'X-Upload-Ticket': job.token },
+    ...(controller && { signal: controller.signal }),
     body: bytes.buffer
-  }).finally(() => {
-    active = false;
-    clearTimeout(timer);
+  }).catch(() => {
+    throw Error(interruptedUpload);
   });
+  const response = await waitForUpload(
+    job.id,
+    transfer,
+    () => controller?.abort(),
+    (current) => onProgress?.(current.progress / 100, delta?.reused, current.bytesPerSecond)
+  );
+  if (response.status === 408) throw Error(stalledUpload);
   if (response.status !== 202) {
     const result = await response.json().catch(() => null);
     throw Error(result?.error || `工作台未确认接收（${response.status}）`);
