@@ -201,7 +201,7 @@ journalctl --user -u gameui -n 80 --no-pager
 
 ### 安装与连接
 
-需要 **Photoshop 24.4 或更高版本**。仓库已包含安装包，部署后也可以在工作台访问地址后追加 `photoshop/GameUI-Delivery.zip` 下载。
+需要 **Photoshop 24.4 或更高版本**。登录后在顶部导航点击「PS 插件下载」，可查看当前版本和安装方式。插件更新后，所有启用账号会在「信箱 → 更新通知」收到下载入口。
 
 | 安装方式 | 操作 |
 | --- | --- |
@@ -339,6 +339,7 @@ GAMEUI_HOST=127.0.0.1 GAMEUI_PORT=0 GAMEUI_DATA="$restore_dir" \
 | 登录后又回到登录页，或提示请求来源无效 | 核对访问协议、`GAMEUI_HTTPS` 和代理转发的 `Host`，尤其是非默认端口。 |
 | 插件无法连接或上传报 413 | 确认插件指向当前服务器，能从美术电脑访问同一网址。检查代理的上传限制、`transfer/` 路径和临时磁盘空间。 |
 | 切图列表为空或只能预览 | 先确认目标图层已标记且重新上传，再检查当前版本是否已发布、账号是否具有下载权限。 |
+| 提示连续 120 秒未收到数据 | 检查网络后重新上传。工作台按接收数据的间隔计时，大文件可以持续上传超过 120 秒。 |
 | Linux 提示 `sharp` 加载失败 | 在目标系统的项目根目录重新执行 `npm ci --omit=dev --include=optional`，核对 Node.js 版本和 CPU 架构。 |
 
 ### 旧数据与源稿兼容
@@ -368,7 +369,7 @@ npm test
 npm run test:browser
 ```
 
-浏览器测试使用 `playwright-core`，默认调用本机 Edge，也可用 `GAMEUI_BROWSER` 指定 Chromium 可执行文件。修改面板后运行 `npm run package:photoshop`，刷新 `public/photoshop/` 中的 ZIP 和 CCX，重新安装并重启 Photoshop 验证。
+浏览器测试使用 `playwright-core`，默认调用本机 Edge，也可用 `GAMEUI_BROWSER` 指定 Chromium 可执行文件。发布面板新版时，递增 `photoshop-panel/manifest.json` 中的 `version`，运行 `npm run package:photoshop`，将 `public/photoshop/` 中的 ZIP 和 CCX 一起部署。工作台在启动和安装包变动时核对版本，两种安装包版本一致后，每个版本只通知一次。安装后重启 Photoshop 验证。
 
 ### 保留一套可登录的示例数据
 

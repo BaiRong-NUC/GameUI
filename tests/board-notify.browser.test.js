@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtempDisposable } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
+import { mkdtempDisposable, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -317,4 +318,56 @@ test('指定成员的画板通知、草稿共享、去重和收件箱直达', as
 
   assert.ok((await admin.request.delete(`/api${base}/members/${dev.id}`)).ok());
   assert.deepEqual(await inbox(dev.who), []);
+
+  await t.test('插件更新通知覆盖所有启用账号，重启去重，每人独立已读和删除', async () => {
+    const accounts = [admin, artist.who, viewer.who, dev.who, outsider.who];
+    for (const who of accounts) for (const page of who.pages()) await page.close();
+    await server.stop();
+    // Simulate the first deployment of plugin announcements on an existing workspace.
+    const db = new DatabaseSync(path.join(data.path, 'studio.sqlite'));
+    db.exec('DELETE FROM plugin_updates');
+    db.close();
+    await server.start();
+    const messages = async (who) => {
+      const response = await who.request.get(server.url + '/api/me/design-updates');
+      return (await response.json()).filter((item) => item.pluginVersion);
+    };
+    const { version } = await (
+      await admin.request.get(server.url + '/api/photoshop/plugin')
+    ).json();
+    assert.ok(version);
+    for (const who of accounts) {
+      const entries = await messages(who);
+      assert.equal(entries.length, 1);
+      assert.equal(entries[0].pluginVersion, version);
+      assert.equal(entries[0].isRead, false);
+    }
+    const page = await dev.who.newPage();
+    await page.goto(server.url);
+    await page.locator('.inbox-trigger.has-unread').click();
+    await page.getByRole('button', { name: '下载最新版插件' }).click();
+    await page.getByRole('dialog').getByText(`v${version}`).waitFor();
+    for (const format of ['zip', 'ccx']) {
+      const [download] = await Promise.all([
+        page.waitForEvent('download'),
+        page.getByRole('link', { name: `下载 ${format.toUpperCase()}` }).click()
+      ]);
+      assert.deepEqual(
+        await readFile(await download.path()),
+        await readFile(`public/photoshop/GameUI-Delivery.${format}`)
+      );
+    }
+    await page.locator('.inbox-trigger.has-unread').waitFor({ state: 'detached' });
+    assert.equal((await messages(dev.who))[0].isRead, true);
+    await page.close();
+    const job = (await messages(artist.who))[0].job;
+    const url = `${server.url}/api/me/design-updates/${encodeURIComponent(job)}`;
+    assert.ok((await artist.who.request.delete(url)).ok());
+    await server.stop();
+    await server.start();
+    assert.deepEqual(await messages(artist.who), []);
+    assert.equal((await messages(dev.who))[0].isRead, true);
+    assert.equal((await messages(viewer.who)).length, 1);
+    assert.equal((await messages(viewer.who))[0].isRead, false);
+  });
 });

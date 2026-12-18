@@ -1,0 +1,119 @@
+.plugin-download-icon {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+dialog:has(.plugin-download-panel) {
+  width: min(490px, calc(100vw - 28px));
+  padding: 20px 24px 0;
+}
+dialog:has(.plugin-download-panel) .dialog-head {
+  margin-bottom: 18px;
+}
+.plugin-download-panel p {
+  color: var(--muted);
+  font-size: 13px;
+  text-wrap: pretty;
+}
+.plugin-identity {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border-radius: 10px;
+  padding: 16px;
+  margin-bottom: 4px;
+  background: var(--paper);
+}
+.plugin-mark {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  background: #001e36;
+  color: #55baff;
+  font:
+    650 26px/1 Inter,
+    Arial,
+    sans-serif;
+  letter-spacing: -1px;
+}
+.plugin-identity h3 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 3px;
+  font-size: 16px;
+}
+.plugin-identity small {
+  color: var(--accent-hover);
+  background: var(--accent-soft);
+  border: 1px solid #dbe8ff;
+  padding: 1px 7px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 550;
+}
+.inbox-item .plugin-mark,
+.inbox-confirm-preview .plugin-mark {
+  width: 32px;
+  height: 32px;
+  font-size: 17px;
+  border-radius: 8px;
+}
+.plugin-install-option {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 20px;
+  padding: 19px 0;
+}
+.plugin-install-option + .plugin-install-option {
+  border-top: 1px solid var(--line);
+}
+.plugin-install-option p {
+  margin-top: 5px;
+}
+.plugin-install-option .button {
+  min-width: 116px;
+  font-size: 13px;
+}
+.plugin-restart {
+  margin-inline: -24px;
+  padding: 13px 24px;
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 460px) {
+  dialog:has(.plugin-download-panel) {
+    padding: 16px 16px 0;
+  }
+  .plugin-restart {
+    margin-inline: -16px;
+    padding-inline: 16px;
+  }
+  .workspace-nav .plugin-download-icon {
+    display: none;
+  }
+  .plugin-install-option {
+    grid-template-columns: 1fr;
+    padding-block: 16px;
+    gap: 10px;
+  }
+  .plugin-identity {
+    padding: 12px;
+    gap: 10px;
+  }
+  .plugin-mark {
+    width: 40px;
+    height: 40px;
+    font-size: 22px;
+  }
+}

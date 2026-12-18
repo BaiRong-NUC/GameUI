@@ -347,7 +347,7 @@ test('PSD 和 PSB 计数、旧版解析复用、浏览器按内容差量传输',
   assert.deepEqual(await (await ctx.request.get(originalUrl)).body(), psb);
   await page.goto('/');
   const nav = page.getByRole('navigation', { name: '工作台导航' });
-  const tabs = ['项目库', '设置', '数据大屏', '信箱'];
+  const tabs = ['项目库', '设置', '数据大屏', '信箱', 'PS 插件下载'];
   const current = nav.locator('[aria-current="page"]');
   await current.waitFor();
   assert.deepEqual(await nav.locator(':scope > *').allTextContents(), tabs);

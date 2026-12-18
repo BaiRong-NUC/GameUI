@@ -103,7 +103,7 @@
 .sidebar :focus-visible {
   outline-color: var(--accent-border);
 }
-@media (max-width: 600px) {
+@media (max-width: 960px) {
   .workspace-bar-inner {
     grid-template-columns: auto minmax(0, 1fr);
     padding: 8px 14px 0;
@@ -132,8 +132,25 @@
     grid-row: 2;
     grid-column: 1/-1;
     min-height: 44px;
+    overflow-x: auto;
+    scrollbar-width: thin;
   }
-  .workspace-bar button,
+  .workspace-bar button {
+    min-height: 44px;
+  }
+}
+@media (max-width: 600px) {
+  .workspace-nav {
+    gap: 0;
+    justify-content: space-between;
+    font-size: 13px;
+  }
+  .workspace-nav > * {
+    padding-inline: 5px;
+  }
+  .workspace-nav [aria-current]::after {
+    inset-inline: 5px;
+  }
   .project-bar button {
     min-height: 44px;
   }

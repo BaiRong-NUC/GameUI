@@ -2,8 +2,14 @@ import { api, button, close, el, modal, notice, time } from '../shared/ui.js';
 import { loadingState, loadFailure } from '../shared/loading.js';
 import { avatar } from './avatars.js';
 import { inboxFilters } from './inbox-filters.js';
+import { openPluginDownload } from '../imports/plugin-download.js';
 
 const labels = { requests: '改名请求', comments: '评论通知', updates: '更新通知' };
+
+function senderMark(item) {
+  if (item.pluginVersion) return el('span', 'Ps', 'plugin-mark');
+  return avatar({ id: item.senderId, name: item.sender });
+}
 
 function notificationMessage(item) {
   const body = el('div', null, 'inbox-message');
@@ -21,6 +27,8 @@ function notificationMessage(item) {
   body.append(meta);
   if (comment) {
     body.append(el('p', item.note, 'inbox-comment-text'));
+  } else if (item.pluginVersion) {
+    body.append(el('h3', item.title), el('p', item.note, 'inbox-note'));
   } else {
     const title = item.board
       ? `${item.sender} 请你查看画板「${item.boardName}」`
@@ -35,7 +43,9 @@ function notificationCard(item, dismiss) {
   const card = el('article', null, 'inbox-item');
   const body = notificationMessage(item);
   const actions = el('div', null, 'inbox-actions');
-  if (item.canView) {
+  if (item.pluginVersion) {
+    actions.append(button('下载最新版插件', openPluginDownload, 'text-link inbox-link'));
+  } else if (item.canView) {
     const comment = item.category === 'comments';
     const params = new URLSearchParams({ project: item.pid, doc: item.doc, version: item.release });
     if (item.board) params.set('board', item.board);
@@ -52,7 +62,7 @@ function notificationCard(item, dismiss) {
   remove.dataset.dismissJob = item.job;
   actions.append(remove);
   body.append(actions);
-  card.append(avatar({ id: item.senderId, name: item.sender }), body);
+  card.append(senderMark(item), body);
   return card;
 }
 
@@ -66,7 +76,7 @@ function confirmDismiss(panel, item, afterDelete) {
   dialog.setAttribute('aria-labelledby', title.id);
   dialog.setAttribute('aria-describedby', impact.id);
   const preview = el('div', null, 'inbox-confirm-preview');
-  preview.append(avatar({ id: item.senderId, name: item.sender }), notificationMessage(item));
+  preview.append(senderMark(item), notificationMessage(item));
   const error = el('p', '', 'error');
   error.setAttribute('role', 'alert');
   const actions = el('div', null, 'dialog-actions');

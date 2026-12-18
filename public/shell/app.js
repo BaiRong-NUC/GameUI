@@ -15,6 +15,7 @@ import { projectLibrary } from '../project-library/library.js';
 import { memberSettings } from '../settings/members.js';
 import { newProject } from '../project-library/new-project.js';
 import { watchImportJobs } from '../imports/job-status.js';
+import { pluginDownloadButton } from '../imports/plugin-download.js';
 import { auth } from '../identity/login.js';
 import { projectFiles } from '../project-files/files.js';
 import { folderScope, initialFolder } from '../project-files/folder-scope.js';
@@ -691,7 +692,7 @@ function render(selectedSlice) {
     nav.append(pageTab('library', '项目库'));
     if (canManage) nav.append(pageTab('settings', '设置', state.project));
     nav.append(pageTab('storage', '数据大屏'));
-    nav.append(inboxButton());
+    nav.append(inboxButton(), pluginDownloadButton());
     if (project) nav.append(button('返回项目', () => navigate(project.id)));
     inner.append(brand(), nav, profile());
     top.append(inner);
