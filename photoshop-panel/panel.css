@@ -294,14 +294,19 @@ body {
   border-radius: 7px;
   overflow: hidden;
 }
-/* Windows paints the native thumb above clipping ancestors. Put it beyond the panel
-   edge (including the page gutter) so the list keeps native wheel scrolling. */
 #board-list {
-  right: -64px;
   overflow-x: hidden;
   overflow-y: auto;
 }
 #board-items {
+  padding: 8px 16px 8px 8px;
+}
+/* Windows paints the native thumb above clipping ancestors. Put it beyond the panel
+   edge only when the custom scrollbar is available. */
+#board-list.custom-scroll {
+  right: -64px;
+}
+#board-list.custom-scroll #board-items {
   padding: 8px 80px 8px 8px;
 }
 #board-scrollbar {
@@ -640,6 +645,20 @@ input:disabled,
   display: block;
   margin: 12px 0 5px;
 }
+.server-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+#test-connection {
+  margin-top: 7px;
+  padding: 4px 0 4px 12px;
+  font-size: 13px;
+  color: #246bd5;
+}
+#test-connection[aria-disabled='true'] {
+  color: #969eaa;
+}
 .form-page input,
 #project-search,
 #folder-search,
@@ -657,6 +676,7 @@ input:disabled,
   margin: 0 24px;
   font-size: 12px;
   color: #515e71;
+  overflow-wrap: anywhere;
 }
 .picker-heading {
   min-height: 32px;

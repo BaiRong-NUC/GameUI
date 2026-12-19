@@ -1,10 +1,15 @@
-const { secureStorage } = require('uxp').storage;
+const { storage, host } = require('uxp');
+const { secureStorage } = storage;
 const control = (id) => document.getElementById(id);
 const status = (message) => {
   control('status').textContent = message;
 };
 const sessionKey = 'gameui.workbench.session';
 const defaultServer = '192.168.1.128:3211';
+const psVersion = host?.version || require('photoshop').app?.version;
+const hasXHR = typeof XMLHttpRequest === 'function';
+const preferXHR = hasXHR && (/^24(?:\.|$)/.test(psVersion) || typeof fetch !== 'function');
+let useXHR = preferXHR;
 let server = '',
   token = '',
   user,
@@ -80,24 +85,128 @@ function serverAddress(input) {
   return `${protocol || 'http'}://${host}${port ? ':' + port : protocol ? '' : ':3211'}${path || ''}`;
 }
 
+// PS 2023 的 UXP 提供原生 XHR。兼容旧版缺少 readyState 常量和 upload 进度事件的情况。
+function xhrRequest(url, { method, headers, body, signal }, timeout) {
+  const xhr = new XMLHttpRequest();
+  const abort = () => xhr.abort();
+  return new Promise((resolve, reject) => {
+    xhr.open(method, url);
+    xhr.withCredentials = false;
+    if (timeout) xhr.timeout = timeout;
+    for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
+    xhr.onload = () => {
+      if (!xhr.status) return reject(Error('Network request failed'));
+      resolve({
+        ok: xhr.status >= 200 && xhr.status < 300,
+        status: xhr.status,
+        url: xhr.responseURL,
+        json: async () => JSON.parse(xhr.responseText)
+      });
+    };
+    xhr.onerror = (event) => reject(Error(event?.message || 'Network request failed'));
+    xhr.ontimeout = () => reject(Error('ETIMEDOUT'));
+    xhr.onabort = () => reject(Error('AbortError'));
+    if (signal?.aborted) return reject(Error('AbortError'));
+    signal?.addEventListener('abort', abort);
+    if (body === undefined) xhr.send();
+    else xhr.send(body);
+  }).finally(() => signal?.removeEventListener('abort', abort));
+}
+
+async function request(url, options, viaXHR = useXHR, timeout = 0) {
+  if (viaXHR) return xhrRequest(url, options, timeout);
+  return fetch(url, { redirect: 'error', credentials: 'omit', ...options });
+}
+
+function connectionReason(error) {
+  const reason = String(error?.message || error);
+  if (/permission|not permitted|not allowed|denied|manifest/i.test(reason))
+    return '联网权限被拒绝，请检查插件权限和 Photoshop 出站规则';
+  if (/timeout|timed out|ETIMEDOUT/i.test(reason)) return '连接超时';
+  if (/certificate|SSL|TLS/i.test(reason)) return 'HTTPS 证书或协议错误';
+  if (/refused|ECONNREFUSED/i.test(reason)) return '连接被拒绝，请检查端口';
+  if (/DNS|ENOTFOUND|resolve host/i.test(reason)) return '无法解析服务器域名';
+  return '网络请求失败';
+}
+
+async function probe(url, viaXHR) {
+  const timeout = 8000;
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  let timer;
+  try {
+    const options = { method: 'GET', headers: {}, cache: 'no-store' };
+    if (controller) options.signal = controller.signal;
+    const deadline = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        reject(Error('ETIMEDOUT'));
+        controller?.abort();
+      }, timeout);
+    });
+    const response = await Promise.race([request(url, options, viaXHR, timeout), deadline]);
+    const session =
+      response.ok && (await Promise.race([response.json().catch(() => null), deadline]));
+    return { response, session };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function normalizedEndpoint(url) {
+  // XHR 的 responseURL 会将域名改为小写，并省略默认端口。
+  return url.replace(/^https?:\/\/[^/]+/i, (origin) => {
+    const lower = origin.toLowerCase();
+    return lower.replace(lower.startsWith('https:') ? /:443$/ : /:80$/, '');
+  });
+}
+
+// 只用匿名 GET 选择网络接口，登录、建项目和上传等写请求始终只发送一次。
+async function checkConnection(address) {
+  status(`正在连接 ${address}…`);
+  const url = address + '/api/session';
+  const methods = hasXHR && typeof fetch === 'function' ? [preferXHR, !preferXHR] : [preferXHR];
+  const failures = [];
+  for (const viaXHR of methods) {
+    let response, session;
+    try {
+      ({ response, session } = await probe(url, viaXHR));
+    } catch (error) {
+      failures.push(`${viaXHR ? 'XHR' : 'fetch'} ${connectionReason(error)}`);
+      continue;
+    }
+    if (!response.ok) throw Error(`${address} 返回 HTTP ${response.status}，请核对工作台地址。`);
+    if (
+      response.redirected ||
+      (response.url && normalizedEndpoint(response.url) !== normalizedEndpoint(url))
+    )
+      throw Error('服务器返回了重定向，请填写工作台最终访问地址。');
+    if (typeof session?.setup !== 'boolean' || !('user' in session))
+      throw Error(`${address} 未返回 GameUI 工作台数据。`);
+    if (session.setup) throw Error('已连接，请先在网页上建立工作台。');
+    return viaXHR;
+  }
+  const source = psVersion ? `PS ${psVersion}` : 'Photoshop';
+  throw Error(
+    `${source} 无法连接 ${address}。${failures.join('，')}。若本机浏览器能打开工作台，请检查 Photoshop 出站规则和系统代理。`
+  );
+}
+
 async function json(route, data, method = data ? 'POST' : 'GET', signal) {
   const requestToken = token;
   let response;
   try {
-    response = await fetch(server + '/api' + route, {
+    response = await request(server + '/api' + route, {
       method,
       ...(signal && { signal }),
       ...(method === 'GET' && { cache: 'no-store' }),
-      redirect: 'error',
-      credentials: 'omit',
       headers: {
         ...(data && { 'Content-Type': 'application/json' }),
         ...(token && { Authorization: 'Bearer ' + token })
       },
       ...(data && { body: JSON.stringify(data) })
     });
-  } catch {
-    throw Error('连接不到工作台，请检查服务器地址和网络。');
+  } catch (error) {
+    const stage = route === '/photoshop/login' ? '登录请求' : '工作台请求';
+    throw Error(`${stage}失败（${useXHR ? 'XHR' : 'fetch'}）。${connectionReason(error)}。`);
   }
   if (!response.ok) {
     if (response.status === 401 && requestToken && requestToken === token) await clearSession();
@@ -431,8 +540,10 @@ function busy(value) {
   if (value) {
     recentPicker.close();
   }
+  for (const id of ['server', 'account', 'password']) control(id).disabled = value;
   for (const id of [
     'login',
+    'test-connection',
     'disconnect',
     'project',
     'folder-toggle',
@@ -471,24 +582,37 @@ async function initialize() {
   const stored = JSON.parse(String.fromCharCode(...saved));
   if (serverAddress(control('server').value) !== serverAddress(stored.server)) return;
   server = serverAddress(stored.server);
+  useXHR = hasXHR && (stored.useXHR ?? preferXHR);
   token = stored.token;
   user = (await json('/session')).user;
   if (!user) return clearSession();
   showAccount();
   await refreshProjects();
 }
+control('test-connection').onclick = () =>
+  run(async () => {
+    const address = serverAddress(control('server').value);
+    const viaXHR = await checkConnection(address);
+    status(`已连接 ${address}（${viaXHR ? 'XHR' : 'fetch'}）。`);
+  });
 control('login').onclick = () =>
   run(async () => {
-    server = serverAddress(control('server').value);
-    rememberAddress();
-    token = '';
+    const address = serverAddress(control('server').value);
     const name = control('account').value.trim();
     const password = control('password').value;
     if (!name || !password) throw Error('请输入工作台账号和密码。');
+    const viaXHR = await checkConnection(address);
+    if (address !== serverAddress(control('server').value))
+      throw Error('服务器已变更，请重新登录。');
+    server = address;
+    useXHR = viaXHR;
+    rememberAddress();
+    token = '';
+    status('正在登录工作台…');
     const result = await json('/photoshop/login', { name, password });
     token = result.token;
     control('password').value = '';
-    await secureStorage.setItem(sessionKey, JSON.stringify({ server, token }));
+    await secureStorage.setItem(sessionKey, JSON.stringify({ server, token, useXHR }));
     recentServers(server);
     localStorage.setItem('account', name);
     user = (await json('/session')).user;
@@ -498,10 +622,8 @@ control('login').onclick = () =>
 control('disconnect').onclick = () =>
   run(async () => {
     // The previous machine may already be offline when its address changes.
-    void fetch(server + '/api/logout', {
+    void request(server + '/api/logout', {
       method: 'POST',
-      redirect: 'error',
-      credentials: 'omit',
       headers: { Authorization: 'Bearer ' + token }
     }).catch(() => {});
     await clearSession();
@@ -876,11 +998,12 @@ async function upload(destination, bytes, onProgress, reuseImages) {
     onProgress?.(0, delta.reused);
   }
   const url = `${server}/transfer/${job.id}/upload`;
-  const xhr = onProgress && typeof XMLHttpRequest !== 'undefined' && new XMLHttpRequest();
+  const xhr = onProgress && hasXHR && (!preferXHR || useXHR) && new XMLHttpRequest();
   if (xhr && xhr.upload) {
     let timer;
     const transfer = new Promise((resolve, reject) => {
       xhr.open('POST', url);
+      xhr.withCredentials = false;
       xhr.setRequestHeader('Content-Type', contentType);
       xhr.setRequestHeader('X-Upload-Ticket', job.token);
       let loaded = 0;
@@ -925,12 +1048,10 @@ async function upload(destination, bytes, onProgress, reuseImages) {
     }
     return job.id;
   }
-  // Some UXP hosts expose fetch without XHR upload events. Read the receiver's rate there.
+  // 没有上传进度事件时，沿用登录时选定的接口，从接收端读取传输速度。
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
-  const transfer = fetch(url, {
+  const transfer = request(url, {
     method: 'POST',
-    redirect: 'error',
-    credentials: 'omit',
     headers: { 'Content-Type': contentType, 'X-Upload-Ticket': job.token },
     ...(controller && { signal: controller.signal }),
     body: bytes.buffer

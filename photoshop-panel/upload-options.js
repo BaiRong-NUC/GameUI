@@ -37,6 +37,9 @@ function resolveUploadBoards(doc, { documentId, boardIds }) {
 }
 
 function boardScrollbar(list, bar) {
+  // PS 2023 缺少 ResizeObserver，早期版本也无法捕获拖动指针。保留原生滚动条。
+  if (typeof ResizeObserver !== 'function' || typeof bar.setPointerCapture !== 'function') return;
+  list.classList.add('custom-scroll');
   const thumb = bar.firstElementChild;
   let grabbedAt;
   function sync() {
@@ -246,7 +249,7 @@ function installUploadOptions({ app, action, canUpload, onUpload }) {
     if (!boards.size) items.textContent = '请先打开设计稿';
     list.scrollTop = scroll;
     // UXP updates scrollHeight after it lays out the newly inserted rows.
-    setTimeout(scrollbar.sync, 32);
+    if (scrollbar) setTimeout(scrollbar.sync, 32);
     el('scope-all').setAttribute('aria-checked', String(scope === 'all'));
     el('scope-selected').setAttribute('aria-checked', String(scope === 'selected'));
     el('all-count').textContent = scope === 'all' ? ` (${boards.size})` : '';
@@ -362,7 +365,7 @@ function installUploadOptions({ app, action, canUpload, onUpload }) {
     clearTimeout(pending);
     action?.removeNotificationListener(events, schedule);
     document.removeEventListener('visibilitychange', schedule);
-    scrollbar.disconnect();
+    scrollbar?.disconnect();
   };
 }
 

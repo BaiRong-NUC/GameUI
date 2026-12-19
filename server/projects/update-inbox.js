@@ -1,5 +1,5 @@
 import { reject } from '../infra/storage.js';
-import { installPluginUpdates } from './plugin-updates.js';
+import { installPluginUpdates, pluginUpdateNote } from './plugin-updates.js';
 
 export function installUpdateInbox(app, s, access) {
   installPluginUpdates(app, s);
@@ -119,7 +119,7 @@ export function installUpdateInbox(app, s, access) {
         project: '工作台',
         pid: 0,
         title: `PS 插件 v${item.pluginVersion} 已发布`,
-        note: '请下载新版 GameUI 交付插件，安装后重启 Photoshop。'
+        note: pluginUpdateNote(item.pluginVersion, req.get('host'))
       }));
     const items = deliveries(req.user).concat(plugins);
     items.sort((a, b) => b.created.localeCompare(a.created));

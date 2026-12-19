@@ -45,7 +45,13 @@
         <div id="upload-view" class="page" role="tabpanel" aria-labelledby="tab-upload">
           <section id="connection" class="form-page">
             <h2>登录工作台</h2>
-            <label for="server">服务器</label><input id="server" placeholder="IP 或网址" />
+            <div class="server-heading">
+              <label for="server">服务器</label>
+              <div id="test-connection" class="panel-action" role="button" tabindex="0">
+                测试连接
+              </div>
+            </div>
+            <input id="server" placeholder="IP 或网址" />
             <div id="history" class="field" style="display: none">
               <label id="recent-caption">最近使用</label>
               <div class="form-picker">

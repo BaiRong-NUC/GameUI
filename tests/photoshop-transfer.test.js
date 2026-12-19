@@ -677,6 +677,58 @@ test('PS 多选时只复制当前切图，临时画布按实际复制的图层�
   assert.equal(app.activeDocument, source);
 });
 
+test('PS 2023 缺少像素接口时只裁剪合并副本，导出异常也关闭临时文档', async () => {
+  const pkg = unzipSync(await fs.readFile('public/photoshop/GameUI-Delivery.ccx'));
+  assert.equal(JSON.parse(Buffer.from(pkg['manifest.json'])).host.minVersion, '24.0.0');
+  const area = { left: 120, top: 10, right: 152, bottom: 34 };
+  const entry = { width: 32, height: 24 };
+  const calls = [];
+  const temp = {
+    ...entry,
+    saveAs: { png: () => calls.push('save') },
+    closeWithoutSaving: () => calls.push('close canvas')
+  };
+  const merged = {
+    id: 2,
+    width: 200,
+    height: 100,
+    layers: [{ id: 3 }],
+    crop(bounds) {
+      assert.equal(bounds, area);
+      calls.push('crop');
+    },
+    duplicateLayers(layers, target) {
+      assert.equal(layers[0], merged.layers[0]);
+      assert.equal(target, temp);
+      calls.push('copy');
+    },
+    closeWithoutSaving: () => calls.push('close merged')
+  };
+  const doc = {
+    id: 1,
+    duplicate(name, mergeLayersOnly) {
+      assert.equal(app.activeDocument, doc);
+      assert.equal(mergeLayersOnly, true);
+      return (app.activeDocument = merged);
+    }
+  };
+  const app = { activeDocument: doc, createDocument: () => (app.activeDocument = temp) };
+  const modules = { photoshop: { app }, uxp: { storage: { formats: {} } } };
+  const context = { require: (name) => modules[name] || {} };
+  runInNewContext(Buffer.from(pkg['panel.js']).toString(), context);
+  const render = () => context.png(doc, area, entry, null, { read: () => [42] });
+  assert.deepEqual(Array.from(await render()), [42]);
+  assert.deepEqual(calls, ['crop', 'copy', 'close merged', 'save', 'close canvas']);
+  assert.equal(app.activeDocument, doc);
+  calls.length = 0;
+  merged.crop = () => {
+    throw Error('裁剪失败');
+  };
+  await assert.rejects(render(), /裁剪失败/);
+  assert.deepEqual(calls, ['close merged', 'close canvas']);
+  assert.equal(app.activeDocument, doc);
+});
+
 test('按标记上传使用直属矢量框的尺寸，预览排除辅助层，空画板仍可更新', async () => {
   const owner = { id: 40, name: '切图', visible: true };
   const group = { id: 41, name: '-s-game_icon', parent: owner, visible: true };

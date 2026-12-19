@@ -332,10 +332,11 @@ test('指定成员的画板通知、草稿共享、去重和收件箱直达', as
       const response = await who.request.get(server.url + '/api/me/design-updates');
       return (await response.json()).filter((item) => item.pluginVersion);
     };
-    const { version } = await (
+    const { version, minVersion } = await (
       await admin.request.get(server.url + '/api/photoshop/plugin')
     ).json();
     assert.ok(version);
+    assert.equal(minVersion, '24.0.0');
     for (const who of accounts) {
       const entries = await messages(who);
       assert.equal(entries.length, 1);
@@ -345,13 +346,23 @@ test('指定成员的画板通知、草稿共享、去重和收件箱直达', as
     const page = await dev.who.newPage();
     await page.goto(server.url);
     await page.locator('.inbox-trigger.has-unread').click();
+    const message = page.locator('.inbox-item').filter({ hasText: `PS 插件 v${version}` });
+    const note = await message.locator('.inbox-note').innerText();
+    assert.match(note, /Photoshop 2023.*预览导出/);
+    assert.match(note, /测试连接/);
+    assert.match(note, /防火墙.*Photoshop\.exe.*出站规则/);
+    assert.ok(note.includes(new URL(server.url).host));
+    assert.match(note, /GameUI-Delivery.*Plug-ins.*启动 Photoshop/);
     await page.getByRole('button', { name: '下载最新版插件' }).click();
     await page.getByRole('dialog').getByText(`v${version}`).waitFor();
+    await page.getByText('Photoshop 2023（24.0）或更高版本').waitFor();
     for (const format of ['zip', 'ccx']) {
-      const [download] = await Promise.all([
-        page.waitForEvent('download'),
-        page.getByRole('link', { name: `下载 ${format.toUpperCase()}` }).click()
-      ]);
+      const link = page.getByRole('link', { name: `下载 ${format.toUpperCase()}` });
+      assert.equal(
+        await link.getAttribute('href'),
+        `/photoshop/GameUI-Delivery.${format}?v=${version}`
+      );
+      const [download] = await Promise.all([page.waitForEvent('download'), link.click()]);
       assert.deepEqual(
         await readFile(await download.path()),
         await readFile(`public/photoshop/GameUI-Delivery.${format}`)

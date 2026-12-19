@@ -32,7 +32,9 @@ export async function openPluginDownload() {
     const title = el('h3', name);
     title.append(el('small', `v${version}`));
     const minimum = minVersion.replace(/\.0$/, '');
-    details.append(title, el('p', `Photoshop ${minimum} 或更高版本`));
+    const requirement =
+      minimum === '24.0' ? 'Photoshop 2023（24.0）或更高版本' : `Photoshop ${minimum} 或更高版本`;
+    details.append(title, el('p', requirement));
     identity.append(mark, details);
 
     function option(format, heading, description) {
@@ -51,7 +53,7 @@ export async function openPluginDownload() {
       option(
         'zip',
         '手动安装',
-        '解压后，将 GameUI-Delivery 文件夹放入 Photoshop 安装目录下的 Plug-ins 文件夹。'
+        '退出 Photoshop，解压 ZIP，将 GameUI-Delivery 文件夹放入安装目录下的 Plug-ins。更新时请替换同名文件夹。'
       ),
       option('ccx', 'Creative Cloud 安装', '双击 CCX 文件，按提示完成安装。'),
       el('p', '安装或更新后，请重启 Photoshop。', 'plugin-restart')

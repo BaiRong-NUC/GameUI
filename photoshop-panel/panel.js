@@ -3,6 +3,8 @@ const { localFileSystem, formats } = require('uxp').storage;
 const { zipSync, strToU8 } = require('./fflate.js');
 const workbench = require('./workbench.js');
 const { planSlices, groupComposite } = require('./selection.js');
+const canRenderPixels =
+  typeof imaging?.getPixels === 'function' && typeof imaging?.putPixels === 'function';
 const control = (id) => document.getElementById(id);
 let lastFullExport;
 let feedbackGeneration = 0;
@@ -252,6 +254,22 @@ async function selectLayers(layers) {
   if (failure) throw Error(failure.message);
 }
 
+async function copyMergedPreview(doc, board, temp) {
+  // 旧版 PS 没有完整的 Imaging API。合并副本保留透明度和画板在原稿中的坐标。
+  app.activeDocument = doc;
+  const merged = await doc.duplicate('GameUI 预览', true);
+  if (!merged || merged.id === doc.id) throw Error('无法创建画板预览副本');
+  try {
+    if (board.left || board.top || merged.width !== temp.width || merged.height !== temp.height)
+      await merged.crop(board);
+    // 只把裁出的像素复制到同尺寸的 sRGB 画布，避免把源稿元数据带进预览 PNG。
+    await merged.duplicateLayers([merged.layers[0]], temp);
+  } finally {
+    await merged.closeWithoutSaving();
+    app.activeDocument = temp;
+  }
+}
+
 async function png(doc, board, entry, layer, file, overlays = [], reveal, outsideLayers) {
   const width = entry.width,
     height = entry.height;
@@ -310,6 +328,8 @@ async function png(doc, board, entry, layer, file, overlays = [], reveal, outsid
           if (failure) throw Error(failure.message);
         }
       }
+    } else if (!canRenderPixels) {
+      await copyMergedPreview(doc, board, temp);
     } else {
       const result = await imaging.getPixels({
         documentID: doc.id,
@@ -484,7 +504,7 @@ async function renderSelection(doc, selected, scope, file, context, options = {}
   const plans = [];
   const full = scope === 'full';
   let cache;
-  if (full && localFileSystem?.getDataFolder) {
+  if (full && canRenderPixels && localFileSystem?.getDataFolder) {
     try {
       cache = await require('./render-cache.js').renderCache(manifest.documentId);
     } catch {
@@ -506,9 +526,11 @@ async function renderSelection(doc, selected, scope, file, context, options = {}
   let documentAngle;
   function globalAngle() {
     // Older hosts can omit this optional document property.
-    return (documentAngle ??= descriptor({ _ref: 'document', _id: doc.id }, 'globalAngle')
-      .then(({ globalAngle }) => globalAngle?._value ?? globalAngle)
-      .catch(() => undefined));
+    if (!documentAngle)
+      documentAngle = descriptor({ _ref: 'document', _id: doc.id }, 'globalAngle')
+        .then(({ globalAngle }) => globalAngle?._value ?? globalAngle)
+        .catch(() => undefined);
+    return documentAngle;
   }
   for (const owner of owners.values()) {
     const wholeBoard = full || selectedIds.has(owner.id);
@@ -558,7 +580,8 @@ async function renderSelection(doc, selected, scope, file, context, options = {}
         const d = await descriptor({ _ref: 'layer', _id: layer.id });
         if (++scanned % 20 === 0) scanProgress();
         if (readSliceGuide(frameOwner, layer, d)) {
-          (board.sliceGuides ??= []).push(layer.id);
+          if (!board.sliceGuides) board.sliceGuides = [];
+          board.sliceGuides.push(layer.id);
           if (layer.visible) guides.set(layer.id, layer);
           continue;
         }

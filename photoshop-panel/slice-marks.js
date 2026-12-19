@@ -371,7 +371,7 @@ function bindSliceMarks(run, ps = require('photoshop'), ui = document) {
   }
 
   function schedule(event) {
-    dirtyAreas ||= event !== 'select';
+    if (event !== 'select') dirtyAreas = true;
     clearTimeout(timer);
     timer = setTimeout(refresh, 100);
   }

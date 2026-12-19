@@ -6,6 +6,18 @@ const packages = new URL('../../public/photoshop/', import.meta.url);
 const zip = new URL('GameUI-Delivery.zip', packages);
 const ccx = new URL('GameUI-Delivery.ccx', packages);
 
+// 信箱会同时展示历史版本，每封通知按发布时的版本取正文。
+export function pluginUpdateNote(version, server) {
+  if (version === '1.12.3')
+    return [
+      '支持 Photoshop 2023（24.0）及以上版本，修复了旧版面板无响应、画板列表无法滚动和预览导出失败的问题。',
+      '登录页新增「测试连接」，无需输入账号密码即可检查工作台连接。连接失败时，插件会自动尝试备用方式。',
+      `本次连接失败由防火墙拦截引起。若浏览器能打开工作台，插件却连不上，请联系管理员检查 Photoshop.exe 的出站规则，允许它通过 TCP 访问 ${server}，再点「测试连接」。`,
+      '更新时请保存设计稿并退出 Photoshop。点击下方「下载最新版插件」，解压 ZIP，用 GameUI-Delivery 文件夹替换 Photoshop 安装目录下 Plug-ins 中的同名文件夹，再启动 Photoshop。'
+    ].join('\n\n');
+  return '请下载新版 GameUI 交付插件，安装后重启 Photoshop。';
+}
+
 function manifest(file, path) {
   const entries = unzipSync(readFileSync(file), { filter: (entry) => entry.name === path });
   return JSON.parse(strFromU8(entries[path]));

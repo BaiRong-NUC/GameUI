@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { chromium } from 'playwright-core';
+import { strFromU8, unzipSync } from 'fflate';
 import sharp from 'sharp';
 import { readDesignScale } from '../server/imports/design-scale.js';
 import { service } from './service.js';
@@ -18,6 +19,81 @@ async function browserPage(t) {
   t.after(() => browser.close());
   return browser.newPage({ viewport: { width: 380, height: 632 } });
 }
+
+test('PS 2023 安装包匿名测试连接，XHR 和 fetch 切换仅重试读请求', async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gameui-connection-'));
+  const studio = service(dir);
+  await studio.start();
+  t.after(async () => {
+    await studio.stop();
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  const account = { name: '美术测试', password: randomUUID() };
+  const setup = await fetch(studio.url + '/api/setup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(account)
+  });
+  assert.ok(setup.ok);
+  const page = await browserPage(t);
+  const pkg = unzipSync(await fs.readFile('public/photoshop/GameUI-Delivery.ccx'));
+  const html = strFromU8(pkg['index.html']).replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
+  const requests = [];
+  let block = 'fetch';
+  await page.route(studio.url + '/**', (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    if (path === '/') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: html });
+    if (!path.startsWith('/api/')) return route.fulfill({ status: 404 });
+    const kind = req.resourceType();
+    requests.push(`${kind} ${req.method()} ${path}`);
+    if (block === kind || block === 'both') return route.abort('connectionfailed');
+    return route.continue();
+  });
+  await page.goto(studio.url);
+  await page.addStyleTag({ content: strFromU8(pkg['panel.css']) });
+  await page.evaluate(() => {
+    window.module = { exports: {} };
+    const secureStorage = { async getItem() {}, async setItem() {}, async removeItem() {} };
+    window.require = (name) => {
+      if (name === 'uxp') return { host: { version: '24.0.0' }, storage: { secureStorage } };
+      if (name === './workspace-watch.js') return () => () => {};
+      return { app: { documents: [] } };
+    };
+  });
+  await page.addScriptTag({ content: strFromU8(pkg['workbench.js']) });
+  await page.locator('#server').fill(new URL(studio.url).host);
+  await page.locator('#account').fill(account.name);
+  await page.locator('#password').fill(account.password);
+  const status = page.locator('#status');
+  await page.locator('#test-connection').click();
+  await status.filter({ hasText: /已连接.*XHR/ }).waitFor();
+  assert.deepEqual(requests.splice(0), ['xhr GET /api/session']);
+  block = 'both';
+  await page.locator('#login').click();
+  await status.filter({ hasText: /PS 24.*无法连接.*XHR.*fetch/ }).waitFor();
+  assert.deepEqual(requests.splice(0), ['xhr GET /api/session', 'fetch GET /api/session']);
+  block = 'xhr';
+  await page.locator('#password').fill('错误密码');
+  await page.locator('#login').click();
+  await status.filter({ hasText: '账号或密码有误' }).waitFor();
+  assert.deepEqual(requests.splice(0), [
+    'xhr GET /api/session',
+    'fetch GET /api/session',
+    'fetch POST /api/photoshop/login'
+  ]);
+  block = 'fetch';
+  await page.locator('#password').fill(account.password);
+  await page.locator('#login').click();
+  await page.locator('#delivery').waitFor();
+  await status.filter({ hasText: '当前账号没有可上传的项目' }).waitFor();
+  assert.deepEqual(requests, [
+    'xhr GET /api/session',
+    'xhr POST /api/photoshop/login',
+    'xhr GET /api/session',
+    'xhr GET /api/projects'
+  ]);
+});
 
 test('面板的新建、搜索和选择分开生效，工作台删除的分组在打开、停留、确认和上传时同步', async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gameui-picker-'));
@@ -188,6 +264,40 @@ test('PS 删除核对框展示缩略图与曾用名，并按勾选的同名画�
   );
   await dialog.getByRole('button', { name: '移除选中的 1 张' }).click();
   assert.deepEqual(await page.evaluate(() => window.selection), [19]);
+});
+
+test('PS 2023 无 ResizeObserver 和指针捕获时仍可滚动选择画板并上传', async (t) => {
+  const page = await browserPage(t);
+  const html = await fs.readFile('photoshop-panel/index.html', 'utf8');
+  await page.setContent(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, ''));
+  await page.addStyleTag({ path: 'photoshop-panel/panel.css' });
+  await page.evaluate(() => {
+    window.module = { exports: {} };
+    window.ResizeObserver = undefined;
+    document.getElementById('board-scrollbar').setPointerCapture = undefined;
+    document.getElementById('connection').style.display = 'none';
+    document.getElementById('delivery').style.display = 'flex';
+  });
+  await page.addScriptTag({ path: 'photoshop-panel/upload-options.js' });
+  await page.evaluate(() => {
+    const artboards = Array.from({ length: 24 }, (_, id) => ({ id: id + 1, name: `板${id + 1}` }));
+    const doc = { id: 10, artboards };
+    window.cleanup = window.module.exports.installUploadOptions({
+      app: { documents: [doc], activeDocument: doc },
+      canUpload: () => true,
+      onUpload: (options) => {
+        window.uploaded = options.boardIds;
+      }
+    });
+  });
+  const list = page.locator('#board-list');
+  assert.equal(await list.evaluate((el) => getComputedStyle(el).right), '0px');
+  assert.equal(await page.locator('#board-scrollbar').isVisible(), false);
+  await list.getByRole('checkbox', { name: '板24' }).click();
+  assert.ok((await list.evaluate((el) => el.scrollTop)) > 0);
+  await page.locator('#board-upload').click();
+  assert.deepEqual(await page.evaluate(() => window.uploaded), [24]);
+  await page.evaluate(() => window.cleanup());
 });
 
 test('面板从 PS 画板 ID 构造上传选项，无画板文档使用完整范围', async (t) => {
