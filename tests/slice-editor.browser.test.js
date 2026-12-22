@@ -142,8 +142,10 @@ test('图标画布透明扩边、中心点和版本导出', async (t) => {
     await (await ctx.request.get(`/api/releases/${draft}/boards/${board.id}/unity.zip`)).body()
   );
   const [element] = JSON.parse(Buffer.from(zip['manifest.json'])).elements;
+  assert.deepEqual(element.rectTransform.anchorMin, { x: 0.5, y: 0.5 });
+  assert.deepEqual(element.rectTransform.anchorMax, { x: 0.5, y: 0.5 });
   assert.deepEqual(element.rectTransform.pivot, { x: 55 / 300, y: 1 - 125 / 400 });
-  assert.deepEqual(element.rectTransform.anchoredPosition, { x: 30, y: -50 });
+  assert.deepEqual(element.rectTransform.anchoredPosition, { x: -95, y: 75 });
   assert.deepEqual(Buffer.from(zip[element.sprite]), bytes);
   const bundle = unzipSync(
     await (await ctx.request.get(`/api/releases/${draft}/slices.zip`)).body()

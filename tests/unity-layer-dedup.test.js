@@ -128,8 +128,14 @@ test('Unity ZIP 在原图层顺序中使用同画板 PS 叶层的独立 PNG', as
       elements.map((e) => e.sprite).sort()
     );
     for (const e of elements) {
-      assert.deepEqual(e.rectTransform.anchoredPosition, { x: e.x, y: 0 - e.y });
-      assert.deepEqual(e.rectTransform.sizeDelta, { x: e.width, y: e.height });
+      const { anchorMin, anchorMax, pivot, anchoredPosition, sizeDelta } = e.rectTransform;
+      assert.deepEqual(anchorMin, { x: 0.5, y: 0.5 });
+      assert.deepEqual(anchorMax, { x: 0.5, y: 0.5 });
+      assert.deepEqual(pivot, { x: 0.5, y: 0.5 });
+      assert.deepEqual(sizeDelta, { x: e.width, y: e.height });
+      // Recover the top-left pixel of the exported rectangle from Unity's centered coordinates.
+      assert.equal(board.width / 2 + anchoredPosition.x - sizeDelta.x / 2, e.x);
+      assert.equal(board.height / 2 - anchoredPosition.y - sizeDelta.y / 2, e.y);
       if (e.spriteKind === 'independent') {
         const source = items.find(
           (i) => i.id === e.id && i.kind === 'slice' && i.board === board.key
@@ -166,7 +172,7 @@ test('Unity ZIP 在原图层顺序中使用同画板 PS 叶层的独立 PNG', as
       ['composite-crop', 201],
       ['composite-crop', 99]
     ]);
-    assert.deepEqual(elements[2].rectTransform.anchoredPosition, { x: 4, y: -6 });
+    assert.deepEqual(elements[2].rectTransform.anchoredPosition, { x: -8, y: 4 });
     assert.deepEqual(elements[2].rectTransform.sizeDelta, { x: 8, y: 4 });
   });
   await t.test('画板 B 的 #100 独立于 A，同名同位置的 #101 仅在 B 配对', async () => {

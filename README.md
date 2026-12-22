@@ -264,7 +264,7 @@ PS 2023 的画板列表使用原生滚动条。缺少完整像素读写接口时
 
 Unity ZIP 包含 `manifest.json`、画板参考图和 `slices/` 下的 PNG。研发导出的参考图为 `preview.webp`，长边最多 1680 px。可下载的切图保留原始 PNG，其他可见图层使用预览图裁片，隐藏图层仅供预览。管理员和美术导出的参考图为 `design.png`。
 
-以 `canvas` 中的原画板尺寸作为参考分辨率，按 `elements[].rectTransform` 创建 Canvas 子节点。锚点在左上角，轴心和位置已计入切图中心点。普通切图包中的素材放在 `assets/`，由研发安排位置。
+以 `canvas` 中的原画板尺寸作为参考分辨率，按 `elements[].rectTransform` 创建 Canvas 子节点。`anchorMin` 和 `anchorMax` 均为 `(0.5, 0.5)`。`pivot` 默认为 `(0.5, 0.5)`，手动设置过中心点的切图使用自定义轴心。`anchoredPosition` 表示轴心相对画板中心的偏移，X 向右、Y 向上。普通切图包中的素材放在 `assets/`，由研发安排位置。
 
 同一画板中，图层和切图的 PS 图层 ID 匹配时只导出一个节点，优先采用独立 PNG 的范围。缺少独立 PNG 时可使用合成图裁片。依赖背景的效果可参考 `compositeSprite`。仓库提供布局数据，Unity 场景创建、字体、材质和组件映射由项目端完成。
 

@@ -113,8 +113,13 @@ export async function checkCorrections({
     }
     assert.equal(new Set(manifest.elements.map((e) => e.id)).size, manifest.elements.length);
     for (const e of manifest.elements) {
-      assert.deepEqual(e.rectTransform.pivot, { x: 0, y: 1 });
-      assert.equal(e.rectTransform.anchoredPosition.y, 0 - e.y);
+      assert.deepEqual(e.rectTransform.anchorMin, { x: 0.5, y: 0.5 });
+      assert.deepEqual(e.rectTransform.anchorMax, { x: 0.5, y: 0.5 });
+      assert.deepEqual(e.rectTransform.pivot, { x: 0.5, y: 0.5 });
+      assert.deepEqual(e.rectTransform.anchoredPosition, {
+        x: e.x + (e.width - b.width) / 2,
+        y: (b.height - e.height) / 2 - e.y
+      });
       assert.ok(zip[e.sprite]);
     }
     if (rid === packed.id) {

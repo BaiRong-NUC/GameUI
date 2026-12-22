@@ -7,19 +7,22 @@ import { boardFrom } from './packs.js';
 import { fillLegacyBoardFrames } from './partial-boards.js';
 import { reject } from '../infra/storage.js';
 
-// Legacy Unity handoff: direct Canvas children, top-left anchors and pixel coordinates.
-function element(item, id, kind) {
-  const center = item.center ?? { x: 0, y: 0 };
+// Board rectangles and slice centers use top-left pixels. Unity measures from the Canvas center, Y up.
+function element(board, item, id, kind) {
+  const center = item.center ?? { x: item.width / 2, y: item.height / 2 };
   return {
     ...item,
     id,
     sprite: `slices/${kind}_${id}.png`,
     spriteKind: kind,
     rectTransform: {
-      anchorMin: { x: 0, y: 1 },
-      anchorMax: { x: 0, y: 1 },
+      anchorMin: { x: 0.5, y: 0.5 },
+      anchorMax: { x: 0.5, y: 0.5 },
       pivot: { x: center.x / item.width, y: 1 - center.y / item.height },
-      anchoredPosition: { x: item.x + center.x, y: -(item.y + center.y) },
+      anchoredPosition: {
+        x: item.x + center.x - board.width / 2,
+        y: board.height / 2 - (item.y + center.y)
+      },
       sizeDelta: { x: item.width, y: item.height }
     }
   };
@@ -84,13 +87,13 @@ export function installUnity(app, s, c) {
         if (slice) {
           unmatchedSlices.delete(slice.key);
           // Keep the layer's slot and metadata, but use the PNG's (possibly padded) rectangle.
-          return element({ ...layer, ...slice, hidden: false }, slice.id, 'independent');
+          return element(board, { ...layer, ...slice, hidden: false }, slice.id, 'independent');
         }
-        return element(layer, lastSliceId + index + 1, cropKind);
+        return element(board, layer, lastSliceId + index + 1, cropKind);
       });
     const standalone = slices
       .filter((s) => unmatchedSlices.has(s.key))
-      .map((s) => element({ ...s, hidden: false }, s.id, 'independent'));
+      .map((s) => element(board, { ...s, hidden: false }, s.id, 'independent'));
     const assets = [];
     for (const pack of board.packs ?? []) {
       const files = JSON.parse(s.one('SELECT files FROM board_packs WHERE id=?', pack.id).files);
@@ -103,7 +106,8 @@ export function installUnity(app, s, c) {
       versionId: board.version,
       canvas: { width: board.width, height: board.height },
       design,
-      coordinateSystem: 'top-left pixels; Unity top-left anchors, per-element pivots',
+      coordinateSystem:
+        'Top-left pixel bounds. Unity anchors at canvas center, Y up, pivots centered by default.',
       elements: [...standalone, ...layers],
       assets: assets.map(({ hash, ...info }) => info)
     };
@@ -140,7 +144,10 @@ export function installUnity(app, s, c) {
     write(
       'README.txt',
       strToU8(
-        'Canvas 使用 manifest.canvas 的参考分辨率。元素是画板直接子级，锚点为左上角 (0,1)，轴心与位置取各元素的 rectTransform.pivot 和 anchoredPosition。independent 为独立切图，composite-crop 从画板合成图裁出，preview-crop 从画板预览图裁出。普通切图包在 assets 中，缺少布局坐标。字体与材质需在 Unity 内映射。' +
+        'Canvas 使用 manifest.canvas 的参考分辨率。按 elements[].rectTransform 创建画板的直接子节点。\n' +
+          'anchorMin 和 anchorMax 均为 (0.5, 0.5)。pivot 默认为 (0.5, 0.5)，自定义切图中心点会作为轴心。\n' +
+          'anchoredPosition 是轴心相对画板中心的偏移，X 向右、Y 向上。sizeDelta 为元素宽高。\n' +
+          'independent 为独立切图，composite-crop 从画板合成图裁出，preview-crop 从画板预览图裁出。普通切图包在 assets 中，缺少布局坐标。字体与材质需在 Unity 内映射。' +
           (manifest.compositeSprite
             ? `\n要显示含特殊效果的整张画板，将 ${manifest.compositeSprite} 设为单个 Image 的 Sprite，并设为画板尺寸。`
             : '')
