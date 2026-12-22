@@ -27,7 +27,7 @@ function notificationMessage(item) {
   body.append(meta);
   if (comment) {
     body.append(el('p', item.note, 'inbox-comment-text'));
-  } else if (item.pluginVersion) {
+  } else if (item.workspaceUpdate || item.pluginVersion) {
     body.append(el('h3', item.title), el('p', item.note, 'inbox-note'));
   } else {
     const title = item.board
@@ -57,7 +57,7 @@ function notificationCard(item, dismiss) {
     if (comment) link.classList.add('inbox-comment-link');
     link.href = `?${params}`;
     actions.append(link);
-  } else actions.append(el('small', '当前无法查看此设计', 'muted'));
+  } else if (!item.workspaceUpdate) actions.append(el('small', '当前无法查看此设计', 'muted'));
   const remove = button('删除通知', () => dismiss(item), 'inbox-dismiss');
   remove.dataset.dismissJob = item.job;
   actions.append(remove);

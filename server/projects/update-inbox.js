@@ -1,8 +1,22 @@
 import { reject } from '../infra/storage.js';
 import { installPluginUpdates, pluginUpdateNote } from './plugin-updates.js';
 
+const workspaceRecipients = ['plugin_recipients', 'workspace_recipients'];
+const inboxRecipients = ['design_recipients', ...workspaceRecipients];
+
 export function installUpdateInbox(app, s, access) {
   installPluginUpdates(app, s);
+  s.run(`CREATE TABLE IF NOT EXISTS workspace_updates(
+    job TEXT PRIMARY KEY NOT NULL CHECK(job GLOB 'workspace:?*'),
+    title TEXT NOT NULL, note TEXT NOT NULL, created TEXT NOT NULL)`);
+  s.run(`CREATE TABLE IF NOT EXISTS workspace_recipients(uid INTEGER REFERENCES users ON DELETE CASCADE,
+    job TEXT REFERENCES workspace_updates ON DELETE CASCADE, isRead INTEGER NOT NULL DEFAULT 0,
+    dismissed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(uid,job))`);
+  // Only a newly published announcement delivers mail. Restarts and retries keep each user's state.
+  s.run(`CREATE TRIGGER IF NOT EXISTS deliver_workspace_update AFTER INSERT ON workspace_updates
+    BEGIN
+      INSERT INTO workspace_recipients(uid,job) SELECT id,NEW.job FROM users WHERE removed=0;
+    END`);
   s.run(`CREATE TABLE IF NOT EXISTS design_updates(job TEXT PRIMARY KEY, sender INTEGER NOT NULL,
     release INTEGER NOT NULL REFERENCES releases ON DELETE CASCADE, created TEXT NOT NULL)`);
   s.run(`CREATE TABLE IF NOT EXISTS design_recipients(job TEXT REFERENCES design_updates ON DELETE CASCADE,
@@ -112,26 +126,38 @@ export function installUpdateInbox(app, s, access) {
       )
       .map((item) => ({
         ...item,
+        title: `PS 插件 v${item.pluginVersion} 已发布`,
+        note: pluginUpdateNote(item.pluginVersion, req.get('host'))
+      }));
+    const updates = s
+      .all(
+        `SELECT job,title,note,created,isRead FROM workspace_recipients
+         JOIN workspace_updates USING(job) WHERE uid=? AND dismissed=0`,
+        req.user.id
+      )
+      .concat(plugins)
+      .map((item) => ({
+        ...item,
+        workspaceUpdate: true,
         isRead: Boolean(item.isRead),
         category: 'updates',
         sender: 'GameUI Studio',
         senderId: 0,
         project: '工作台',
-        pid: 0,
-        title: `PS 插件 v${item.pluginVersion} 已发布`,
-        note: pluginUpdateNote(item.pluginVersion, req.get('host'))
+        pid: 0
       }));
-    const items = deliveries(req.user).concat(plugins);
+    const items = deliveries(req.user).concat(updates);
     items.sort((a, b) => b.created.localeCompare(a.created));
     res.set('Cache-Control', 'private, no-store').json(items);
   });
   app.get('/api/me/inbox-counts', (req, res) => {
     const counts = { comments: 0, updates: 0 };
     for (const item of deliveries(req.user, true)) counts[item.category]++;
-    counts.updates += s.one(
-      'SELECT count(*) n FROM plugin_recipients WHERE uid=? AND isRead=0 AND dismissed=0',
-      req.user.id
-    ).n;
+    for (const table of workspaceRecipients)
+      counts.updates += s.one(
+        `SELECT count(*) n FROM ${table} WHERE uid=? AND isRead=0 AND dismissed=0`,
+        req.user.id
+      ).n;
     if (req.user.admin)
       counts.requests = s.one(`SELECT count(*) n FROM name_requests r JOIN users u ON u.id=r.uid
       WHERE r.status='pending' AND u.removed=0`).n;
@@ -146,7 +172,7 @@ export function installUpdateInbox(app, s, access) {
     )
       reject(400, '请选择要标为已读的通知');
     s.transaction(() => {
-      for (const table of ['design_recipients', 'plugin_recipients'])
+      for (const table of inboxRecipients)
         s.run(
           `UPDATE ${table} SET isRead=1 WHERE uid=? AND isRead=0 AND dismissed=0
           AND job IN (SELECT value FROM json_each(?))`,
@@ -157,12 +183,14 @@ export function installUpdateInbox(app, s, access) {
     res.json({ ok: true });
   });
   app.delete('/api/me/design-updates/:job', (req, res) => {
-    const table = req.params.job.startsWith('plugin:') ? 'plugin_recipients' : 'design_recipients';
-    s.run(
-      `UPDATE ${table} SET dismissed=1 WHERE uid=? AND job=? AND dismissed=0`,
-      req.user.id,
-      req.params.job
-    );
+    s.transaction(() => {
+      for (const table of inboxRecipients)
+        s.run(
+          `UPDATE ${table} SET dismissed=1 WHERE uid=? AND job=? AND dismissed=0`,
+          req.user.id,
+          req.params.job
+        );
+    });
     res.json({ ok: true });
   });
 }

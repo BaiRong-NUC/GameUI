@@ -381,4 +381,53 @@ test('指定成员的画板通知、草稿共享、去重和收件箱直达', as
     assert.equal((await messages(viewer.who)).length, 1);
     assert.equal((await messages(viewer.who))[0].isRead, false);
   });
+
+  await t.test('工作台公告跨项目送达启用账号，实时提示且重发保留已读和删除状态', async () => {
+    const job = 'workspace:unity-center';
+    const title = 'Unity 布局已改用居中锚点';
+    const note = '锚点居中后，图层在画板上的位置和尺寸保持一致。';
+    const messages = async (who) => {
+      const response = await who.request.get(server.url + '/api/me/design-updates');
+      return (await response.json()).filter((item) => item.job === job);
+    };
+    const page = await dev.who.newPage();
+    await page.goto(server.url);
+    await page.locator('.inbox-trigger:not(.has-unread)').waitFor();
+    const db = new DatabaseSync(path.join(data.path, 'studio.sqlite'));
+    try {
+      db.prepare('UPDATE users SET removed=1 WHERE id=?').run(viewer.id);
+      const publish = () =>
+        db
+          .prepare(
+            `INSERT INTO workspace_updates(job,title,note,created) VALUES(?,?,?,?)
+             ON CONFLICT(job) DO NOTHING`
+          )
+          .run(job, title, note, new Date().toISOString());
+      assert.equal(publish().changes, 1);
+      const recipients = db.prepare('SELECT uid FROM workspace_recipients WHERE job=?').all(job);
+      assert.equal(recipients.length, 4);
+      assert.ok(!recipients.some(({ uid }) => uid === viewer.id));
+      for (const who of [admin, artist.who, dev.who, outsider.who]) {
+        const entries = await messages(who);
+        assert.equal(entries.length, 1);
+        assert.equal(entries[0].isRead, false);
+      }
+      await page.locator('.inbox-trigger.has-unread').click();
+      const card = page.locator('.inbox-item').filter({ hasText: title });
+      assert.equal(await card.locator('h3').innerText(), title);
+      assert.equal(await card.locator('.inbox-note').innerText(), note);
+      assert.equal(await card.locator('.inbox-actions').innerText(), '删除通知');
+      await page.locator('.inbox-trigger.has-unread').waitFor({ state: 'detached' });
+      assert.equal((await messages(dev.who))[0].isRead, true);
+      await card.getByRole('button', { name: '删除通知' }).click();
+      await page.getByRole('button', { name: '确认删除' }).click();
+      await card.waitFor({ state: 'detached' });
+      assert.equal(publish().changes, 0);
+      assert.deepEqual(await messages(dev.who), []);
+      assert.equal((await messages(artist.who))[0].isRead, false);
+    } finally {
+      db.close();
+      await page.close();
+    }
+  });
 });

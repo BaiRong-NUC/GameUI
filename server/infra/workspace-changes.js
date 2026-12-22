@@ -30,6 +30,7 @@ export function installWorkspaceChanges(app, store) {
     ['import_jobs', 'jobs', 'SELECT entry.uid'],
     ['design_recipients', 'inbox', 'SELECT entry.uid'],
     ['plugin_recipients', 'inbox', 'SELECT entry.uid'],
+    ['workspace_recipients', 'inbox', 'SELECT entry.uid'],
     ['name_requests', 'requests', 'SELECT 0']
   ];
   store.transaction(() => {
