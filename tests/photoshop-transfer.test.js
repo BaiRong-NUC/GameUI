@@ -10,6 +10,23 @@ import { request as httpRequest } from 'node:http';
 import { PassThrough } from 'node:stream';
 import { finished } from 'node:stream/promises';
 import { receiveUpload } from '../server/imports/upload.js';
+import { assetDownloadPath } from '../public/shared/delivery-slices.js';
+
+test('仅还原与 PS 图层名和编号对应的切图路径', () => {
+  const pathFor = (name, path, key = '7') =>
+    assetDownloadPath({ kind: 'slice', marked: true, name, path, key });
+  assert.equal(pathFor('图标_7', '10/图标_7_7.png'), '10/图标_7.png');
+  assert.equal(pathFor('图标', '自定义/封面_7.png'), '自定义/封面_7.png');
+  assert.equal(pathFor('图标', '10/图标_8.png'), '10/图标_8.png');
+  assert.equal(pathFor('图标', '10/-h-图标_7.png'), '10/图标.png');
+  assert.equal(pathFor('a/b:1', '10/a_b_1_7.png'), '10/a_b_1.png');
+  assert.equal(pathFor('A.png', '10/A.png_7.png'), '10/A.png');
+  assert.equal(pathFor('CON', '10/CON_7.png'), '10/_CON.png');
+  const key = 'auto-' + 'a'.repeat(32);
+  assert.equal(pathFor('星星', `image/星星_${key}.png`, key), 'image/星星.png');
+  const long = 'a'.repeat(70);
+  assert.equal(pathFor(long + '_4', `10/${long}_7.png`), `10/${long}_4.png`);
+});
 
 async function pluginModule(file, modules = {}) {
   const module = { exports: {} };
@@ -366,6 +383,75 @@ test('Photoshop 选区直接投递支持无画板文档，追加时保留未选�
     );
   }
   assert.equal((await fetch(zipUrl + '?ids=' + slices[0].id, { headers: { cookie } })).status, 404);
+  await t.test('网站下载按 PS 原名取件，同名切图分目录，保留名称中的数字和倍率', async () => {
+    function named(id, name) {
+      return { ...slice(id, name), file: `slices/image/${name}_${id}.png`, marked: true };
+    }
+    const chest = 'img_event_chest_blue';
+    const delivery = await deliver(
+      [
+        named(16856, chest),
+        named(18009, chest),
+        named(18017, 'treetop_img_skyclound_5'),
+        named(18014, 'treetop_img_sky'),
+        { ...named(18015, 'treetop_img_sky'), hidden: true },
+        { ...slice(7, 'icon_7'), file: 'slices/image/icon_7.png' }
+      ],
+      { documentName: '树顶宝藏' },
+      'layers',
+      false
+    );
+    const route = `/releases/${delivery.id}`;
+    const items = (await api(route)).items.filter((i) => i.kind === 'slice');
+    const first = items.find((i) => i.key === '16856');
+    const file = await fetch(`${server.url}/api${route}/assets/${first.id}/file`, {
+      headers: { cookie }
+    });
+    assert.equal(file.headers.get('content-disposition'), `attachment; filename=${chest}.png`);
+    assert.deepEqual(Buffer.from(await file.arrayBuffer()), png);
+    async function bundle(query = '', release = delivery.id) {
+      const res = await fetch(`${server.url}/api/releases/${release}/slices.zip${query}`, {
+        headers: { cookie }
+      });
+      assert.equal(res.status, 200);
+      return unzipSync(new Uint8Array(await res.arrayBuffer()));
+    }
+    const full = await bundle();
+    assert.deepEqual(Object.keys(full).sort(), [
+      'image/icon_7.png',
+      `image/layer-16856/${chest}.png`,
+      `image/layer-18009/${chest}.png`,
+      'image/treetop_img_sky.png',
+      'image/treetop_img_skyclound_5.png'
+    ]);
+    assert.deepEqual(Object.keys(await bundle(`?ids=${first.id}`)), [`image/${chest}.png`]);
+    const ios = await bundle(`?ids=${first.id}&format=png&platform=ios&scales=1,2,3`);
+    assert.deepEqual(Object.keys(ios), [
+      `ios/image/${chest}.png`,
+      `ios/image/${chest}@2x.png`,
+      `ios/image/${chest}@3x.png`
+    ]);
+    const android = await bundle('?format=webp&platform=android&scales=1.5');
+    assert.ok(android[`drawable-hdpi/image/layer-16856/${chest}.webp`]);
+    assert.ok(android[`drawable-hdpi/image/layer-18009/${chest}.webp`]);
+    assert.equal(Object.keys(android).length, 5);
+
+    const variants = await deliver(
+      [
+        named(11, 'icon'),
+        named(12, 'Icon@2x'),
+        { ...slice(13, '备用'), file: 'slices/image/layer-11/icon@2x.png' }
+      ],
+      { documentName: '倍率冲突' },
+      'layers',
+      false
+    );
+    const web = await bundle('?format=png&platform=web&scales=1,2', variants.id);
+    assert.equal(Object.keys(web).length, 6);
+    assert.ok(web['web/image/layer-11-2/icon@2x.png']);
+    assert.ok(web['web/image/layer-12/Icon@2x.png']);
+    assert.ok(web['web/image/layer-11/icon@2x.png']);
+  });
   const layerInfo = (layerId, name, type, parentId, depth) => ({
     layerId,
     name,

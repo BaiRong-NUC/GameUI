@@ -28,7 +28,7 @@ async function synthetic() {
     for (let j = 0; j < 2; j++) {
       const layerId = 100 + i * 10 + j,
         name = '图标 ' + layerId,
-        file = `slices/${id}/${layerId}.png`;
+        file = `slices/${id}/${name}_${layerId}.png`;
       entries[file] = await sharp({
         create: { width: 20, height: 20, channels: 4, background: '#efd185' }
       })

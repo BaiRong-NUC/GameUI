@@ -1,5 +1,6 @@
 ﻿import { api, el, button, select, image, notice } from '../shared/ui.js';
 import { assetUrl, kindName, archiveBoard, archivePreview } from '../assets/asset-info.js';
+import { assetDownloadPath } from '../shared/delivery-slices.js';
 
 const labels = { all: '全部变化', added: '新增', changed: '修改', removed: '删除' };
 function badge(status) {
@@ -115,7 +116,8 @@ function previews(oldRelease, release, pair, markers = []) {
           'muted'
         )
       );
-    if (item) card.append(el('small', `素材 V${item.number} · ${item.path}`, 'diff-path'));
+    if (item)
+      card.append(el('small', `素材 V${item.number} · ${assetDownloadPath(item)}`, 'diff-path'));
     grid.append(card);
   }
   return grid;

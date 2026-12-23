@@ -1,4 +1,5 @@
 import { button, el } from '../shared/ui.js';
+import { assetDownloadPath } from '../shared/delivery-slices.js';
 
 import { paneDivider } from './pane-divider.js';
 import { effectPanel } from './layer-effects.js';
@@ -205,7 +206,7 @@ export function layerInspector(
       ['字体', layer.font],
       ['字号', layer.fontSize && measure.font(layer.fontSize)],
       ['颜色', layer.color],
-      ['路径', layer.path]
+      ['路径', assetDownloadPath(layer)]
     ]) {
       if (!value) continue;
       const cell = el('dd', value);

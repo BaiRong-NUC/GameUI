@@ -2,7 +2,7 @@ import { signature } from '../identity/signature.js';
 import { apiUrl, api, el, button, link, modal, time, image, select } from '../shared/ui.js';
 import { assetUrl, standaloneImage, archiveBoard, archivePreview } from './asset-info.js';
 import { boardPacks } from '../releases/packs.js';
-import { canDownloadSlices, deliverySlices } from '../shared/delivery-slices.js';
+import { assetDownloadPath, canDownloadSlices, deliverySlices } from '../shared/delivery-slices.js';
 
 function assetCard(row, item, permissions, change, onPick, openSlice, picked = false) {
   const slice = item.kind === 'slice';
@@ -27,7 +27,8 @@ function assetCard(row, item, permissions, change, onPick, openSlice, picked = f
   info.append(el('h3', item.name), meta);
   if (slice)
     info.append(el('small', `${item.width} × ${item.height} px · 图层 #${item.key}`, 'muted'));
-  if (item.path !== item.name) info.append(el('small', item.path, 'mono'));
+  const downloadPath = assetDownloadPath(item);
+  if (downloadPath !== item.name) info.append(el('small', downloadPath, 'mono'));
   const tools = el('div', null, 'asset-tools');
   const editable = slice ? item : standaloneImage(row);
   if (editable && openSlice) tools.append(button('编辑切图', () => openSlice(editable)));
@@ -105,7 +106,9 @@ export function assetView(parent, row, boards, permissions, versionPicker, openS
   const searchable = new Map(
     slices.map((item) => [
       item.id,
-      `${item.name} ${item.path} #${item.key} ${boardNames.get(item.board)}`.toLowerCase()
+      [item.name, assetDownloadPath(item), item.path, `#${item.key}`, boardNames.get(item.board)]
+        .join(' ')
+        .toLowerCase()
     ])
   );
   let query = '';
@@ -209,7 +212,7 @@ export async function history(row, i, permissions) {
       el('small', time(v.created))
     );
     const info = el('div');
-    info.append(el('p', v.note), el('p', v.path, 'mono'));
+    info.append(el('p', v.note), el('p', v.downloadPath ?? v.path, 'mono'));
     const downloadRelease =
       i.kind === 'slice' ? v.downloadRelease : permissions.includes('source') && v.release;
     if (downloadRelease) info.append(link('下载此版本', assetUrl(downloadRelease, i.id, 'file')));

@@ -219,10 +219,20 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
         .toString()
         .replace(/^\uFEFF/, '')
     ).artboards;
-    const slices = number === 2 ? [boards[0].slices[0]] : boards.flatMap((board) => board.slices);
+    const all = boards.flatMap((board) =>
+      board.slices.map((slice) => ({ ...slice, downloadPath: `${board.id}/${slice.name}.png` }))
+    );
+    const slices = number === 2 ? all.slice(0, 1) : all;
     assert.equal(await dev.locator('.asset-grid .asset-card').count(), slices.length);
     assert.equal(await dev.locator('.asset-grid input:checked').count(), 0);
     if (number === 2) {
+      const [slice] = slices;
+      assert.equal(await dev.locator('.asset-grid .mono').innerText(), slice.downloadPath);
+      const [single] = await Promise.all([
+        dev.waitForEvent('download'),
+        dev.locator('.asset-grid').getByRole('link', { name: '下载', exact: true }).click()
+      ]);
+      assert.equal(single.suggestedFilename(), `${slice.name}.png`);
       await dev.locator('.asset-grid').getByRole('button', { name: '版本记录' }).click();
       const records = dev.getByRole('dialog').locator('.asset-history-row');
       await records.first().waitFor();
@@ -230,6 +240,7 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
       const previews = [];
       for (const [index, version] of [2, 1].entries()) {
         const record = records.nth(index);
+        assert.equal(await record.locator('.mono').innerText(), slice.downloadPath);
         const preview = record.getByRole('img', { name: new RegExp(`V${version} 预览$`) });
         await preview.evaluate((img) => img.decode());
         const download = record.getByRole('link', { name: '下载此版本' });
@@ -249,12 +260,8 @@ test('真实浏览器 · 管理员邀请、美术发布、研发对比和取件'
     ]);
     const actual = unzipSync(fs.readFileSync(await exported.path()));
     assert.equal(Object.keys(actual).length, slices.length);
-    for (const slice of slices) {
-      assert.deepEqual(
-        actual[slice.file.replace(/^slices\//, '')],
-        expected[manifest.slice(0, -13) + slice.file]
-      );
-    }
+    for (const slice of slices)
+      assert.deepEqual(actual[slice.downloadPath], expected[manifest.slice(0, -13) + slice.file]);
   }
   await click(dev, '返回最新版 V2');
   await dev.getByText(/当前最新版 V2/).waitFor();

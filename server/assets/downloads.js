@@ -3,7 +3,11 @@ import { matchExtension, storedExtensions } from '../imports/source-name.js';
 import { reject } from '../infra/storage.js';
 import { itemFor } from '../releases/catalog.js';
 import { fillLegacyBoardFrames } from '../releases/partial-boards.js';
-import { canDownloadSlices, deliverySlices } from '../../public/shared/delivery-slices.js';
+import {
+  assetDownloadPath,
+  canDownloadSlices,
+  deliverySlices
+} from '../../public/shared/delivery-slices.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { imagePreview, openImage } from '../infra/image.js';
@@ -19,6 +23,28 @@ const pngOptions = new Map([
   ['standard', { compressionLevel: 6 }],
   ['small', { compressionLevel: 9 }]
 ]);
+
+// Resolve collisions after filtering and applying platform suffixes. A single
+// selection always gets the original filename, even if another layer shares it.
+function separateDuplicatePaths(entries) {
+  const pathKey = (name) => name.normalize().toLowerCase();
+  const groups = Map.groupBy(entries, (entry) => pathKey(entry.name));
+  const used = new Set(groups.keys());
+  for (const group of groups.values()) {
+    if (group.length === 1) continue;
+    for (const entry of group) {
+      const { dir, base } = path.posix.parse(entry.name);
+      const { key, id } = entry.item;
+      const folder = `layer-${/^\d+$/.test(key) ? key : id}`;
+      let candidate = path.posix.join(dir, folder, base);
+      // A custom delivery can already contain a directory with this name.
+      for (let n = 2; used.has(pathKey(candidate)); n++)
+        candidate = path.posix.join(dir, `${folder}-${n}`, base);
+      used.add(pathKey(candidate));
+      entry.name = candidate;
+    }
+  }
+}
 
 async function* encodeSlice(file, width, height, format, compression) {
   const image = openImage(file).resize(width, height, { fit: 'fill' });
@@ -84,7 +110,7 @@ export function installAssetDownloads(app, s, c) {
     }
     const hash = c.hash(item),
       file = s.blob(hash);
-    let name = path.basename(item.path);
+    let name = path.basename(assetDownloadPath(item));
     if (item.kind === 'source') {
       const info = s.sources.info(hash);
       if (info) {
@@ -149,19 +175,33 @@ export function installAssetDownloads(app, s, c) {
         1;
       return [item.width, item.height].map((n) => Math.max(1, Math.round((n * scale) / factor)));
     }
-    if (configured)
-      for (const item of slices)
-        for (const scale of scales) {
-          const [w, h] = dimensions(item, scale);
-          if (
-            !Number.isSafeInteger(w * h) ||
-            w * h > 64000000 ||
-            (format === 'webp' && Math.max(w, h) > 16383) ||
-            (format === 'avif' && Math.max(w, h) > 16384) ||
-            (format === 'jpg' && Math.max(w, h) > 65500)
-          )
-            reject(400, '导出尺寸过大，请选择较低倍率或 PNG');
-        }
+    const entries = [];
+    for (const item of slices) {
+      const name = assetDownloadPath(item);
+      if (!configured) {
+        entries.push({ item, name });
+        continue;
+      }
+      const base = name.replace(/\.[^/.]+$/, '');
+      for (const scale of scales) {
+        const [width, height] = dimensions(item, scale);
+        if (
+          !Number.isSafeInteger(width * height) ||
+          width * height > 64000000 ||
+          (format === 'webp' && Math.max(width, height) > 16383) ||
+          (format === 'avif' && Math.max(width, height) > 16384) ||
+          (format === 'jpg' && Math.max(width, height) > 65500)
+        )
+          reject(400, '导出尺寸过大，请选择较低倍率或 PNG');
+        const dir =
+          platform === 'android'
+            ? `drawable-${{ 1: 'mdpi', 1.5: 'hdpi', 2: 'xhdpi', 3: 'xxhdpi', 4: 'xxxhdpi' }[scale]}`
+            : platform;
+        const suffix = platform === 'android' || scale === 1 ? '' : `@${scale}x`;
+        entries.push({ item, name: `${dir}/${base}${suffix}.${format}`, width, height });
+      }
+    }
+    separateDuplicatePaths(entries);
     res.attachment('GameUI-V' + row.number + '-slices.zip');
     const zip = new Zip((error, data, last) => {
       if (error) {
@@ -171,31 +211,14 @@ export function installAssetDownloads(app, s, c) {
       res.write(data);
       if (last) res.end();
     });
-    for (const item of slices) {
-      if (configured) {
-        for (const scale of scales) {
-          if (res.destroyed) return;
-          const [width, height] = dimensions(item, scale);
-          const dir =
-            platform === 'android'
-              ? `drawable-${{ 1: 'mdpi', 1.5: 'hdpi', 2: 'xhdpi', 3: 'xxhdpi', 4: 'xxxhdpi' }[scale]}`
-              : platform;
-          const base = item.path.replace(/\.[^/.]+$/, '');
-          const entry = new ZipPassThrough(
-            `${dir}/${base}${platform === 'android' || scale === 1 ? '' : '@' + scale + 'x'}.${format}`
-          );
-          zip.add(entry);
-          for await (const chunk of encodeSlice(c.file(item), width, height, format, compression)) {
-            if (res.destroyed) return;
-            entry.push(chunk);
-          }
-          entry.push(new Uint8Array(), true);
-        }
-        continue;
-      }
-      const entry = new ZipPassThrough(item.path);
+    for (const { item, name, width, height } of entries) {
+      if (res.destroyed) return;
+      const entry = new ZipPassThrough(name);
       zip.add(entry);
-      for await (const chunk of fs.createReadStream(c.file(item))) {
+      const contents = configured
+        ? encodeSlice(c.file(item), width, height, format, compression)
+        : fs.createReadStream(c.file(item));
+      for await (const chunk of contents) {
         if (res.destroyed) return;
         entry.push(chunk);
       }
@@ -224,6 +247,7 @@ export function installAssetDownloads(app, s, c) {
         if (downloadRelease) {
           previous.downloadRelease = downloadRelease;
           previous.downloadable = true;
+          previous.downloadPath = assetDownloadPath(i);
         }
         continue;
       }
@@ -244,7 +268,11 @@ export function installAssetDownloads(app, s, c) {
         release: r.id,
         releaseNumber: r.number,
         path: i.path,
-        ...(i.kind === 'slice' && { downloadable: Boolean(downloadRelease), downloadRelease }),
+        ...(i.kind === 'slice' && {
+          downloadable: Boolean(downloadRelease),
+          downloadRelease,
+          downloadPath: assetDownloadPath(i)
+        }),
         hidden: !!i.hidden,
         hasPreview: !['archive', 'source'].includes(i.kind) || !!i.hasPreview
       });

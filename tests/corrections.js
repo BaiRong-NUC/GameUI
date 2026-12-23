@@ -263,9 +263,15 @@ export async function checkCorrections({
     [slice.key, slice.board, slice.x, slice.y, slice.width, slice.height],
     ['20', '10', 1, 0, 1, 1]
   );
-  const pixels = await sharp(
-    await artist(`/releases/${first.id}/assets/${slice.id}/file`, undefined, 200, true)
-  )
+  const download = await artist(
+    `/releases/${first.id}/assets/${slice.id}/file`,
+    undefined,
+    200,
+    'response'
+  );
+  assert.equal(slice.path, '10/信号_20.png');
+  assert.ok(decodeURIComponent(download.headers.get('content-disposition')).endsWith('信号.png'));
+  const pixels = await sharp(Buffer.from(await download.arrayBuffer()))
     .raw()
     .toBuffer();
   assert.deepEqual([...pixels], [200, 40, 70, 128]);
@@ -279,7 +285,7 @@ export async function checkCorrections({
   );
   assert.deepEqual(
     Object.keys(unzipSync(await artist(`/releases/${first.id}/slices.zip`, undefined, 200, true))),
-    [slice.path]
+    ['10/信号.png']
   );
   await artist(`/releases/${first.id}/slices.zip?ids=${plain.id}`, undefined, 400);
   assert.equal((await artist(pathFor + '/history'))[0].downloadable, false);

@@ -85,8 +85,10 @@ export async function checkScopeDialog({ page, click, dir, files }) {
   const actual = unzipSync(fs.readFileSync(file)),
     expected = unzipSync(dual);
   assert.equal(Object.keys(actual).length, 4);
-  for (const [name, bytes] of Object.entries(actual))
-    assert.deepEqual(bytes, expected['slices/' + name]);
+  const { artboards } = JSON.parse(Buffer.from(expected['manifest.json']));
+  for (const board of artboards)
+    for (const slice of board.slices)
+      assert.deepEqual(actual[`${board.id}/${slice.name}.png`], expected[slice.file]);
   await screenshot('scope-v1-history');
 
   const { pack, original, moved } = await boardMoveFixture();

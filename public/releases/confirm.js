@@ -1,5 +1,6 @@
 import { api, el, notice, button, modal, close, image, field } from '../shared/ui.js';
 import { assetUrl, sliceBoards } from '../assets/asset-info.js';
+import { assetDownloadPath } from '../shared/delivery-slices.js';
 
 function thumbnails(before, after, id) {
   const pair = el('div', null, 'confirm-pair'),
@@ -24,7 +25,7 @@ function thumbnails(before, after, id) {
       el('strong', `交付 V${release.number} · 素材 V${item.number}`),
       frame,
       el('small', `素材 #${item.id}${item.kind === 'slice' ? ' · 图层 #' + item.key : ''}`),
-      el('small', item.path, 'mono')
+      el('small', assetDownloadPath(item), 'mono')
     );
     if (item.kind === 'source' && !item.hasPreview) frame.textContent = '此源稿没有合成预览';
     else {
@@ -74,7 +75,7 @@ function reviewChanges(row, before) {
         line.append(thumb);
       }
       line.append(el('span', item.name));
-      line.title = item.path;
+      line.title = assetDownloadPath(item);
       entry.append(line);
       if (status === 'changed') entry.append(thumbnails(before, row, item.id));
       return entry;

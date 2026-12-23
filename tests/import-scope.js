@@ -82,8 +82,9 @@ export async function checkImportScope({ request, endpoint, files, data }) {
     await request('developer', `/releases/${first.id}/slices.zip`, undefined, 200, true)
   );
   assert.equal(Object.keys(historical).length, 4);
+  const uploaded = unzipSync(dual);
   for (const s of row.items.filter((i) => i.kind === 'slice'))
-    assert.deepEqual(historical[s.path], unzipSync(dual)['slices/' + s.path]);
+    assert.deepEqual(historical[`${s.board}/${s.name}.png`], uploaded['slices/' + s.path]);
   const explicit = await imported(scopePackage(files.v1, { scope: 'full', title: '显式范围.psd' }));
   const declared = scopePackage(files.v2, { scope: 'selected', single: true });
   await request('designer', `/releases/${explicit.id}/confirm`, {});

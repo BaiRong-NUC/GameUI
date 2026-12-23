@@ -327,7 +327,7 @@ test('复制当前可见单板到目标组，隔离身份并共享可回收的�
         [['41', '星星', 'tight']]
       );
       assert.deepEqual(Object.keys(unzipSync(await admin(`/releases/${release}/slices.zip`))), [
-        marked[0].path
+        'image/星星.png'
       ]);
       const plain = items.find((i) => i.key === '43');
       await admin(`/releases/${release}/assets/${plain.id}/preview`);
