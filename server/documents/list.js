@@ -11,12 +11,11 @@ export function installDocumentList(app, s, c, access) {
   s.run('CREATE INDEX IF NOT EXISTS comments_by_release_board ON comments(release,board)');
   installCanvasBoards(app, s, access);
   installBoardOrder(app, s, access);
-  const canArrange = (role, uid, doc) => canManageDesign(role, uid, doc.groupCreatorId);
   function movableBoards(req, releaseId, projectId) {
     const release = c.release(req, releaseId);
     const { doc, role } = c.document(req, release.doc);
     if (projectId !== undefined && doc.pid !== projectId) reject(404, '画板不属于此项目');
-    if (!canArrange(role, req.user.id, doc)) reject(403, '仅分组创建人和管理员可以移动画板');
+    if (!canEditDocument(role, req.user.id, doc)) reject(403, '没有编辑此画板的权限');
     return new Set(release.items.filter((b) => b.kind === 'board').map((b) => b.id));
   }
   function savePosition(allowed, id, x, y, expected) {
@@ -99,7 +98,7 @@ export function installDocumentList(app, s, c, access) {
       visible.push({
         ...doc,
         ...(req.query.canvas === '1' && {
-          canArrange: canArrange(role, req.user.id, doc),
+          canArrange: writable,
           ...(releases.length
             ? canvasBoardProjection(s, releases[0].id, doc, role, req.user.id)
             : { boards: [], hasHiddenBoards: false })

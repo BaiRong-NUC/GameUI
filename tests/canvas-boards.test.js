@@ -140,6 +140,38 @@ test('画板排序只检查被拖动画板的编辑权，按项目和所在分�
   assert.equal((await doc(first.doc)).boards[0].orderByGroup[shared], 3);
 });
 
+test('未分组文件的美术创建人将画板移入分组后仍能移动、批量排列和撤回', async (t) => {
+  const { api, project, group, both, upload, doc, edit, board } = await setupCanvas(t);
+  const folder = await group('活动', 'designer');
+  const loose = await upload(both, {}, project, 'designer');
+  const grouped = await upload(both, { groupId: folder }, project, 'designer');
+  const other = await upload(both);
+  const [a, b] = (await doc(loose.doc)).boards;
+  const [c] = (await doc(grouped.doc)).boards;
+  const [foreign] = (await doc(other.doc)).boards;
+  await edit({ action: 'move', ids: [a.id], groupId: folder }, 200, 'designer');
+  await edit({ action: 'move', ids: [foreign.id], groupId: folder });
+  const design = await doc(loose.doc, 'designer');
+  assert.equal(design.groupId, null);
+  assert.deepEqual(
+    design.boards.map((item) => item.groupIds),
+    [[folder], [null]]
+  );
+  assert.ok(design.canArrange && design.boards.every((item) => item.canEdit));
+  assert.equal((await doc(other.doc, 'designer')).canArrange, false);
+  const position = `/releases/${loose.id}/boards/${a.id}/position`;
+  await api('viewer', 'PUT', position, { x: 10, y: 20 }, 403);
+  await api('designer', 'PUT', position, { x: 10, y: 20 });
+  const batch = (positions, status = 200) =>
+    api('designer', 'PUT', project + '/board-positions', { positions }, status);
+  const moved = { release: loose.id, id: a.id, x: 30, y: 40 };
+  await batch([moved, { release: other.id, id: foreign.id, x: 50, y: 60 }], 403);
+  assert.equal((await board(loose.doc, a.id)).x, 10);
+  await batch([moved, { ...moved, id: b.id }, { ...moved, release: grouped.id, id: c.id }]);
+  await batch([{ ...moved, x: 10, y: 20, expected: { x: 30, y: 40 } }]);
+  assert.equal((await board(loose.doc, a.id)).x, 10);
+});
+
 test('画布会话隔离、刷新续期和离开时回收草稿独占文件', async (t) => {
   const { get, post, project, upload, both, doc, edit, restore, data } = await setupCanvas(t);
   const open = async () => {
