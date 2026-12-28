@@ -344,6 +344,40 @@
   align-items: center;
   padding-inline-start: 32px;
 }
+.canvas-board-link.sortable {
+  position: relative;
+  cursor: grab;
+}
+.board-grip {
+  position: absolute;
+  inset: 0 100% 0 auto;
+  width: 30px;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+}
+.board-grip::before {
+  content: '';
+  width: 10px;
+  height: 15px;
+  background: radial-gradient(circle, currentColor 1.25px, transparent 1.5px) 0 0 / 5px 5px;
+  opacity: 0.65;
+}
+@media (hover: hover) {
+  .canvas-board-row:not(:hover, :focus-within, .sorting) .board-grip {
+    opacity: 0;
+  }
+}
+.canvas-board-row.sorting .canvas-board-link {
+  cursor: grabbing;
+  opacity: 0.55;
+}
+.canvas-board-row.insert-before {
+  box-shadow: inset 0 2px var(--accent);
+}
+.canvas-board-row.insert-after {
+  box-shadow: inset 0 -2px var(--accent);
+}
 .canvas-files .canvas-board-link {
   flex: 1;
   min-width: 0;

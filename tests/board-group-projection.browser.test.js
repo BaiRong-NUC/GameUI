@@ -6,6 +6,7 @@ import test from 'node:test';
 import { chromium } from 'playwright-core';
 import sharp from 'sharp';
 import { service } from './service.js';
+import { boardMoveFixture } from './scope-fixture.js';
 import { initialFolder } from '../public/project-files/folder-scope.js';
 
 test('首页依次选取单独使用的文件夹、本人最近上传位置和最近更新的可见文件夹', () => {
@@ -20,7 +21,7 @@ test('首页依次选取单独使用的文件夹、本人最近上传位置和�
   assert.equal(initialFolder(docs, folders, { folder: 'none', uploads: [10] }), 'none');
 });
 
-test('同一画板在父子分组都可定位，祖先计数、总览和画板详情一致', async (t) => {
+async function setupProject(t) {
   const data = await fs.mkdtemp(path.join(os.tmpdir(), 'board-groups-'));
   const server = service(data);
   await server.start();
@@ -45,6 +46,94 @@ test('同一画板在父子分组都可定位，祖先计数、总览和画板�
   const base = `/projects/${project.id}`;
   const root = await post(`${base}/groups`, { data: { name: '设计' } });
   const child = await post(`${base}/groups`, { data: { name: '首页', parentId: root.id } });
+  return { browser, server, client, post, project, base, root, child };
+}
+
+test('有编辑权的美术能在子分组跨文件拖动，其他成员实时看到相同顺序', async (t) => {
+  const { browser, server, client, post, project, base, child } = await setupProject(t);
+  async function member(role) {
+    const context = await browser.newContext({ baseURL: server.url });
+    const { token } = await post(`${base}/invites`, { data: { role } });
+    const response = await context.request.post(`/api/invites/${token}/accept`, {
+      data: { name: role, password: 'board-order-member' }
+    });
+    assert.ok(response.ok(), await response.text());
+    return context;
+  }
+  const artist = await member('designer');
+  const { pack, original } = await boardMoveFixture();
+  for (const context of [artist, client]) {
+    const response = await context.request.post(`/api${base}/import`, {
+      multipart: {
+        archive: {
+          name: '设计.zip',
+          mimeType: 'application/zip',
+          buffer: Buffer.from(pack(['A', 'B'], 'A', original, 'full'))
+        }
+      }
+    });
+    assert.ok(response.ok(), await response.text());
+  }
+  const docs = await (await client.request.get(`/api${base}/documents?canvas=1`)).json();
+  const [a, b, c, d] = docs
+    .sort((x, y) => x.id - y.id)
+    .flatMap((doc) => doc.boards.map((b) => b.id));
+  const added = await client.request.put(`/api${base}/canvas-boards`, {
+    data: { action: 'add', ids: [a, b, c, d], groupId: child.id }
+  });
+  assert.ok(added.ok(), await added.text());
+  async function open(context) {
+    const page = await context.newPage();
+    page.setDefaultTimeout(8000);
+    await page.goto(`/?project=${project.id}&group=${child.id}`);
+    await page.locator('.canvas-board-link').nth(3).waitFor();
+    return page;
+  }
+  const page = await open(artist);
+  const admin = await open(client);
+  const developer = await open(await member('developer'));
+  const viewer = await open(await member('viewer'));
+  const row = (id) => page.locator(`#file-board-${id}-${child.id}`);
+  const order = (tab, ids) =>
+    tab.waitForFunction(
+      (expected) =>
+        [...document.querySelectorAll('.canvas-board-link')]
+          .map((node) => node.dataset.boardId)
+          .join() === expected,
+      ids.join()
+    );
+  assert.equal(await page.locator('.board-grip').count(), 2);
+  assert.equal(await admin.locator('.board-grip').count(), 4);
+  for (const tab of [developer, viewer]) assert.equal(await tab.locator('.board-grip').count(), 0);
+  await row(b).click();
+  await row(a).dragTo(row(d));
+  for (const tab of [page, admin, developer, viewer]) await order(tab, [b, c, d, a]);
+  assert.equal(await row(b).getAttribute('aria-pressed'), 'true');
+  await page.reload();
+  await order(page, [b, c, d, a]);
+  await row(a).locator('.board-grip').dragTo(row(c));
+  await order(page, [b, a, c, d]);
+  await row(a).press('Alt+ArrowUp');
+  await order(page, [a, b, c, d]);
+  await row(b).dragTo(row(c));
+  await order(page, [a, c, b, d]);
+  await order(viewer, [a, c, b, d]);
+  await viewer.locator(`.doc-artboard[data-board-id="${a}"]`).dblclick();
+  const entries = viewer
+    .locator('.review-tree details')
+    .filter({ hasText: '设计 / 首页' })
+    .locator('.review-board-entry');
+  await entries.nth(3).waitFor();
+  assert.deepEqual(
+    await entries.evaluateAll((nodes) => nodes.map((node) => Number(node.dataset.boardId))),
+    [a, c, b, d]
+  );
+  await page.locator('[data-canvas-group="none"]').click();
+  await order(page, [a, b, c, d]);
+});
+
+test('同一画板在父子分组都可定位，祖先计数、总览和画板详情一致', async (t) => {
+  const { browser, server, client, post, project, base, root, child } = await setupProject(t);
   const png = await sharp({ create: { width: 80, height: 80, channels: 3, background: 'blue' } })
     .png()
     .toBuffer();

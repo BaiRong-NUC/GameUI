@@ -16,6 +16,7 @@ export function installWorkspaceChanges(app, store) {
     ['documents', 'content', 'SELECT entry.pid'],
     ['releases', 'content', 'SELECT pid FROM documents WHERE id=entry.doc'],
     ['canvas_board_metadata', 'content', 'SELECT pid FROM documents WHERE id=entry.doc'],
+    ['canvas_board_order', 'content', 'SELECT pid FROM documents WHERE id=entry.doc'],
     [
       'canvas_board_groups',
       'content',

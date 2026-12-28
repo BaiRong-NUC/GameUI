@@ -94,6 +94,7 @@ for (const name of ['pointerup', 'pointercancel', 'blur'])
 function editing() {
   return (
     pointerDown ||
+    files?.isSorting() ||
     cleanup.isSaving?.() ||
     $('#dialog').open ||
     !!document.querySelector(':popover-open, .annotation-form, .review-composer:not([hidden])') ||

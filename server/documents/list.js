@@ -2,6 +2,7 @@ import { capabilities } from '../identity/auth.js';
 import { reject } from '../infra/storage.js';
 import { canManageDesign, canEditDocument, documentSelect } from './documents.js';
 import { canvasBoardProjection, installCanvasBoards } from './canvas-boards.js';
+import { installBoardOrder } from './board-order.js';
 import { groupTree } from './groups.js';
 
 export function installDocumentList(app, s, c, access) {
@@ -9,6 +10,7 @@ export function installDocumentList(app, s, c, access) {
     asset INTEGER PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE, x INTEGER NOT NULL, y INTEGER NOT NULL)`);
   s.run('CREATE INDEX IF NOT EXISTS comments_by_release_board ON comments(release,board)');
   installCanvasBoards(app, s, access);
+  installBoardOrder(app, s, access);
   const canArrange = (role, uid, doc) => canManageDesign(role, uid, doc.groupCreatorId);
   function movableBoards(req, releaseId, projectId) {
     const release = c.release(req, releaseId);

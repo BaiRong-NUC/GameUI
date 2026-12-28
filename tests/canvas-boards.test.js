@@ -98,6 +98,48 @@ async function setupCanvas(t) {
   };
 }
 
+test('画板排序只检查被拖动画板的编辑权，按项目和所在分组独立保存，对全员可见', async (t) => {
+  const { server, api, project, other, group, both, upload, doc, edit, change } =
+    await setupCanvas(t);
+  const mine = await group('美术创建', 'designer');
+  const shared = await group('管理员创建');
+  const first = await upload(both, { groupId: mine }, project, 'designer');
+  const second = await upload(both, { groupId: shared });
+  const foreign = await upload(both, {}, other);
+  const [a, b] = (await doc(first.doc)).boards;
+  const [c, d] = (await doc(second.doc)).boards;
+  for (const groupId of [shared, null]) await edit({ action: 'add', ids: [a.id, b.id], groupId });
+  const move = (body, status = 200, user = 'designer') =>
+    api(user, 'PUT', project + '/board-order', body, status);
+  const command = { groupId: shared, id: a.id, targetId: d.id, after: true };
+  await move(command, 403, 'viewer');
+  await move({ ...command, id: c.id }, 403);
+  await move({ ...command, targetId: a.id }, 400);
+  await move({ ...command, groupId: mine }, 409);
+  const [foreignDoc] = await api('root', 'GET', other + '/documents?canvas=1');
+  assert.equal(foreignDoc.id, foreign.doc);
+  await move({ ...command, groupId: null, targetId: foreignDoc.boards[0].id }, 409, 'root');
+
+  const before = await change();
+  assert.deepEqual((await move(command)).ids, [b.id, c.id, d.id, a.id]);
+  assert.notEqual((await change()).content, before.content);
+  assert.deepEqual((await move(command)).ids, [b.id, c.id, d.id, a.id]);
+  await move({ ...command, groupId: null, targetId: b.id });
+  await edit({ action: 'rename', ids: [a.id], name: '已改名' }, 200, 'designer');
+  await server.stop();
+  await server.start();
+  for (const user of ['root', 'designer', 'viewer']) {
+    const [one, two] = (await doc(first.doc, user)).boards;
+    assert.deepEqual(one.orderByGroup, { [shared]: 3, none: 1 });
+    assert.deepEqual(two.orderByGroup, { [shared]: 0, none: 0 });
+    assert.deepEqual(one.groupIds, [mine, null, shared]);
+    assert.equal(one.name, '已改名');
+  }
+  await edit({ action: 'move', ids: [d.id], groupId: null });
+  await move(command, 409);
+  assert.equal((await doc(first.doc)).boards[0].orderByGroup[shared], 3);
+});
+
 test('画布会话隔离、刷新续期和离开时回收草稿独占文件', async (t) => {
   const { get, post, project, upload, both, doc, edit, restore, data } = await setupCanvas(t);
   const open = async () => {

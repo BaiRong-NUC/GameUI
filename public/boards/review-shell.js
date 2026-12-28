@@ -1,5 +1,6 @@
 import { button, el, image, input, notice } from '../shared/ui.js';
 import { actionMenu } from '../shared/action-menu.js';
+import { sortBoardRows } from '../shared/board-order.js';
 import { assetUrl } from '../assets/asset-info.js';
 import { boardComments, commentAuthorColor } from '../comments/board-comments.js';
 import { reviewThreads } from '../comments/review-threads.js';
@@ -149,6 +150,7 @@ export function reviewShell(
     folderList.replaceChildren();
     const q = search.value.trim().toLowerCase();
     const scope = new URLSearchParams(location.search).get('group');
+    const liveBoards = new Map(docs.flatMap((file) => file.boards.map((b) => [b.id, b])));
     for (const g of [...groups, { id: null, name: '未分组' }]) {
       const folder = el('details');
       folder.open = !!q || !collapsed.has(g.id);
@@ -172,6 +174,7 @@ export function reviewShell(
           else collapsed.add(g.id);
         }
       };
+      const rows = [];
       for (const file of [...docs].sort((a, b) =>
         a.name.localeCompare(b.name, 'zh-CN', { numeric: true })
       )) {
@@ -224,10 +227,11 @@ export function reviewShell(
           };
           entry.onpointerleave = () => (preview.hidden = true);
           entry.append(img, el('span', b.name));
-          folder.append(entry);
+          rows.push({ board: liveBoards.get(b.id), entry });
         }
       }
-      if (folder.childElementCount > 1) folderList.append(folder);
+      for (const { entry } of sortBoardRows(rows, g.id)) folder.append(entry);
+      if (rows.length) folderList.append(folder);
     }
   }
   drawTree();

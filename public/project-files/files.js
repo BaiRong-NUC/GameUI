@@ -1,6 +1,8 @@
 import { signature } from '../identity/signature.js';
 import { actionMenu } from '../shared/action-menu.js';
+import { sortBoardRows } from '../shared/board-order.js';
 import { boardActions } from './board-actions.js';
+import { boardSorting } from './board-sort.js';
 import { folderScope } from './folder-scope.js';
 import { actionDialog, dialogForm } from '../shared/action-dialog.js';
 import { api, button, close, el, field, form, input, modal, notice, select } from '../shared/ui.js';
@@ -24,7 +26,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
   const title = el('h2', '设计文件');
   heading.append(title);
   let query = '',
-    sortBy = 'name',
+    sortBy = 'manual',
     creator = '';
   const tools = el('div', null, 'file-tools');
   tools.setAttribute('role', 'group');
@@ -96,6 +98,22 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
     getGroups: () => groups,
     getSelection: () => selectedBoards
   });
+  const sorting = boardSorting(list, async (move) => {
+    const { ids } = await api(base + '/board-order', move, 'PUT');
+    if (destroyed) return;
+    const positions = new Map(ids.map((id, index) => [id, index]));
+    for (const doc of sourceDocs) {
+      for (const board of doc.boards) {
+        if (!positions.has(board.id)) continue;
+        board.orderByGroup ??= {};
+        board.orderByGroup[move.groupId ?? 'none'] = positions.get(board.id);
+      }
+    }
+    const wasUpdated = sortBy === 'updated';
+    sortBy = 'manual';
+    if (wasUpdated) await fetchFiles();
+    else draw();
+  });
   function openDrawer() {
     drawer.append(pane);
     document.body.append(drawer);
@@ -117,7 +135,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
     const revision = ++ticket;
     list.setAttribute('aria-busy', 'true');
     try {
-      const params = new URLSearchParams({ sort: sortBy });
+      const params = new URLSearchParams({ sort: sortBy === 'manual' ? 'name' : sortBy });
       const result = await api(`${base}/documents?${params}`);
       if (destroyed || revision !== ticket) return;
       files = result;
@@ -147,6 +165,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
     const body = modal('排序与筛选');
     const sort = select(
       [
+        ['manual', '手动排序'],
         ['name', '按名称'],
         ['updated', '按更新时间']
       ],
@@ -409,7 +428,14 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
     entryLabel(entry, board.name, doc);
     if (board.sourceArchive)
       entry.title += ` · ${board.sourceArchive.replace(/\.zip$/i, '')} · PS 图层 #${board.sourceLayer ?? board.key}`;
-    entry.title += '（双击定位）';
+    if (board.canEdit) {
+      entry.classList.add('sortable');
+      entry.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown');
+      const grip = el('span', null, 'board-grip');
+      grip.setAttribute('aria-hidden', 'true');
+      entry.prepend(grip);
+      entry.title += '（拖动或 Alt + ↑↓ 排序，双击定位）';
+    } else entry.title += '（双击定位）';
     const manage = el('button', '···', 'file-more');
     manage.type = 'button';
     manage.title = `${board.name} 的更多操作`;
@@ -433,6 +459,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
     if (id) list.querySelector(`#${CSS.escape(id)}`)?.focus({ preventScroll: true });
   }
   function draw() {
+    sorting.cancel();
     const focus = focusedControl();
     list.replaceChildren();
     const filtering = Boolean(query);
@@ -464,7 +491,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
       );
     active.hidden = !active.childElementCount;
     searchTool.classList.toggle('applied', filtering);
-    filterTool.classList.toggle('applied', Boolean(creator) || sortBy !== 'name');
+    filterTool.classList.toggle('applied', Boolean(creator) || sortBy !== 'manual');
     const groupsById = new Map(groups.map((g) => [g.id, g]));
     const selectedFolders = new Set(folderScope());
     const comparing = Array.isArray(history.state?.compareFolders);
@@ -618,9 +645,13 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
         const nested = el('div', null, 'nested-groups');
         for (const child of subgroups) drawGroup(child, nested);
         if (nested.childElementCount) block.append(nested);
-        for (const { file: d, boards } of items) {
-          if (boards?.length) {
-            for (const board of boards) block.append(boardRow(d, board, group.id));
+        const rows = items.flatMap(({ file, boards }) =>
+          boards.length ? boards.map((board) => ({ file, board })) : [{ file }]
+        );
+        if (sortBy === 'manual') sortBoardRows(rows, group.id);
+        for (const { file: d, board } of rows) {
+          if (board) {
+            block.append(boardRow(d, board, group.id));
             continue;
           }
           const row = el('div', null, 'file-line');
@@ -662,6 +693,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
   }
   return {
     trigger,
+    isSorting: sorting.isSaving,
     focusedControl,
     get selectedBoards() {
       return selectedBoards;
@@ -707,6 +739,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
     },
     destroy() {
       destroyed = true;
+      sorting.cancel();
       actions.destroy();
       composerEvents?.abort();
       ticket++;

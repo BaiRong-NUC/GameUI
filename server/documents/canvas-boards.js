@@ -13,7 +13,9 @@ export function canvasBoardProjection(s, releaseId, doc, role, uid, restoreBatch
        coalesce(l.sourceId, CASE WHEN b.value->>'sourceUnverified' IS NOT 1 THEN (SELECT a.value->>'documentId' FROM json_each(r.items) a WHERE a.value->>'kind'='archive' LIMIT 1) END) AS sourceDocument,
        CASE WHEN l.sourceId IS NOT NULL OR b.value->>'sourceUnverified' IS NOT 1 THEN (SELECT a.value->>'name' FROM json_each(r.items) a WHERE a.value->>'kind'='archive' AND a.value->>'documentId' IS NOT NULL LIMIT 1) END AS sourceArchive,
        l.layerKey AS sourceLayer,p.x,p.y,coalesce(m.hidden,0) AS hidden,coalesce(m.inheritGroup,1) AS inheritGroup,t.batchHash,
-       (SELECT json_group_array(g.groupId ORDER BY g.groupId) FROM canvas_board_groups g WHERE g.asset=m.asset) AS groupsJson
+       (SELECT json_group_array(g.groupId ORDER BY g.groupId) FROM canvas_board_groups g WHERE g.asset=m.asset) AS groupsJson,
+       (SELECT json_group_object(coalesce(o.groupId,'none'),o.position) FROM canvas_board_order o
+         WHERE o.doc=r.doc AND o.boardKey=coalesce(b.value->>'key',a.key)) AS orderJson
      FROM releases r,json_each(r.items) b
      LEFT JOIN assets a ON a.id=b.value->>'id'
      LEFT JOIN photoshop_board_links l ON l.doc=r.doc AND l.boardKey=coalesce(b.value->>'key',a.key)
@@ -28,7 +30,7 @@ export function canvasBoardProjection(s, releaseId, doc, role, uid, restoreBatch
   const canDelete = canEdit && canManageDesign(role, uid, doc.creatorId);
   const boards = [];
   let hasHiddenBoards = false;
-  for (const { hidden, inheritGroup, groupsJson, batchHash, ...board } of rows) {
+  for (const { hidden, inheritGroup, groupsJson, orderJson, batchHash, ...board } of rows) {
     if (hidden) {
       hasHiddenBoards = true;
       if (!restoreBatch || batchHash !== restoreBatch) continue;
@@ -36,6 +38,7 @@ export function canvasBoardProjection(s, releaseId, doc, role, uid, restoreBatch
     const groups = new Set(inheritGroup ? [doc.groupId] : []);
     for (const id of JSON.parse(groupsJson)) groups.add(id);
     const groupIds = groups.size ? [...groups] : [null];
+    if (orderJson !== '{}') board.orderByGroup = JSON.parse(orderJson);
     const state = [releaseId, board.id, board.name, inheritGroup, groupIds];
     // After undo, an old optimistic delete must not hide the board again.
     if (batchHash) state.push(batchHash);
