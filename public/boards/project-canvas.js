@@ -2,11 +2,13 @@ import { button, el, image } from '../shared/ui.js';
 import { assetUrl } from '../assets/asset-info.js';
 import { canvasArrangement } from './canvas-arrangement.js';
 import { createCanvasView } from './canvas-view.js';
-import { folderScope } from '../project-files/folder-scope.js';
 
-export function boardHomeGroup(doc, board) {
-  const memberships = board?.groupIds ?? [doc.groupId];
-  return (memberships.includes(doc.groupId) ? doc.groupId : memberships[0]) ?? 'none';
+function boardBounds(boards) {
+  const x = Math.min(...boards.map((b) => b.x));
+  const y = Math.min(...boards.map((b) => b.y));
+  const width = Math.max(...boards.map((b) => b.x + b.width)) - x;
+  const height = Math.max(...boards.map((b) => b.y + b.height)) - y;
+  return { x, y, width, height };
 }
 
 export function projectCanvas(
@@ -17,35 +19,27 @@ export function projectCanvas(
   onSelection,
   history,
   projectId,
-  reload
+  reload,
+  changeFolders
 ) {
-  const group = new URLSearchParams(location.search).get('group');
-  const selected = new Set(folderScope());
-  const comparing = Array.isArray(window.history.state?.compareFolders);
   const byId = new Map(groups.map((g) => [g.id, g]));
-  function inGroup(groupId) {
-    if (!selected.size && !comparing) return true;
-    if (groupId == null) return selected.has('none');
+  function inGroup(groupId, key) {
+    if (groupId == null) return key === 'none';
     for (let node = byId.get(groupId); node; node = byId.get(node.parentId)) {
-      if (selected.has(String(node.id))) return true;
+      if (String(node.id) === key) return true;
     }
     return false;
   }
-  const title = comparing
-    ? `已选 ${selected.size} 个文件夹`
-    : group === null
-      ? '全部画板'
-      : (byId.get(Number(group))?.name ?? '未分组');
   const viewport = el('section', null, 'project-viewport');
   viewport.setAttribute('aria-label', '项目画布');
   const plane = el('div', null, 'project-plane');
   const controls = el('div', null, 'canvas-dock');
   const label = el('output');
-  const all = docs.flatMap((doc) => doc.boards.map((b) => ({ ...b, source: b, doc })));
-  // Assign the same initial coordinates in every filter, even before the first move.
+  const boards = docs.flatMap((doc) => doc.boards.map((b) => ({ ...b, source: b, doc })));
+  // Every member uses the same project coordinates, including boards not yet moved.
   const maxWidth = Math.max(
     1,
-    Math.sqrt(all.reduce((sum, b) => sum + b.width * b.height, 0)) * 1.8
+    Math.sqrt(boards.reduce((sum, b) => sum + b.width * b.height, 0)) * 1.8
   );
   let x = 0,
     y = 0,
@@ -53,7 +47,7 @@ export function projectCanvas(
   const gap = Math.max(32, Math.round(maxWidth / 55));
   // Boards exported from the same Photoshop document share its coordinate system.
   const blocks = new Map();
-  for (const b of all) {
+  for (const b of boards) {
     const key = JSON.stringify([b.doc.groupId, b.sourceDocument || b.doc.id]);
     if (!blocks.has(key)) blocks.set(key, []);
     blocks.get(key).push(b);
@@ -81,44 +75,38 @@ export function projectCanvas(
     if (located && distinct) placeBlock(block);
     else for (const board of block) placeBlock([board]);
   }
-  const boards = all.filter((b) => (b.groupIds ?? [b.doc.groupId]).some(inGroup));
   const heading = el('header', null, 'canvas-heading');
-  heading.append(el('h1', title), el('span', `${boards.length} 个画板`));
   parent.append(viewport);
   parent.parentElement.querySelector('.canvas-context').replaceChildren(heading);
   viewport.append(plane);
-  if (!boards.length) {
-    viewport.append(
-      el(
-        'p',
-        comparing && !selected.size ? '请在左侧勾选文件夹' : '此范围还没有画板预览',
-        'canvas-empty'
-      )
-    );
-    if (!history.length) return () => {};
+  if (!boards.length) viewport.append(el('p', '此项目还没有画板预览', 'canvas-empty'));
+  const cards = new Map();
+  const frames = new Map();
+  let bounds, target, folderBoards;
+  function updateFrames() {
+    if (!frames.size) return;
+    for (const [frame, items] of frames) position(frame, boardBounds(items));
+    const rect = boardBounds(folderBoards);
+    target = { ...rect, x: rect.x - bounds.x, y: rect.y - bounds.y };
   }
-  const bounds = { id: 'layout' },
-    cards = new Map();
-  let left, top;
-  function measureBounds() {
-    left = Math.min(...boards.map((b) => b.x));
-    top = Math.min(...boards.map((b) => b.y));
-    bounds.width = Math.max(...boards.map((b) => b.x + b.width)) - left;
-    bounds.height = Math.max(...boards.map((b) => b.y + b.height)) - top;
-    for (const [b, card] of cards) position(card, b);
-  }
-  if (boards.length) measureBounds();
   const view = createCanvasView({
     viewport,
     board: plane,
     label,
-    getVersion: () => (boards.length ? bounds : null),
+    getVersion: () => bounds,
+    getFitBounds: () => target,
     fitMargins: () => {
       const panel = parent.closest('.canvas-shell').querySelector('.sidebar');
       const inset = panel.offsetWidth
         ? panel.getBoundingClientRect().right - viewport.getBoundingClientRect().left + 16
         : 0;
-      return { left: inset, width: 0.9, height: 0.86 };
+      const tools = viewport.querySelector('.board-align-tools');
+      const padding = Math.max(
+        controls.offsetHeight + 32,
+        tools.offsetTop + tools.offsetHeight + 32
+      );
+      const height = Math.max(0.3, Math.min(0.86, 1 - (2 * padding) / viewport.clientHeight));
+      return { left: inset, width: 0.9, height };
     },
     reservePointer: (event) =>
       event.target.closest('.board-align-tools') || (event.shiftKey && event.button === 0),
@@ -129,8 +117,8 @@ export function projectCanvas(
     card.dataset.y = b.y;
     card.style.width = `${(100 * b.width) / bounds.width}%`;
     card.style.height = `${(100 * b.height) / bounds.height}%`;
-    card.style.left = `${(100 * (b.x - left)) / bounds.width}%`;
-    card.style.top = `${(100 * (b.y - top)) / bounds.height}%`;
+    card.style.left = `${(100 * (b.x - bounds.x)) / bounds.width}%`;
+    card.style.top = `${(100 * (b.y - bounds.y)) / bounds.height}%`;
   }
   // Match the bitmap to the displayed size, including zoom and high-density screens.
   const previews = new ResizeObserver((entries) => {
@@ -156,11 +144,9 @@ export function projectCanvas(
     thumb.dataset.longEdge = Math.max(b.width, b.height);
     thumb.loading = 'lazy';
     card.append(el('span', b.name), thumb);
-    position(card, b);
     cards.set(b, card);
     card.dataset.boardId = b.id;
-    const open = () =>
-      openDesign(b.doc.id, b.id, null, { group: group ?? boardHomeGroup(b.doc, b) });
+    const open = () => openDesign(b.doc.id, b.id);
     card.ondblclick = open;
     card.onkeydown = (e) => {
       if (e.key === 'Enter') {
@@ -172,8 +158,42 @@ export function projectCanvas(
     previews.observe(thumb);
   }
   function fitLayout() {
-    measureBounds();
+    if (!boards.length) return;
+    bounds = boardBounds(boards);
+    for (const [b, card] of cards) position(card, b);
+    updateFrames();
     view.fit();
+  }
+  function setFolders(keys) {
+    for (const frame of frames.keys()) frame.remove();
+    frames.clear();
+    target = null;
+    // A board can belong to several folders. Frame each folder, but count and move it once.
+    const members = new Set();
+    for (const key of keys) {
+      const items = boards.filter((board) =>
+        (board.groupIds ?? [board.doc.groupId]).some((id) => inGroup(id, key))
+      );
+      if (!items.length) continue;
+      const frame = el('div', null, 'canvas-folder-frame');
+      frame.dataset.folder = key;
+      frame.setAttribute('aria-hidden', 'true');
+      plane.append(frame);
+      frames.set(frame, items);
+      for (const board of items) members.add(board);
+    }
+    folderBoards = keys.length ? [...members] : null;
+    for (const [board, card] of cards) card.classList.toggle('in-folder', members.has(board));
+    let title = '全部画板';
+    if (keys.length === 1) title = byId.get(Number(keys[0]))?.name ?? '未分组';
+    if (keys.length > 1) title = `已选 ${keys.length} 个文件夹`;
+    const count = folderBoards?.length ?? boards.length;
+    heading.replaceChildren(el('h1', title), el('span', `${count} 个画板`));
+  }
+  function focusFolders(keys) {
+    setFolders(keys);
+    arrangement.selectGroup(folderBoards);
+    fitLayout();
   }
   const controller = new AbortController();
   const arrangement = canvasArrangement({
@@ -183,25 +203,48 @@ export function projectCanvas(
     cards,
     view,
     position,
+    updateFrames,
     history,
     projectId,
     reload,
     controls,
     signal: controller.signal,
     fit: fitLayout,
-    origin: () => ({ x: left, y: top }),
-    onSelection
+    origin: () => bounds,
+    onSelection(ids, folder) {
+      if (!folder && folderBoards) {
+        setFolders([]);
+        changeFolders([], false);
+        // Deselect in place, including when the press starts a drag or a double-click.
+        if (bounds) view.restore(view.snapshot());
+      }
+      onSelection(ids, folder);
+    }
   });
+  document.addEventListener(
+    'click',
+    (event) => {
+      if (
+        !folderBoards ||
+        event.target.closest(
+          '.project-viewport, .canvas-dock, .group-canvas-choice, .file-group-toggle'
+        )
+      )
+        return;
+      arrangement.restoreSelection([]);
+    },
+    { signal: controller.signal }
+  );
   if (boards.length)
     controls.append(
       button('−', () => view.zoom(view.getScale() / 1.25)),
       label,
       button('+', () => view.zoom(view.getScale() * 1.25)),
-      button('适配画布', fitLayout)
+      button('适配画布', () => (folderBoards ? changeFolders([]) : fitLayout()))
     );
   // Keep controls outside the draggable viewport.
-  parent.append(controls);
-  view.setDocument(bounds);
+  if (boards.length || history.length) parent.append(controls);
+  focusFolders([...new Set(new URLSearchParams(location.search).getAll('group'))]);
   return Object.assign(
     () => {
       controller.abort();
@@ -210,8 +253,25 @@ export function projectCanvas(
     },
     {
       ...arrangement,
-      snapshot: view.manualPosition,
-      restore: view.restore
+      focusFolders,
+      // Keep the same point in project space when a remote move changes the plane's origin.
+      snapshot() {
+        const state = view.manualPosition();
+        if (!state) return;
+        return {
+          ...state,
+          x: state.x - bounds.x * state.scale,
+          y: state.y - bounds.y * state.scale
+        };
+      },
+      restore(state) {
+        if (!bounds) return;
+        view.restore({
+          ...state,
+          x: state.x + bounds.x * state.scale,
+          y: state.y + bounds.y * state.scale
+        });
+      }
     }
   );
 }

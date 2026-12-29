@@ -121,7 +121,7 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   assert.notEqual(new URL(linked.url()).searchParams.get('board'), '99999');
   assert.equal(new URL(linked.url()).searchParams.has('version'), false);
   await linked.goto(`/?project=${pid}&doc=99999&board=99999`);
-  await linked.getByRole('heading', { name: '未分组' }).waitFor();
+  await linked.getByRole('heading', { name: '全部画板' }).waitFor();
   assert.equal(new URL(linked.url()).searchParams.has('doc'), false);
   await linked.close();
   await root.goto(`/?project=${pid}&doc=${first.doc}&tab=compare`);
@@ -523,6 +523,7 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
     await click(root, '导入为草稿');
     await root.locator('.review-surface').waitFor();
     await returnToCanvas(root);
+    await click(root, '登录流程');
     await root
       .locator('.file-group')
       .filter({ hasText: '登录流程' })
@@ -554,6 +555,7 @@ test('真实浏览器 · 在交付时间线核对、取消和逐版删除', asyn
   );
   await peer.reload();
   await returnToCanvas(peer);
+  await click(peer, '未分组');
   await peer
     .locator('.file-line')
     .getByRole('button', { name: '删除文件 登录页.png · #2 · root', exact: true })

@@ -195,7 +195,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await click(page, '清空搜索');
   await search.fill('外传');
   await search.press('Enter');
-  await heading(page, '未分组');
+  await heading(page, '全部画板');
   assert.equal(
     await page.locator('.account-bar .lead-badge, .account-bar .admin-badge').count(),
     0
@@ -212,7 +212,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   assert.equal(await page.getByRole('button', { name: '保存项目管理员' }).count(), 0);
   await click(page, '关闭');
   await page.reload();
-  await heading(page, '未分组');
+  await heading(page, '全部画板');
   await click(page, '返回项目库');
   assert.equal(await search.inputValue(), '外传');
   assert.equal(await page.evaluate(() => document.activeElement.textContent), names[2]);
@@ -388,7 +388,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   assert.equal(new URL(page.url()).searchParams.get('doc'), String(documents.get(extra[1]).id));
   const bookmarked = page.url();
   await page.goBack();
-  await heading(page, '未分组');
+  await heading(page, '全部画板');
   await page.goForward();
   await page.locator('.review-surface').waitFor();
   assert.equal(page.url(), bookmarked);
@@ -538,7 +538,7 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
   await boardRowsForDocument(page, docs[0]).first().waitFor();
   await fileSearch('未命中');
   await pane.getByText('没有匹配的文件').waitFor();
-  await heading(page, '未分组');
+  await heading(page, '全部画板');
   await click(page, '清空搜索');
   await groupToggle.waitFor();
   assert.equal(await groupToggle.getAttribute('aria-expanded'), 'false');
@@ -734,18 +734,18 @@ test('项目库、成员管理和设计文件 · 权限、路由、分组、乱�
     await arrived.promise;
     await click(page, '返回项目库');
     await page.getByRole('button', { name: labels[2], exact: true }).dblclick();
-    await heading(page, '未分组');
+    await heading(page, '全部画板');
     const finished = page.waitForEvent('requestfinished', (r) => r.url().endsWith(endpoint));
     resume.resolve();
     await finished;
-    await heading(page, '未分组');
+    await heading(page, '全部画板');
     await click(page, '返回项目库');
   }
   await page.goto('/?project=' + ids[3]);
   await heading(page, '项目库');
   assert.equal(new URL(page.url()).searchParams.has('project'), false);
   await page.goto('/?project=' + ids[1]);
-  await heading(page, '未分组');
+  await heading(page, '全部画板');
   assert.equal(await page.getByRole('button', { name: '新建分组' }).count(), 0);
   await page.reload();
   await click(page, '设置');

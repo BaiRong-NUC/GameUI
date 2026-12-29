@@ -49,7 +49,7 @@ test('七张重叠的不同尺寸画板可稳定排成一行或一列', () => {
   }
 });
 
-test('项目画布按组聚合与授权移动，双击检查普通文字、切图和取色', async (t) => {
+test('项目画布按组聚焦与授权移动，双击检查普通文字、切图和取色', async (t) => {
   const root = path.resolve('.test-runs');
   await fs.mkdir(root, { recursive: true });
   const dir = await fs.mkdtemp(path.join(root, 'design-canvas-'));
@@ -267,7 +267,7 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   page.setDefaultTimeout(6500);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.getByRole('heading', { name: '未分组' }).waitFor();
+  await page.getByRole('heading', { name: '全部画板' }).waitFor();
   await page.getByRole('button', { name: 'Test', exact: true }).click();
   await page.getByRole('heading', { name: 'Test' }).waitFor();
   await page.locator('.doc-artboard').nth(1).waitFor();
@@ -313,16 +313,27 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   };
   const plane = page.locator('.project-plane');
   const viewport = page.getByRole('region', { name: '项目画布' });
-  const route = page.url();
   const before = await card.boundingBox();
   await homeRow.click();
-  assert.equal(page.url(), route);
+  assert.equal(new URL(page.url()).searchParams.has('group'), false);
+  assert.equal(await tree.locator('.canvas-group-selected').count(), 0);
+  assert.equal(await plane.locator('.canvas-folder-frame').count(), 0);
+  const route = page.url();
   assert.deepEqual(await card.boundingBox(), before);
   assert.equal(await tree.locator('.canvas-board-link[aria-pressed="true"]').count(), 1);
   assert.deepEqual(await corners(tree.locator('.canvas-board-row:has([aria-pressed="true"])')), [
     ['5px', '5px']
   ]);
   assert.equal(await card.getAttribute('aria-pressed'), 'true');
+  const otherRow = tree.getByRole('button', { name: '选择画板 设置' });
+  await otherRow.hover();
+  const colors = (entry) =>
+    entry.evaluate((node) => [
+      getComputedStyle(node.parentElement).backgroundColor,
+      getComputedStyle(node).backgroundColor
+    ]);
+  assert.deepEqual(await colors(homeRow), ['rgb(219, 232, 255)', 'rgba(0, 0, 0, 0)']);
+  assert.deepEqual(await colors(otherRow), ['rgb(237, 243, 255)', 'rgba(0, 0, 0, 0)']);
   assert.ok(
     Math.abs(
       (await center(homeRow.locator('.file-name'))).y -
@@ -345,10 +356,12 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   );
   assert.equal(await homeRow.getAttribute('aria-pressed'), 'false');
   await tree.getByRole('button', { name: '未分组', exact: true }).click();
-  await page.getByText('此范围还没有画板预览').waitFor();
+  await page.locator('.canvas-heading').getByText('0 个画板').waitFor();
+  assert.equal(await plane.locator('.doc-artboard').count(), 2);
+  assert.equal(await plane.locator('.canvas-folder-frame').isVisible(), false);
   await tree.getByRole('button', { name: 'Test，2 个文件' }).click();
   await homeRow.dblclick();
-  await page.getByRole('heading', { name: 'Test' }).waitFor();
+  assert.equal(await plane.locator('.doc-artboard').count(), 2);
   assert.equal(await card.getAttribute('aria-pressed'), 'true');
   await page.getByRole('button', { name: '适配画布' }).click();
   const position = `/api/releases/${first.id}/boards/${boardId}/position`;
@@ -712,7 +725,7 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   const removal = `/api/documents/${second.doc}`;
   const { token } = await (await admin.request.get(removal + '/removal')).json();
   assert.ok((await admin.request.delete(removal, { data: { token } })).ok());
-  await page.getByRole('heading', { name: 'Test' }).waitFor();
+  await page.getByRole('heading', { name: '全部画板' }).waitFor();
   assert.equal(await page.locator('.doc-artboard').count(), 1);
   for (const name of ['A', 'B', 'C']) await upload(name, false);
   const ungrouped = tree.getByRole('button', { name: '未分组', exact: true });
@@ -784,7 +797,7 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
   assert.equal(new URL(page.url()).searchParams.has('board'), false);
   assert.equal(new URL(page.url()).searchParams.get('doc'), String(first.doc));
   await page.getByRole('button', { name: '返回项目画布' }).click();
-  await page.getByRole('heading', { name: '未分组' }).waitFor();
+  await page.getByRole('heading', { name: '全部画板' }).waitFor();
 
   await t.test('已打开的详情跟随画板菜单，固定历史书签保留交付快照', async () => {
     const original = await upload('主画板', true, null, '备用板');
@@ -797,7 +810,7 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
     const originalId = new URL(page.url()).searchParams.get('board');
     const manager = await admin.newPage();
     manager.setDefaultTimeout(6500);
-    await manager.goto(`/?project=${project.id}`);
+    await manager.goto(`/?project=${project.id}&group=none`);
     async function boardMenu(name, action) {
       await manager.getByRole('button', { name: `${name} 的更多操作`, exact: true }).click();
       await manager
@@ -877,10 +890,10 @@ test('项目画布按组聚合与授权移动，双击检查普通文字、切�
 
     await boardMenu('备用板', '删除');
     await dialog.getByRole('button', { name: '删除', exact: true }).click();
-    await page.getByRole('heading', { name: '未分组' }).waitFor();
+    await page.getByRole('heading', { name: '全部画板' }).waitFor();
     assert.equal(new URL(page.url()).searchParams.has('doc'), false);
     await page.goto(documentUrl);
-    await page.getByRole('heading', { name: '未分组' }).waitFor();
+    await page.getByRole('heading', { name: '全部画板' }).waitFor();
     await page.goto(bookmark);
     await previewImage('主画板').waitFor();
     await manager.close();

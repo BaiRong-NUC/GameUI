@@ -13,6 +13,7 @@ export function createCanvasView({
   isOverview,
   onPanStart,
   reservePointer,
+  getFitBounds,
   fitMargins
 }) {
   const controller = new AbortController();
@@ -28,6 +29,7 @@ export function createCanvasView({
     hand = false,
     suppressClickUntil = 0;
   let autoFit = true;
+  let minScale = 0.01;
   function paint() {
     const v = getVersion();
     if (!v) return;
@@ -45,25 +47,26 @@ export function createCanvasView({
     const v = getVersion();
     if (!v) return;
     autoFit = true;
+    const target = getFitBounds?.() ?? { x: 0, y: 0, width: v.width, height: v.height };
     const coverage = fitMargins?.() ?? { width: 0.9, height: 0.86 };
     const left = coverage.left ?? 0;
     const width = Math.max(1, viewport.clientWidth - left);
-    state.scale = Math.max(
-      0.01,
-      Math.min(
-        8,
-        (width * coverage.width) / v.width,
-        (viewport.clientHeight * coverage.height) / v.height
-      )
+    const scale = Math.min(
+      8,
+      (width * coverage.width) / target.width,
+      (Math.max(1, viewport.clientHeight) * coverage.height) / target.height
     );
-    state.x = left + (width - v.width * state.scale) / 2;
-    state.y = (viewport.clientHeight - v.height * state.scale) / 2;
+    // A shared canvas can span more than a screen even at 1% zoom.
+    minScale = getFitBounds ? Math.min(0.01, scale) : 0.01;
+    state.scale = Math.max(minScale, scale);
+    state.x = left + width / 2 - (target.x + target.width / 2) * state.scale;
+    state.y = viewport.clientHeight / 2 - (target.y + target.height / 2) * state.scale;
     paint();
   }
   function zoom(scale, point = { x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 }) {
     if (pan || hasDraft?.()) return;
     autoFit = false;
-    state = zoomAround(state, Math.min(8, Math.max(0.01, scale)), point);
+    state = zoomAround(state, Math.min(8, Math.max(minScale, scale)), point);
     paint();
   }
   function endPan() {

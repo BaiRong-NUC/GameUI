@@ -6,7 +6,7 @@ import { $, api, apiUrl, el, notice, handle, button, close, brand } from '../sha
 import { loadingState, loadFailure } from '../shared/loading.js';
 import { reviewFile, filePanelActions } from './review-file.js';
 import { roleName } from '../identity/roles.js';
-import { boardHomeGroup, projectCanvas } from '../boards/project-canvas.js';
+import { projectCanvas } from '../boards/project-canvas.js';
 import { boardHistories, enterCanvas, leaveCanvas } from '../boards/canvas-undo.js';
 import { reviewShell } from '../boards/review-shell.js';
 import { sliceEditor } from '../assets/slice-editor.js';
@@ -18,7 +18,6 @@ import { watchImportJobs } from '../imports/job-status.js';
 import { pluginDownloadButton } from '../imports/plugin-download.js';
 import { auth } from '../identity/login.js';
 import { projectFiles } from '../project-files/files.js';
-import { folderScope, initialFolder } from '../project-files/folder-scope.js';
 import { avatar, projectPeople, roleBadges } from '../identity/avatars.js';
 
 const root = $('#app'),
@@ -49,27 +48,13 @@ const token = () => new URLSearchParams(location.hash.slice(1)).get('invite');
 let stopJobs;
 let inboxTotal = 0,
   inboxRequest = 0;
-let savingFolder = Promise.resolve();
-function rememberFolder(key) {
-  const path = `/projects/${state.project}/recent-folder`;
-  const groupId = key === 'none' ? null : Number(key);
-  savingFolder = savingFolder
-    .then(() => api(path, { groupId }, 'PUT'))
-    .catch((error) => notice(error.message));
-}
-function switchFolders(group, compare) {
+function focusFolders(keys, fit = true) {
   const url = new URL(location.href);
-  const next = { ...history.state };
-  if (compare) next.compareFolders = compare;
-  else {
-    delete next.compareFolders;
-    const key = String(group ?? 'none');
-    url.searchParams.set('group', key);
-    rememberFolder(key);
-  }
-  history.pushState(next, '', url);
-  files.setSelectedBoards([], true);
-  render();
+  url.searchParams.delete('group');
+  for (const key of keys) url.searchParams.append('group', key);
+  if (url.href !== location.href)
+    history[fit ? 'pushState' : 'replaceState'](history.state, '', url);
+  if (fit) cleanup.focusFolders?.(keys);
 }
 let liveKey,
   stopLive,
@@ -353,23 +338,8 @@ function applyLocation(selection) {
         project,
         openDesign,
         loadDocs,
-        switchFolders,
-        (id, group, locate, ids) => {
-          if (ids && cleanup.restoreSelection && ids.every(cleanup.hasBoard))
-            return cleanup.restoreSelection(ids);
-          const scope = String(group ?? 'none');
-          if (
-            !ids &&
-            (folderScope().includes(scope) ||
-              (cleanup.hasBoard?.(id) && history.state?.compareFolders)) &&
-            cleanup.selectBoard?.(id, locate)
-          )
-            return;
-          // The tree also lists boards outside the currently filtered canvas.
-          const content = root.querySelector('.canvas-shell .content');
-          if (!content || !docs.some((d) => d.boards?.some((b) => b.id === id))) return;
-          if (ids) switchFolders(group, [...new Set([...folderScope(), scope])]);
-          else switchFolders(group);
+        focusFolders,
+        (id, locate, ids) => {
           if (ids) cleanup.restoreSelection?.(ids);
           else cleanup.selectBoard?.(id, locate);
         },
@@ -418,9 +388,10 @@ function rememberView(
   { pinned = new URLSearchParams(location.search).has('version'), push = false } = {}
 ) {
   const url = new URL(location.href);
-  const group = url.searchParams.get('group');
-  if (group && group !== 'none' && !groups.some((g) => String(g.id) === group))
-    url.searchParams.delete('group');
+  for (const key of url.searchParams.getAll('group')) {
+    if (key !== 'none' && !groups.some((g) => String(g.id) === key))
+      url.searchParams.delete('group', key);
+  }
   const selection = {
     doc: doc?.id,
     board: state.board,
@@ -480,12 +451,9 @@ async function readDocs(result, retryMissingRelease, background) {
   const oldBoardId = state.board;
   try {
     const base = `/projects/${state.project}`;
-    const [list, groupList, recent] = await Promise.all([
-      api(`/projects/${state.project}/documents?canvas=1`),
-      api(`${base}/groups`),
-      state.overview && (!background || !new URLSearchParams(location.search).has('group'))
-        ? savingFolder.then(() => api(`${base}/recent-folder`))
-        : null
+    const [list, groupList] = await Promise.all([
+      api(`${base}/documents?canvas=1`),
+      api(`${base}/groups`)
     ]);
     if (ticket !== generation) return;
     const doc = list.find((d) => d.id === state.doc);
@@ -536,20 +504,6 @@ async function readDocs(result, retryMissingRelease, background) {
     const previousBoard = boards.find((b) => b.id === state.board);
     docs = list;
     groups = groupList;
-    if (state.overview) {
-      const url = new URL(location.href);
-      const key = url.searchParams.get('group');
-      const valid = (id) => id === 'none' || groups.some((g) => String(g.id) === id);
-      const next = { ...history.state };
-      if (next.compareFolders) next.compareFolders = next.compareFolders.filter(valid);
-      if (!valid(key)) {
-        const folder = initialFolder(docs, groups, recent);
-        url.searchParams.set('group', folder);
-        if (!next.compareFolders && recent?.folder !== folder && docs.some((d) => d.boards.length))
-          rememberFolder(folder);
-      }
-      history.replaceState(next, '', url);
-    }
     if (background && sameDocument && sameRelease && !loadError) {
       cleanup.updateTree?.(docs, groups);
       return;
@@ -647,11 +601,12 @@ function inboxButton() {
   return entry;
 }
 function canvasHistory() {
-  const key = JSON.stringify([state.project, folderScope().sort()]);
+  const key = state.project;
   if (!boardHistories.has(key)) boardHistories.set(key, []);
   return boardHistories.get(key);
 }
 function mountProjectCanvas(content) {
+  const selected = files.selectedBoards;
   cleanup = projectCanvas(
     content,
     docs,
@@ -660,13 +615,10 @@ function mountProjectCanvas(content) {
     files.setSelectedBoards,
     canvasHistory(),
     state.project,
-    loadDocs
+    loadDocs,
+    focusFolders
   );
-  if (files.groupSelected) cleanup.selectGroup?.();
-  else if (files.selectedBoards.size) {
-    if (cleanup.restoreSelection) cleanup.restoreSelection(files.selectedBoards);
-    else files.setSelectedBoards([]);
-  }
+  if (selected.size) cleanup.restoreSelection(selected);
 }
 function render(selectedSlice) {
   const fileFocus = files?.focusedControl();
@@ -778,14 +730,7 @@ function render(selectedSlice) {
     if (board && ['board', 'release', 'slices', 'layers'].includes(state.tab)) {
       cleanup = reviewShell(root, {
         ...context,
-        closeBoard() {
-          // Shared links may open a board without a previous canvas folder.
-          const scope = new URLSearchParams(location.search).get('group');
-          const entry = doc.boards?.find((b) => b.id === board.id || b.key === board.key);
-          return openDesign(null, null, null, {
-            group: scope ?? boardHomeGroup(doc, entry ?? board)
-          });
-        },
+        closeBoard: () => openDesign(null),
         setBoardTab(tab) {
           if (state.tab === tab) return;
           state.tab = tab;

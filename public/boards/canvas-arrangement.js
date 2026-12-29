@@ -9,6 +9,7 @@ export function canvasArrangement({
   cards,
   view,
   position,
+  updateFrames,
   origin,
   fit,
   history,
@@ -28,11 +29,11 @@ export function canvasArrangement({
   viewport.append(selectionBox, toolbar);
   plane.append(guideLayer);
   let selected = new Set(),
-    folderSelected = false,
+    folderBoards = null,
     gesture,
     pending,
     suppressClick = false;
-  const layoutBoards = () => (folderSelected ? boards : [...selected]);
+  const layoutBoards = () => folderBoards ?? [...selected];
   const canMove = (items) => items.length > 0 && items.every((b) => b.doc.canArrange);
   const undoButton = button('撤回', undo);
   undoButton.setAttribute('aria-keyshortcuts', 'Control+Z Meta+Z');
@@ -50,15 +51,14 @@ export function canvasArrangement({
         !!pending || (control.dataset.alignment === 'distribute' && items.length < 3);
     undoButton.disabled = !!pending || !history.length;
   }
-  function select(values, folder = false) {
-    folderSelected = folder;
+  function select(values, folder = null) {
+    folderBoards = folder;
     selected = new Set(values);
     for (const [b, card] of cards) card.setAttribute('aria-pressed', String(selected.has(b)));
-    plane.classList.toggle('group-selected', folder);
     updateTools();
     onSelection(
       [...selected].map((b) => b.id),
-      folder
+      folder !== null
     );
   }
   function selectBoard(id, locate) {
@@ -79,6 +79,7 @@ export function canvasArrangement({
       Object.assign(b, { x, y });
       position(cards.get(b), b);
     }
+    updateFrames();
   }
   const batchUrl = `/projects/${projectId}/board-positions`;
   function persist(action, onFailure) {
@@ -349,8 +350,7 @@ export function canvasArrangement({
   );
   return {
     selectBoard,
-    selectGroup: () => select([], true),
-    hasBoard: (id) => byId.has(id),
+    selectGroup: (items) => select([], items),
     restoreSelection: (ids) => select([...ids].map((id) => byId.get(id)).filter(Boolean)),
     isSaving: () => !!pending
   };

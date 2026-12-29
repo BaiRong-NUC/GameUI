@@ -3,7 +3,6 @@ import { actionMenu } from '../shared/action-menu.js';
 import { sortBoardRows } from '../shared/board-order.js';
 import { boardActions } from './board-actions.js';
 import { boardSorting } from './board-sort.js';
-import { folderScope } from './folder-scope.js';
 import { actionDialog, dialogForm } from '../shared/action-dialog.js';
 import { api, button, close, el, field, form, input, modal, notice, select } from '../shared/ui.js';
 
@@ -18,7 +17,7 @@ function lineIcon(symbol, className) {
   return svg;
 }
 
-export function projectFiles(project, openFile, reload, selectGroup, selectBoard, getHistory) {
+export function projectFiles(project, openFile, reload, selectFolders, selectBoard, getHistory) {
   const base = `/projects/${project.id}`;
   const canEdit = project.permissions.includes('upload');
   const pane = el('section', null, 'file-pane canvas-files');
@@ -50,18 +49,6 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
     'M3 6h11m4 0h3M3 12h3m4 0h11M3 18h9m4 0h5M14 4v4M7 10v4m6 2v4',
     openFilters
   );
-  const compareTool = button(
-    '多选',
-    () => {
-      const single = new URLSearchParams(location.search).get('group');
-      selectGroup(
-        single === 'none' ? null : Number(single),
-        history.state?.compareFolders ? null : folderScope()
-      );
-    },
-    'folder-compare'
-  );
-  tools.prepend(compareTool);
   const active = el('div', null, 'file-filters');
   const list = el('nav', null, 'file-list');
   list.setAttribute('aria-label', '设计文件列表');
@@ -80,7 +67,8 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
   }
   pane.append(heading, active, list);
   const openFolders = new Set();
-  let lastScope;
+  let initialTree = true;
+  const folderKeys = () => new Set(new URLSearchParams(location.search).getAll('group'));
   let groups = [],
     files = [],
     sourceDocs,
@@ -369,7 +357,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
   function boardRow(doc, board, groupId) {
     const row = el('div', null, 'canvas-board-row');
     const locate = () => {
-      selectBoard(board.id, groupId, true);
+      selectBoard(board.id, true);
       if (drawer.open) drawer.close();
     };
     const entry = button(
@@ -379,7 +367,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
         if (!event.shiftKey && !additive) {
           rangeAnchor = board.id;
           anchorGroup = groupId;
-          return selectBoard(board.id, groupId);
+          return selectBoard(board.id);
         }
         const order = [...list.querySelectorAll('.canvas-board-link')];
         const next = new Set(additive ? selectedBoards : []);
@@ -401,7 +389,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
           anchorGroup = groupId;
           if (!next.delete(board.id)) next.add(board.id);
         }
-        selectBoard(board.id, groupId, false, [...next]);
+        selectBoard(board.id, false, [...next]);
       },
       'canvas-board-link'
     );
@@ -493,20 +481,7 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
     searchTool.classList.toggle('applied', filtering);
     filterTool.classList.toggle('applied', Boolean(creator) || sortBy !== 'manual');
     const groupsById = new Map(groups.map((g) => [g.id, g]));
-    const selectedFolders = new Set(folderScope());
-    const comparing = Array.isArray(history.state?.compareFolders);
-    compareTool.setAttribute('aria-pressed', String(comparing));
-    compareTool.textContent = comparing ? '退出多选' : '多选';
-    const scopeKey = JSON.stringify([comparing, [...selectedFolders]]);
-    if (scopeKey !== lastScope) {
-      lastScope = scopeKey;
-      openFolders.clear();
-      for (const id of selectedFolders) {
-        if (id === 'none') openFolders.add(null);
-        for (let node = groupsById.get(Number(id)); node; node = groupsById.get(node.parentId))
-          openFolders.add(node.id);
-      }
-    }
+    const selectedGroups = folderKeys();
     const matchesGroupCreator = (group) => group.id !== null && creatorKey(group) === creator;
     const children = new Map();
     for (const group of groups) {
@@ -563,6 +538,17 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
         id = groupsById.get(id)?.parentId;
       } while (id != null);
     }
+    function revealFolder(key) {
+      if (key === 'none') openFolders.add(null);
+      for (let node = groupsById.get(Number(key)); node; node = groupsById.get(node.parentId))
+        openFolders.add(node.id);
+    }
+    if (initialTree) {
+      initialTree = false;
+      if (!selectedGroups.size && fileCounts.size === 1)
+        openFolders.add(fileCounts.keys().next().value);
+      for (const key of selectedGroups) revealFolder(key);
+    }
     function drawGroup(group, container) {
       if (!visible.has(group.id)) return;
       const items = filesByGroup.get(group.id) ?? [];
@@ -605,17 +591,15 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
       bar.append(toggle);
       const groupChoice = button(
         '',
-        () => {
-          if (comparing) {
-            const next = new Set(selectedFolders);
-            const id = String(group.id ?? 'none');
-            if (!next.delete(id)) next.add(id);
-            selectGroup(group.id, [...next]);
-          } else {
-            if (drawer.open) drawer.close();
-            openFolders.add(group.id);
-            selectGroup(group.id);
-          }
+        (event) => {
+          if (drawer.open) drawer.close();
+          const key = groupChoice.dataset.canvasGroup;
+          const next = event.shiftKey ? folderKeys() : new Set();
+          if (!next.delete(key)) next.add(key);
+          if (!event.shiftKey) openFolders.clear();
+          revealFolder(key);
+          selectFolders([...next]);
+          draw();
         },
         'group-canvas-choice'
       );
@@ -625,12 +609,8 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
       groupChoice.dataset.canvasGroup = group.id ?? 'none';
       groupChoice.id = `file-group-${group.id ?? 'none'}`;
       groupChoice.setAttribute('aria-label', group.name);
-      const selected = selectedFolders.has(String(group.id ?? 'none'));
-      if (comparing) {
-        const mark = el('span', selected ? '✓' : '', 'folder-check');
-        mark.setAttribute('aria-hidden', 'true');
-        groupChoice.prepend(mark);
-      }
+      groupChoice.title = `${group.name}（按住 Shift 点击可追加或取消选择）`;
+      const selected = selectedGroups.has(groupChoice.dataset.canvasGroup);
       groupChoice.setAttribute('aria-pressed', selected);
       block.classList.toggle('canvas-group-selected', selected);
       bar.append(groupChoice);
@@ -698,20 +678,19 @@ export function projectFiles(project, openFile, reload, selectGroup, selectBoard
     get selectedBoards() {
       return selectedBoards;
     },
-    get groupSelected() {
-      return pane.classList.contains('group-selection');
-    },
     setSelectedBoards(ids, folder = false) {
       selectedBoards = new Set(ids);
       if (selectedBoards.size <= 1) [rangeAnchor] = selectedBoards;
-      pane.classList.toggle('group-selection', folder);
+      // Keep the active row attached between the two clicks of a double-click.
+      if (!folder) {
+        if (document.activeElement?.matches('.group-canvas-choice')) document.activeElement.blur();
+        for (const group of list.querySelectorAll('.canvas-group-selected')) {
+          group.classList.remove('canvas-group-selected');
+          group.querySelector('.group-canvas-choice').setAttribute('aria-pressed', 'false');
+        }
+      }
       for (const row of list.querySelectorAll('.canvas-board-link'))
         row.setAttribute('aria-pressed', String(selectedBoards.has(Number(row.dataset.boardId))));
-      for (const choice of list.querySelectorAll('[data-canvas-group]')) {
-        const selected = folderScope().includes(choice.dataset.canvasGroup);
-        choice.setAttribute('aria-pressed', String(selected));
-        choice.closest('.file-group').classList.toggle('canvas-group-selected', selected);
-      }
     },
     mount(container, docs, groupList, focus) {
       host = container;

@@ -71,7 +71,7 @@ test('画板行命令、跨组粘贴和全局快捷键在普通 HTTP 下操作�
   const docs = async (who = admin) =>
     (await who.request.get(`/api${base}/documents?canvas=1`)).json();
   const [a, b] = (await docs())[0].boards;
-  async function openProject(who, groupId) {
+  async function openProject(who, groupId = team.id) {
     await who.addCookies(
       (await who.cookies()).map((cookie) => ({ ...cookie, domain: 'board-menu.test' }))
     );
@@ -234,9 +234,8 @@ test('画板行命令、跨组粘贴和全局快捷键在普通 HTTP 下操作�
   await boardCommand({ ids: [a.id], action: 'add', groupId: child.id }, () =>
     choice(m, '二级').click()
   );
-  await choice(page, '多选').click();
   await page.locator(`[data-group="${folder.id}"]`).click();
-  await page.locator(`[data-canvas-group="${child.id}"]`).click();
+  await page.locator(`[data-group="${child.id}"]`).click();
   await row(page, a.id, child.id).waitFor();
   assert.equal(await page.locator(`[id="board-actions-${a.id}-${child.id}"]`).count(), 1);
   await row(page, a.id, team.id).click();
@@ -329,20 +328,23 @@ test('画板行命令、跨组粘贴和全局快捷键在普通 HTTP 下操作�
     { ids: [b.id], action: 'move', newGroupName: '新建归档' },
     () => name.press('Enter')
   );
-  await choice(page, '退出多选').click();
-  await page.locator(`[data-canvas-group="${newGroup.groupId}"]`).click();
-  await row(page, b.id, newGroup.groupId).waitFor();
   const groupFilter = page.locator(`[data-canvas-group="${newGroup.groupId}"]`);
   const cards = page.locator('.doc-artboard');
   await groupFilter.click();
+  await row(page, b.id, newGroup.groupId).waitFor();
   await page.getByRole('heading', { name: '新建归档', exact: true }).waitFor();
+  const total = (await docs()).flatMap((doc) => doc.boards).length;
   let verifyReload = true;
   for (const undo of [() => undoDelete.click(), () => page.keyboard.press('Meta+z')]) {
-    assert.equal(await cards.count(), 1);
+    assert.equal(await cards.count(), total);
+    assert.equal(await page.locator('.doc-artboard.in-folder').count(), 1);
     await row(page, b.id, newGroup.groupId).click();
+    assert.equal(new URL(page.url()).searchParams.has('group'), false);
     await deleteAndRestore([b.id], newGroup.groupId, undo, async () => {
-      await page.getByText('此范围还没有画板预览', { exact: true }).waitFor();
-      assert.equal(await cards.count(), 0);
+      await groupFilter.click();
+      await page.locator('.canvas-heading').getByText('0 个画板').waitFor();
+      assert.equal(await cards.count(), total - 1);
+      assert.equal(await page.locator('.canvas-folder-frame').isVisible(), false);
       assert.equal(new URL(page.url()).searchParams.get('group'), String(newGroup.groupId));
       if (verifyReload) {
         verifyReload = false;
@@ -430,6 +432,7 @@ test('画板行命令、跨组粘贴和全局快捷键在普通 HTTP 下操作�
     await route.fulfill({ json: list });
   });
   await artistPage.reload();
+  await artistPage.locator(`[data-canvas-group="${team.id}"]`).click();
   m = await menuFor(artistPage, b.id, team.id);
   await choice(m, '重命名').click();
   const legacyName = artistPage.getByLabel('名称', { exact: true });
